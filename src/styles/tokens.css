@@ -1,0 +1,20 @@
+/* Veinry Theme Tokens — Frost Cobalt (Nord-inspired Minecraft aesthetic) */
+:root {
+  --bg-base: #181C24;
+  --bg-sidebar: #202631;
+  --bg-surface: #293140;
+  --border: #354052;
+
+  --text-main: #ECEFF4;
+  --text-muted: #93A1B5;
+
+  --accent: #5EB2E5;
+  --accent-text: #0D151C;
+  --logo-secondary: #88C0D0;
+  --icon-bg: #1E242F;
+
+  /* Semantic Status (Independent from Brand) */
+  --status-ok: #34D399;
+  --status-exp: #F59E0B;
+  --status-err: #F87171;
+}
