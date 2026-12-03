@@ -1,5 +1,7 @@
 import { AuthProvider, type AuthServiceOverrides } from './auth/AuthContext';
 import type {
+  DiscoverQueryInput,
+  DiscoverResponse,
   HealthResponse,
   OAuthProviderInfo,
   ProjectDetail,
@@ -12,6 +14,7 @@ import { RequireAuth } from './components/RequireAuth';
 import { SystemHealthPanel } from './components/SystemHealthPanel';
 import { getDiscoverCategory, isValidDiscoverType } from './constants/discover';
 import { DashboardPage, type DashboardSection } from './pages/DashboardPage';
+import { DiscoverPage } from './pages/DiscoverPage';
 import { DownloadPage } from './pages/DownloadPage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
@@ -37,6 +40,7 @@ export interface AppProps {
   publicUserFetcher?: (username: string) => Promise<PublicUserProfile>;
   publicOrgFetcher?: (slug: string) => Promise<PublicOrganizationProfile>;
   projectRouteFetcher?: (projectType: ProjectType, slug: string) => Promise<ProjectDetail>;
+  discoverFetcher?: (projectType: ProjectType, query: DiscoverQueryInput) => Promise<DiscoverResponse>;
   authServices?: AuthServiceOverrides;
   providersLoader?: () => Promise<OAuthProviderInfo[]>;
   onOAuthNavigate?: (authorizeUrl: string) => void;
@@ -111,6 +115,7 @@ function AppRoutes({
   publicUserFetcher,
   publicOrgFetcher,
   projectRouteFetcher,
+  discoverFetcher,
   providersLoader,
   onOAuthNavigate,
 }: {
@@ -118,10 +123,11 @@ function AppRoutes({
   publicUserFetcher?: (username: string) => Promise<PublicUserProfile>;
   publicOrgFetcher?: (slug: string) => Promise<PublicOrganizationProfile>;
   projectRouteFetcher?: (projectType: ProjectType, slug: string) => Promise<ProjectDetail>;
+  discoverFetcher?: (projectType: ProjectType, query: DiscoverQueryInput) => Promise<DiscoverResponse>;
   providersLoader?: () => Promise<OAuthProviderInfo[]>;
   onOAuthNavigate?: (authorizeUrl: string) => void;
 }) {
-  const { pathname, searchParams, fullPath } = useRouter();
+  const { pathname, fullPath } = useRouter();
 
   if (pathname.startsWith('/auth/callback/')) {
     const providerSlug = pathname.slice('/auth/callback/'.length).split('/')[0] ?? '';
@@ -217,34 +223,7 @@ function AppRoutes({
       return <NotFoundView pathname={fullPath} />;
     }
 
-    const searchQuery = searchParams.get('q');
-    return (
-      <section className="mc-panel p-6">
-        <div className="flex items-center gap-2">
-          <span className="mc-slot px-2.5 py-1 font-mono text-[10px] font-bold text-accent uppercase">
-            {category.label}
-          </span>
-          <span className="mc-slot px-2 py-1 font-mono text-[10px] text-logo-secondary">
-            {category.ext}
-          </span>
-        </div>
-        <h1 className="mt-3 text-xl font-black text-main">Discover {category.label} (Slice #3)</h1>
-        <p className="mt-2 text-sm text-muted">
-          {searchQuery ? (
-            <>
-              Query <code className="text-main">&quot;{searchQuery}&quot;</code> in{' '}
-              <code className="text-main">{category.label}</code> will run against{' '}
-            </>
-          ) : (
-            <>Full-text PostgreSQL search (</>
-          )}
-          <code className="text-main">tsvector + pg_trgm</code>
-          {searchQuery ? '' : ')'} and verified <code className="text-main">.mcaddon / .mcpack</code>{' '}
-          downloads from <code className="text-logo-secondary">cdn.veinry.com</code> will land in
-          the next vertical slice.
-        </p>
-      </section>
-    );
+    return <DiscoverPage projectType={category.slug} discoverFetcher={discoverFetcher} />;
   }
 
   if (pathname === '/profiles') {
@@ -314,6 +293,7 @@ export function App({
   publicUserFetcher,
   publicOrgFetcher,
   projectRouteFetcher,
+  discoverFetcher,
   authServices,
   providersLoader,
   onOAuthNavigate,
@@ -328,6 +308,7 @@ export function App({
               publicUserFetcher={publicUserFetcher}
               publicOrgFetcher={publicOrgFetcher}
               projectRouteFetcher={projectRouteFetcher}
+              discoverFetcher={discoverFetcher}
               providersLoader={providersLoader}
               onOAuthNavigate={onOAuthNavigate}
             />
