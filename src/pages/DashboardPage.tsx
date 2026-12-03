@@ -295,9 +295,17 @@ function ProjectsPanel() {
                 className="mc-panel-muted flex flex-col gap-3 p-4 transition hover:border-accent/70 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="flex items-start gap-3.5 min-w-0">
-                  <div className="mc-slot flex h-11 w-11 shrink-0 items-center justify-center font-mono text-sm font-black text-accent uppercase">
-                    {proj.name.slice(0, 2)}
-                  </div>
+                  {proj.icon_url ? (
+                    <img
+                      src={proj.icon_url}
+                      alt={proj.name}
+                      className="mc-slot h-11 w-11 shrink-0 object-cover"
+                    />
+                  ) : (
+                    <div className="mc-slot flex h-11 w-11 shrink-0 items-center justify-center font-mono text-sm font-black text-accent uppercase">
+                      {proj.name.slice(0, 2)}
+                    </div>
+                  )}
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2.5">
                       <span className="text-lg font-extrabold text-main">{proj.name}</span>

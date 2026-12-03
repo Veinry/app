@@ -73,6 +73,18 @@ function resolveHttpStatus(rawUrl: string): number {
   if (parts.length === 3 && isValidDiscoverType(parts[0]) && parts[2] === 'settings') {
     return 200;
   }
+  if (
+    parts.length === 4 &&
+    isValidDiscoverType(parts[0]) &&
+    parts[2] === 'settings' &&
+    (parts[3] === 'description' ||
+      parts[3] === 'versions' ||
+      parts[3] === 'gallery' ||
+      parts[3] === 'license' ||
+      parts[3] === 'links')
+  ) {
+    return 200;
+  }
 
   return 404;
 }

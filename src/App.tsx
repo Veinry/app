@@ -22,7 +22,7 @@ import {
   type OrganizationSettingsSection,
 } from './pages/OrganizationProfilePage';
 import { ProjectPage } from './pages/ProjectPage';
-import { ProjectSettingsPage } from './pages/ProjectSettingsPage';
+import { ProjectSettingsPage, type ProjectSettingsSection } from './pages/ProjectSettingsPage';
 import { SettingsPage, type SettingsSection } from './pages/SettingsPage';
 import { ToolingPage } from './pages/ToolingPage';
 import { UserProfilePage } from './pages/UserProfilePage';
@@ -262,7 +262,7 @@ function AppRoutes({
     );
   }
 
-  // Project page & settings routes: /{type}/{slug} and /{type}/{slug}/settings
+  // Project page & settings routes: /{type}/{slug} and /{type}/{slug}/settings/*
   const parts = pathname.split('/').filter(Boolean);
   if (parts.length === 2 && isValidDiscoverType(parts[0])) {
     return (
@@ -273,12 +273,31 @@ function AppRoutes({
       />
     );
   }
-  if (parts.length === 3 && isValidDiscoverType(parts[0]) && parts[2] === 'settings') {
-    return (
-      <RequireAuth>
-        <ProjectSettingsPage projectType={parts[0]} slug={decodeURIComponent(parts[1])} />
-      </RequireAuth>
-    );
+  if (parts.length >= 3 && parts.length <= 4 && isValidDiscoverType(parts[0]) && parts[2] === 'settings') {
+    const sub = parts[3];
+    let projectSection: ProjectSettingsSection | null = null;
+    if (parts.length === 3) {
+      projectSection = 'settings';
+    } else if (
+      sub === 'description' ||
+      sub === 'versions' ||
+      sub === 'gallery' ||
+      sub === 'license' ||
+      sub === 'links'
+    ) {
+      projectSection = sub;
+    }
+    if (projectSection) {
+      return (
+        <RequireAuth>
+          <ProjectSettingsPage
+            projectType={parts[0]}
+            slug={decodeURIComponent(parts[1])}
+            section={projectSection}
+          />
+        </RequireAuth>
+      );
+    }
   }
 
   if (pathname !== '/') {
