@@ -1,26 +1,174 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import {
-  Building2,
+  AlertTriangle,
+  ArrowRight,
+  BookOpen,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Code2,
+  Copy,
   Download,
   ExternalLink,
   Eye,
+  Filter,
   Globe,
+  Heart,
+  Layers,
   Lock,
+  MessageSquare,
+  Monitor,
+  RotateCcw,
   Scale,
+  Server,
   Settings,
-  User,
-} from 'lucide-react';
-import type { ProjectDetail, ProjectType } from '../api/client';
-import { useAuth } from '../auth/AuthContext';
-import { MarkdownView } from '../components/MarkdownView';
-import { StatusBadge } from '../components/StatusBadge';
-import { getDiscoverCategory } from '../constants/discover';
-import { Link } from '../router/Router';
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import type {
+  ProjectDetail,
+  ProjectEnvironment,
+  ProjectType,
+  ProjectVersionItem,
+  VersionChannel,
+} from "../api/client";
+import { useAuth } from "../auth/AuthContext";
+import {
+  AvatarChip,
+  SelectInput,
+  type SelectOption,
+} from "../components/CustomInputs";
+import { MarkdownView } from "../components/MarkdownView";
+import { StatusBadge } from "../components/StatusBadge";
+import { getDiscoverCategory } from "../constants/discover";
+import { Link } from "../router/Router";
+
+const VERSIONS_PER_PAGE = 15;
+const CHANGELOG_PER_PAGE = 10;
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatCompactCount(count: number): string {
+  if (count >= 1_000_000) {
+    return `${(count / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M`;
+  }
+  if (count >= 1_000) {
+    return `${(count / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
+  }
+  return String(count);
+}
+
+function formatDateShort(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function formatRelativeShort(iso: string): string {
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return iso;
+  const diffSeconds = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSeconds < 60) return "just now";
+  const mins = Math.floor(diffSeconds / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months}mo ago`;
+  const years = Math.floor(days / 365);
+  return `${years}y ago`;
+}
+
+function channelBadgeMeta(channel: VersionChannel): {
+  letter: string;
+  badgeClass: string;
+  barClass: string;
+  dotClass: string;
+} {
+  if (channel === "beta") {
+    return {
+      letter: "B",
+      badgeClass: "bg-status-exp/20 text-status-exp border-status-exp/40",
+      barClass: "bg-status-exp",
+      dotClass: "bg-status-exp",
+    };
+  }
+  if (channel === "alpha") {
+    return {
+      letter: "A",
+      badgeClass: "bg-status-err/20 text-status-err border-status-err/40",
+      barClass: "bg-status-err",
+      dotClass: "bg-status-err",
+    };
+  }
+  return {
+    letter: "R",
+    badgeClass: "bg-status-ok/20 text-status-ok border-status-ok/40",
+    barClass: "bg-status-ok",
+    dotClass: "bg-status-ok",
+  };
+}
+
+function environmentLabel(env: ProjectEnvironment): string {
+  switch (env) {
+    case "client_or_server":
+      return "Client or Server";
+    case "client_only":
+      return "Client Only";
+    case "server_only":
+      return "Server Only";
+    default:
+      return "Client & Server";
+  }
+}
+
+function EnvironmentIcon({ env }: { env: ProjectEnvironment }) {
+  if (env === "client_only")
+    return <Monitor className="h-3.5 w-3.5 shrink-0" />;
+  if (env === "server_only") return <Server className="h-3.5 w-3.5 shrink-0" />;
+  return <Globe className="h-3.5 w-3.5 shrink-0" />;
+}
+
+function linkIcon(label: string) {
+  const lower = label.toLowerCase();
+  if (lower.includes("issue"))
+    return <AlertTriangle className="h-4 w-4 shrink-0 text-muted" />;
+  if (lower.includes("source"))
+    return <Code2 className="h-4 w-4 shrink-0 text-muted" />;
+  if (lower.includes("wiki"))
+    return <BookOpen className="h-4 w-4 shrink-0 text-muted" />;
+  if (lower.includes("discord"))
+    return <MessageSquare className="h-4 w-4 shrink-0 text-muted" />;
+  return <ExternalLink className="h-4 w-4 shrink-0 text-muted" />;
+}
+
+function buildAutoChangelogMarkdown(ver: ProjectVersionItem): string {
+  const trimmed = ver.changelog.trim();
+  if (trimmed.length > 0) return trimmed;
+  const lines = [
+    `- Released \`${ver.file_name}\` (${formatBytes(ver.file_size)})`,
+  ];
+  if (ver.game_versions.length > 0) {
+    lines.push(`- Compatible with Bedrock ${ver.game_versions.join(", ")}`);
+  }
+  if (ver.dependencies && ver.dependencies.length > 0) {
+    const depNames = ver.dependencies
+      .map((d) => `${d.name} (${d.dependency_type})`)
+      .join(", ");
+    lines.push(`- Dependencies: ${depNames}`);
+  }
+  return lines.join("\n");
 }
 
 export function ProjectPage({
@@ -30,11 +178,58 @@ export function ProjectPage({
 }: {
   projectType: ProjectType;
   slug: string;
-  projectRouteFetcher?: (projectType: ProjectType, slug: string) => Promise<ProjectDetail>;
+  projectRouteFetcher?: (
+    projectType: ProjectType,
+    slug: string,
+  ) => Promise<ProjectDetail>;
 }) {
-  const { getProjectByRoute } = useAuth();
+  const {
+    status: authStatus,
+    getProjectByRoute,
+    followProject,
+    unfollowProject,
+  } = useAuth();
   const [project, setProject] = useState<ProjectDetail | null>(null);
-  const [activeTab, setActiveTab] = useState<'description' | 'versions' | 'gallery'>('description');
+  const [activeTab, setActiveTab] = useState<
+    "description" | "changelog" | "versions" | "gallery"
+  >("description");
+  const [channelFilter, setChannelFilter] = useState<"all" | VersionChannel>(
+    "all",
+  );
+  const [gameVersionFilter, setGameVersionFilter] = useState<string>("all");
+  const [versionsPage, setVersionsPage] = useState(1);
+  const [changelogPage, setChangelogPage] = useState(1);
+  const [downloadModalOpen, setDownloadModalOpen] = useState(false);
+  const [downloadModalClosing, setDownloadModalClosing] = useState(false);
+  const [downloadBedrockVersion, setDownloadBedrockVersion] =
+    useState<string>("all");
+  const [downloadChannel, setDownloadChannel] = useState<
+    "all" | VersionChannel
+  >("all");
+  const [selectedMatchedVersionId, setSelectedMatchedVersionId] =
+    useState<string>("");
+  const [galleryPreviewIndex, setGalleryPreviewIndex] = useState<number | null>(
+    null,
+  );
+  const [galleryZoom, setGalleryZoom] = useState<number>(1);
+  const [galleryPan, setGalleryPan] = useState<{ x: number; y: number }>({
+    x: 0,
+    y: 0,
+  });
+  const [isDraggingPan, setIsDraggingPan] = useState(false);
+  const dragOriginRef = useRef<{
+    pointerX: number;
+    pointerY: number;
+    panX: number;
+    panY: number;
+    moved: boolean;
+  } | null>(null);
+  const lightboxRef = useRef<HTMLDivElement | null>(null);
+  const heroRef = useRef<HTMLElement | null>(null);
+  const [showStickyBar, setShowStickyBar] = useState(false);
+  const [showAllBedrockVersions, setShowAllBedrockVersions] = useState(false);
+  const [copiedShaId, setCopiedShaId] = useState<string | null>(null);
+  const [togglingFollow, setTogglingFollow] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,7 +237,18 @@ export function ProjectPage({
     let active = true;
     setLoading(true);
     setError(null);
-    setActiveTab('description');
+    setActiveTab("description");
+    setChannelFilter("all");
+    setGameVersionFilter("all");
+    setVersionsPage(1);
+    setChangelogPage(1);
+    setDownloadModalOpen(false);
+    setDownloadModalClosing(false);
+    setGalleryPreviewIndex(null);
+    setGalleryZoom(1);
+    setGalleryPan({ x: 0, y: 0 });
+    setShowAllBedrockVersions(false);
+    setShowStickyBar(false);
 
     const loader =
       projectRouteFetcher ??
@@ -55,7 +261,7 @@ export function ProjectPage({
       .catch((err) => {
         if (active) {
           setProject(null);
-          setError(err instanceof Error ? err.message : 'Project not found');
+          setError(err instanceof Error ? err.message : "Project not found");
         }
       })
       .finally(() => {
@@ -66,6 +272,167 @@ export function ProjectPage({
       active = false;
     };
   }, [getProjectByRoute, projectRouteFetcher, projectType, slug]);
+
+  const allGameVersions = useMemo(() => {
+    if (!project) return [];
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const ver of project.versions) {
+      for (const gv of ver.game_versions) {
+        if (!seen.has(gv)) {
+          seen.add(gv);
+          list.push(gv);
+        }
+      }
+    }
+    return list;
+  }, [project]);
+
+  const filteredVersions = useMemo(() => {
+    if (!project) return [];
+    return project.versions.filter((ver) => {
+      if (channelFilter !== "all" && ver.channel !== channelFilter)
+        return false;
+      if (
+        gameVersionFilter !== "all" &&
+        !ver.game_versions.includes(gameVersionFilter)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [project, channelFilter, gameVersionFilter]);
+
+  const downloadMatchedVersions = useMemo(() => {
+    if (!project) return [];
+    return project.versions.filter((ver) => {
+      if (downloadChannel !== "all" && ver.channel !== downloadChannel)
+        return false;
+      if (
+        downloadBedrockVersion !== "all" &&
+        !ver.game_versions.includes(downloadBedrockVersion)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [project, downloadChannel, downloadBedrockVersion]);
+
+  const activeMatchedVersion = useMemo(() => {
+    if (downloadMatchedVersions.length === 0) return null;
+    return (
+      downloadMatchedVersions.find((v) => v.id === selectedMatchedVersionId) ??
+      downloadMatchedVersions[0]
+    );
+  }, [downloadMatchedVersions, selectedMatchedVersionId]);
+
+  const closeDownloadModal = () => {
+    setDownloadModalClosing(true);
+    window.setTimeout(() => {
+      setDownloadModalOpen(false);
+      setDownloadModalClosing(false);
+    }, 150);
+  };
+
+  const openGalleryImage = (index: number) => {
+    setGalleryPreviewIndex(index);
+    setGalleryZoom(1);
+    setGalleryPan({ x: 0, y: 0 });
+  };
+
+  const updateGalleryZoom = (computeNext: (prev: number) => number) => {
+    setGalleryZoom((prev) => {
+      const next = Math.min(4, Math.max(0.5, Number(computeNext(prev).toFixed(2))));
+      if (next <= 1) {
+        setGalleryPan({ x: 0, y: 0 });
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (!downloadModalOpen && galleryPreviewIndex === null) return;
+    const htmlEl = document.documentElement;
+    const bodyEl = document.body;
+    const prevHtmlOverflow = htmlEl.style.overflow;
+    const prevBodyOverflow = bodyEl.style.overflow;
+    const prevHtmlOverscroll = htmlEl.style.overscrollBehavior;
+    const prevBodyOverscroll = bodyEl.style.overscrollBehavior;
+    htmlEl.style.overflow = "hidden";
+    bodyEl.style.overflow = "hidden";
+    htmlEl.style.overscrollBehavior = "none";
+    bodyEl.style.overscrollBehavior = "none";
+    return () => {
+      htmlEl.style.overflow = prevHtmlOverflow;
+      bodyEl.style.overflow = prevBodyOverflow;
+      htmlEl.style.overscrollBehavior = prevHtmlOverscroll;
+      bodyEl.style.overscrollBehavior = prevBodyOverscroll;
+    };
+  }, [downloadModalOpen, galleryPreviewIndex]);
+
+  useEffect(() => {
+    if (!downloadModalOpen && galleryPreviewIndex === null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (downloadModalOpen) closeDownloadModal();
+        setGalleryPreviewIndex(null);
+        return;
+      }
+      if (
+        galleryPreviewIndex !== null &&
+        project &&
+        project.gallery.length > 0
+      ) {
+        if (e.key === "ArrowLeft") {
+          setGalleryPreviewIndex((idx) =>
+            idx === null
+              ? null
+              : (idx - 1 + project.gallery.length) % project.gallery.length,
+          );
+          setGalleryZoom(1);
+          setGalleryPan({ x: 0, y: 0 });
+        } else if (e.key === "ArrowRight") {
+          setGalleryPreviewIndex((idx) =>
+            idx === null ? null : (idx + 1) % project.gallery.length,
+          );
+          setGalleryZoom(1);
+          setGalleryPan({ x: 0, y: 0 });
+        } else if (e.key === "+" || e.key === "=") {
+          updateGalleryZoom((z) => z + 0.25);
+        } else if (e.key === "-") {
+          updateGalleryZoom((z) => z - 0.25);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [downloadModalOpen, galleryPreviewIndex, project]);
+
+  useEffect(() => {
+    const el = lightboxRef.current;
+    if (!el || galleryPreviewIndex === null) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.15 : -0.15;
+      updateGalleryZoom((z) => z + delta);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [galleryPreviewIndex]);
+
+  useEffect(() => {
+    const heroEl = heroRef.current;
+    if (!heroEl || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setShowStickyBar(!entry.isIntersecting);
+      },
+      { threshold: 0, rootMargin: "-64px 0px 0px 0px" },
+    );
+    observer.observe(heroEl);
+    return () => observer.disconnect();
+  }, [project]);
 
   if (loading) {
     return (
@@ -88,10 +455,16 @@ export function ProjectPage({
         </span>
         <h1 className="mt-3 text-xl font-black text-main">Project Not Found</h1>
         <p className="mt-2 text-base text-muted">
-          No Veinry project is available at{' '}
-          <code className="text-main">/{projectType}/{slug}</code>.
+          No Veinry project is available at{" "}
+          <code className="text-main">
+            /{projectType}/{slug}
+          </code>
+          .
         </p>
-        <Link to="/" className="mc-btn-accent mt-4 px-4 py-2 text-base font-extrabold uppercase">
+        <Link
+          to="/"
+          className="mc-btn-accent mt-4 px-4 py-2 text-base font-extrabold uppercase"
+        >
           Back to Home
         </Link>
       </section>
@@ -100,146 +473,277 @@ export function ProjectPage({
 
   const category = getDiscoverCategory(project.project_type);
   const ownerUrl =
-    project.owner.owner_type === 'organization'
+    project.owner.owner_type === "organization"
       ? `/org/${project.owner.slug}`
       : `/user/${project.owner.slug}`;
 
   const visibilityIcon =
-    project.visibility === 'private' ? (
+    project.visibility === "private" ? (
       <Lock className="h-3.5 w-3.5" />
-    ) : project.visibility === 'unlisted' ? (
+    ) : project.visibility === "unlisted" ? (
       <Eye className="h-3.5 w-3.5" />
     ) : (
       <Globe className="h-3.5 w-3.5" />
     );
 
-  const environmentLabel =
-    project.environment === 'client_or_server'
-      ? 'Client or Server'
-      : project.environment === 'client_only'
-        ? 'Client Only'
-        : project.environment === 'server_only'
-          ? 'Server Only'
-          : 'Client & Server';
-
   const latestVersion = project.versions[0] ?? null;
   const externalLinks = [
-    { label: 'Source', url: project.source_url },
-    { label: 'Issues', url: project.issues_url },
-    { label: 'Wiki', url: project.wiki_url },
-    { label: 'Discord', url: project.discord_url },
+    { label: "Issues", url: project.issues_url },
+    { label: "Source", url: project.source_url },
+    { label: "Wiki", url: project.wiki_url },
+    { label: "Discord", url: project.discord_url },
     ...(project.custom_links ?? []),
   ].filter((l): l is { label: string; url: string } => Boolean(l.url));
 
+  const channelOptions: SelectOption<"all" | VersionChannel>[] = [
+    { value: "all", label: "All channels" },
+    { value: "release", label: "Release" },
+    { value: "beta", label: "Beta" },
+    { value: "alpha", label: "Alpha" },
+  ];
+
+  const gameVersionOptions: SelectOption<string>[] = [
+    { value: "all", label: "All game versions" },
+    ...allGameVersions.map((gv) => ({ value: gv, label: gv })),
+  ];
+
+  const totalVersionPages = Math.max(
+    1,
+    Math.ceil(filteredVersions.length / VERSIONS_PER_PAGE),
+  );
+  const safeVersionsPage = Math.min(versionsPage, totalVersionPages);
+  const pagedVersions = filteredVersions.slice(
+    (safeVersionsPage - 1) * VERSIONS_PER_PAGE,
+    safeVersionsPage * VERSIONS_PER_PAGE,
+  );
+
+  const totalChangelogPages = Math.max(
+    1,
+    Math.ceil(filteredVersions.length / CHANGELOG_PER_PAGE),
+  );
+  const safeChangelogPage = Math.min(changelogPage, totalChangelogPages);
+  const pagedChangelog = filteredVersions.slice(
+    (safeChangelogPage - 1) * CHANGELOG_PER_PAGE,
+    safeChangelogPage * CHANGELOG_PER_PAGE,
+  );
+
+  const renderFilterAndPaginationBar = (
+    currentPage: number,
+    totalPages: number,
+    onPageChange: (nextPage: number) => void,
+  ) => (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <Filter className="h-4 w-4 text-muted shrink-0" />
+        <div className="w-40">
+          <SelectInput
+            ariaLabel="Channel"
+            value={channelFilter}
+            options={channelOptions}
+            onChange={(val) => {
+              setChannelFilter(val);
+              setVersionsPage(1);
+              setChangelogPage(1);
+            }}
+          />
+        </div>
+        <div className="w-44">
+          <SelectInput
+            ariaLabel="Game version"
+            value={gameVersionFilter}
+            options={gameVersionOptions}
+            onChange={(val) => {
+              setGameVersionFilter(val);
+              setVersionsPage(1);
+              setChangelogPage(1);
+            }}
+          />
+        </div>
+      </div>
+
+      {totalPages > 1 && (
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={currentPage <= 1}
+            aria-label="Previous page"
+            onClick={() => onPageChange(Math.max(1, currentPage - 1))}
+            className="mc-btn cursor-pointer p-1.5 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <span className="px-2 font-mono text-xs font-bold text-muted">
+            {currentPage} / {totalPages}
+          </span>
+          <button
+            type="button"
+            disabled={currentPage >= totalPages}
+            aria-label="Next page"
+            onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
+            className="mc-btn cursor-pointer p-1.5 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  const openDownloadModal = () => {
+    const defaultBedrock = allGameVersions[0] ?? "all";
+    setDownloadBedrockVersion(defaultBedrock);
+    setDownloadChannel("all");
+    setSelectedMatchedVersionId("");
+    setDownloadModalOpen(true);
+  };
+
+  const handleCopySha256 = (versionId: string, sha256: string) => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      void navigator.clipboard.writeText(sha256);
+    }
+    setCopiedShaId(versionId);
+    window.setTimeout(() => {
+      setCopiedShaId((curr) => (curr === versionId ? null : curr));
+    }, 1800);
+  };
+
+  const visibleBedrockVersions = showAllBedrockVersions
+    ? allGameVersions
+    : allGameVersions.slice(0, 8);
+
   return (
-    <div className="w-full space-y-6">
-      <section className="mc-panel p-6 sm:p-8">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
-          <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+    <>
+      <div className="w-full space-y-5">
+      {/* Sticky Compact Action Bar when scrolled past hero */}
+      {showStickyBar && (
+        <div className="sticky top-2 z-20 mc-panel flex items-center justify-between gap-2.5 px-3.5 py-2 shadow-xl md:top-16 md:px-4 md:py-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
             {project.icon_url ? (
               <img
                 src={project.icon_url}
                 alt={project.name}
-                className="mc-slot h-24 w-24 shrink-0 object-cover"
+                className="mc-slot h-8 w-8 shrink-0 object-cover"
               />
             ) : (
-              <div className="mc-slot flex h-24 w-24 shrink-0 items-center justify-center font-mono text-3xl font-black text-accent uppercase">
+              <div className="mc-slot flex h-8 w-8 shrink-0 items-center justify-center font-mono text-xs font-black text-accent uppercase">
+                {project.name.slice(0, 2)}
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="truncate text-sm font-extrabold text-main">
+                {project.name}
+              </div>
+              {latestVersion && (
+                <div className="truncate font-mono text-xs text-muted">
+                  Latest {latestVersion.version_number}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {authStatus === "authenticated" && (
+              <button
+                type="button"
+                disabled={togglingFollow}
+                aria-label={project.is_following ? "Following" : "Follow"}
+                onClick={() => {
+                  setTogglingFollow(true);
+                  const op = project.is_following
+                    ? unfollowProject(project.id)
+                    : followProject(project.id);
+                  void op
+                    .then((updated) => setProject(updated))
+                    .finally(() => setTogglingFollow(false));
+                }}
+                className={`mc-btn cursor-pointer p-2 disabled:opacity-60 ${
+                  project.is_following ? "border-accent/60 text-accent" : ""
+                }`}
+              >
+                <Heart
+                  className={`h-4 w-4 ${project.is_following ? "fill-accent text-accent" : ""}`}
+                />
+              </button>
+            )}
+            {latestVersion && (
+              <button
+                type="button"
+                onClick={openDownloadModal}
+                className="mc-btn-accent cursor-pointer px-3.5 py-1.5 text-sm font-extrabold md:px-4"
+              >
+                <Download className="h-4 w-4 shrink-0" />
+                <span>Download</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Frost Cobalt Bedrock Hero Card */}
+      <header ref={heroRef} className="mc-panel p-5 sm:p-7">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+          <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start">
+            {project.icon_url ? (
+              <img
+                src={project.icon_url}
+                alt={project.name}
+                className="mc-slot h-20 w-20 shrink-0 object-cover sm:h-24 sm:w-24"
+              />
+            ) : (
+              <div className="mc-slot flex h-20 w-20 shrink-0 items-center justify-center font-mono text-3xl font-black text-accent uppercase sm:h-24 sm:w-24">
                 {project.name.slice(0, 2)}
               </div>
             )}
 
-            <div className="space-y-3">
+            <div className="min-w-0 space-y-2.5">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="mc-slot px-2.5 py-1 font-mono text-xs font-bold text-accent uppercase">
-                  {category?.label ?? project.project_type}
-                </span>
-                <span className="mc-slot px-2.5 py-1 font-mono text-xs font-bold text-logo-secondary uppercase">
-                  {environmentLabel}
-                </span>
-                <span className="mc-slot inline-flex items-center gap-1.5 px-2.5 py-1 font-mono text-xs font-bold text-logo-secondary uppercase">
-                  {visibilityIcon}
-                  {project.visibility}
-                </span>
-                <StatusBadge
-                  status={
-                    project.status === 'published'
-                      ? 'ok'
-                      : project.status === 'rejected'
-                        ? 'down'
-                        : 'degraded'
-                  }
-                  label={project.status.replace('_', ' ')}
-                />
-                {project.license_id && (
-                  <span className="mc-slot inline-flex items-center gap-1 px-2.5 py-1 font-mono text-xs font-bold text-main">
-                    <Scale className="h-3 w-3 text-accent" />
-                    {project.license_id === 'custom' && project.license_url ? (
-                      <a
-                        href={project.license_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="hover:text-accent hover:underline"
-                      >
-                        Custom License
-                      </a>
-                    ) : (
-                      project.license_id
-                    )}
-                  </span>
+                <h1 className="text-2xl font-black tracking-tight text-main sm:text-3xl">
+                  {project.name}
+                </h1>
+                {project.status !== "published" && (
+                  <StatusBadge
+                    status={project.status === "rejected" ? "down" : "degraded"}
+                    label={project.status.replace("_", " ")}
+                  />
                 )}
               </div>
 
-              <h1 className="text-3xl font-black tracking-tight text-main">{project.name}</h1>
-              <p className="max-w-3xl text-base leading-relaxed text-muted">{project.summary}</p>
+              <p className="max-w-3xl text-base leading-relaxed text-muted">
+                {project.summary}
+              </p>
 
-              {project.tags.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {project.tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="mc-slot px-2 py-0.5 font-mono text-xs font-bold text-accent"
-                    >
-                      #{tag}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center gap-4 pt-1 text-sm text-muted">
-                <Link
-                  to={ownerUrl}
-                  className="inline-flex items-center gap-2 font-mono font-bold text-main hover:text-accent"
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-0.5 text-sm text-muted">
+                <span
+                  className="inline-flex items-center gap-1.5 font-mono"
+                  title={`${project.total_downloads.toLocaleString()} downloads`}
                 >
-                  {project.owner.owner_type === 'organization' ? (
-                    <Building2 className="h-4 w-4 text-accent" />
-                  ) : (
-                    <User className="h-4 w-4 text-accent" />
-                  )}
+                  <Download className="h-4 w-4 text-accent" />
                   <span>
-                    {project.owner.owner_type === 'organization'
-                      ? project.owner.name
-                      : `@${project.owner.slug}`}
+                    {formatCompactCount(project.total_downloads)} downloads
                   </span>
-                </Link>
-                <span>•</span>
-                <span className="font-mono">
-                  {project.total_downloads.toLocaleString()} downloads
                 </span>
-                {externalLinks.length > 0 && (
+                <span>•</span>
+                <span
+                  className="inline-flex items-center gap-1.5 font-mono"
+                  title={`${project.total_follows.toLocaleString()} followers`}
+                >
+                  <Heart className="h-4 w-4 text-accent" />
+                  <span>
+                    {formatCompactCount(project.total_follows)} followers
+                  </span>
+                </span>
+                {project.categories.length > 0 && (
                   <>
                     <span>•</span>
-                    <div className="flex flex-wrap items-center gap-3">
-                      {externalLinks.map((link) => (
-                        <a
-                          key={link.label}
-                          href={link.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-mono text-xs font-bold text-accent hover:underline"
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {project.categories.map((catSlug) => (
+                        <Link
+                          key={catSlug}
+                          to={`/discover/${project.project_type}?category=${encodeURIComponent(catSlug)}`}
+                          className="mc-slot px-2 py-0.5 font-mono text-xs font-semibold text-accent transition hover:border-accent"
                         >
-                          <span>{link.label}</span>
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
+                          {catSlug}
+                        </Link>
                       ))}
                     </div>
                   </>
@@ -248,177 +752,978 @@ export function ProjectPage({
             </div>
           </div>
 
+          {/* Primary Actions: Download + Follow */}
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             {latestVersion && (
-              <a
-                href={latestVersion.file_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mc-btn-accent px-4 py-2 text-sm font-bold"
+              <button
+                type="button"
+                onClick={openDownloadModal}
+                className="mc-btn-accent cursor-pointer px-5 py-2.5 text-sm font-extrabold"
               >
                 <Download className="h-4 w-4 shrink-0" />
-                <span>Download {latestVersion.version_number}</span>
-              </a>
+                <span>Download</span>
+              </button>
             )}
-            {project.can_edit && (
-              <Link
-                to={`/${project.project_type}/${project.slug}/settings`}
-                className="mc-btn px-4 py-2 text-sm font-bold text-accent"
+            {authStatus === "authenticated" && (
+              <button
+                type="button"
+                disabled={togglingFollow}
+                aria-label={project.is_following ? "Following" : "Follow"}
+                title={project.is_following ? "Following" : "Follow"}
+                onClick={() => {
+                  setTogglingFollow(true);
+                  const op = project.is_following
+                    ? unfollowProject(project.id)
+                    : followProject(project.id);
+                  void op
+                    .then((updated) => setProject(updated))
+                    .finally(() => setTogglingFollow(false));
+                }}
+                className={`mc-btn cursor-pointer p-2.5 disabled:opacity-60 ${
+                  project.is_following ? "border-accent/60 text-accent" : ""
+                }`}
               >
-                <Settings className="h-4 w-4 shrink-0" />
-                <span>Manage Project</span>
-              </Link>
+                <Heart
+                  className={`h-4 w-4 shrink-0 ${project.is_following ? "fill-accent text-accent" : ""}`}
+                />
+              </button>
             )}
           </div>
         </div>
-      </section>
+      </header>
 
-      <section className="mc-panel p-6 space-y-5">
-        <div className="flex flex-wrap items-center gap-2 border-b-2 border-border pb-3">
-          <button
-            type="button"
-            onClick={() => setActiveTab('description')}
-            className={`cursor-pointer rounded-xs border-2 px-3.5 py-1.5 text-sm font-bold transition ${
-              activeTab === 'description'
-                ? 'border-accent/60 bg-icon-bg text-accent'
-                : 'border-transparent text-muted hover:text-main'
-            }`}
-          >
-            Description
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('versions')}
-            className={`cursor-pointer rounded-xs border-2 px-3.5 py-1.5 text-sm font-bold transition ${
-              activeTab === 'versions'
-                ? 'border-accent/60 bg-icon-bg text-accent'
-                : 'border-transparent text-muted hover:text-main'
-            }`}
-          >
-            Versions ({project.versions.length})
-          </button>
-          {project.gallery.length > 0 && (
+      {/* Main Two-Column Showcase-First Body + Right Rail */}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_310px]">
+        {/* Left Content Column */}
+        <div className="min-w-0 space-y-4">
+          {/* Square Frost Cobalt OreUI Tab Bar */}
+          <div className="mc-panel-muted flex flex-wrap items-center gap-1.5 p-1.5">
             <button
               type="button"
-              onClick={() => setActiveTab('gallery')}
-              className={`cursor-pointer rounded-xs border-2 px-3.5 py-1.5 text-sm font-bold transition ${
-                activeTab === 'gallery'
-                  ? 'border-accent/60 bg-icon-bg text-accent'
-                  : 'border-transparent text-muted hover:text-main'
+              onClick={() => setActiveTab("description")}
+              className={`cursor-pointer rounded-xs border-2 px-4 py-1.5 text-sm font-bold transition ${
+                activeTab === "description"
+                  ? "border-accent/60 bg-icon-bg text-accent"
+                  : "border-transparent text-muted hover:bg-surface/60 hover:text-main"
               }`}
             >
-              Gallery ({project.gallery.length})
+              Description
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("changelog")}
+              className={`cursor-pointer rounded-xs border-2 px-4 py-1.5 text-sm font-bold transition ${
+                activeTab === "changelog"
+                  ? "border-accent/60 bg-icon-bg text-accent"
+                  : "border-transparent text-muted hover:bg-surface/60 hover:text-main"
+              }`}
+            >
+              Changelog
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("versions")}
+              className={`cursor-pointer rounded-xs border-2 px-4 py-1.5 text-sm font-bold transition ${
+                activeTab === "versions"
+                  ? "border-accent/60 bg-icon-bg text-accent"
+                  : "border-transparent text-muted hover:bg-surface/60 hover:text-main"
+              }`}
+            >
+              Versions ({project.versions.length})
+            </button>
+            {project.gallery.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("gallery")}
+                className={`cursor-pointer rounded-xs border-2 px-4 py-1.5 text-sm font-bold transition ${
+                  activeTab === "gallery"
+                    ? "border-accent/60 bg-icon-bg text-accent"
+                    : "border-transparent text-muted hover:bg-surface/60 hover:text-main"
+                }`}
+              >
+                Gallery ({project.gallery.length})
+              </button>
+            )}
+          </div>
+
+          {activeTab === "description" && (
+            <div className="space-y-4">
+              {/* Markdown Description */}
+              <section className="mc-panel p-6 sm:p-8">
+                {project.description.trim().length > 0 ? (
+                  <MarkdownView content={project.description} />
+                ) : (
+                  <p className="text-base text-muted">
+                    {project.status === "draft"
+                      ? "This project is currently a draft. Complete the publishing checklist in settings to submit for review."
+                      : "No description provided yet."}
+                  </p>
+                )}
+              </section>
+
+              {/* Latest Release Companion Dependencies Summary */}
+              {latestVersion?.dependencies &&
+                latestVersion.dependencies.length > 0 && (
+                  <section className="mc-panel p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="font-mono text-xs font-extrabold uppercase tracking-wider text-logo-secondary">
+                        Dependencies ({latestVersion.version_number})
+                      </h2>
+                    </div>
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      {latestVersion.dependencies.map((dep) => (
+                        <Link
+                          key={dep.id}
+                          to={`/${dep.project_type}/${dep.slug}`}
+                          className="mc-panel-muted flex items-center justify-between gap-3 p-3 transition hover:border-accent/70"
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            {dep.icon_url ? (
+                              <img
+                                src={dep.icon_url}
+                                alt={dep.name}
+                                className="mc-slot h-8 w-8 shrink-0 object-cover"
+                              />
+                            ) : (
+                              <div className="mc-slot flex h-8 w-8 shrink-0 items-center justify-center font-mono text-xs font-black text-accent uppercase">
+                                {dep.name.slice(0, 2)}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="truncate text-sm font-bold text-main">
+                                {dep.name}
+                              </div>
+                              <div className="font-mono text-[11px] uppercase text-accent">
+                                {dep.dependency_type}
+                              </div>
+                            </div>
+                          </div>
+                          <ArrowRight className="h-4 w-4 shrink-0 text-muted" />
+                        </Link>
+                      ))}
+                    </div>
+                  </section>
+                )}
+            </div>
+          )}
+
+          {activeTab === "changelog" && (
+            <div className="space-y-4">
+              {project.versions.length > 0 &&
+                renderFilterAndPaginationBar(
+                  safeChangelogPage,
+                  totalChangelogPages,
+                  setChangelogPage,
+                )}
+
+              {pagedChangelog.length === 0 ? (
+                <div className="mc-panel p-8 text-center text-base text-muted">
+                  {project.versions.length === 0
+                    ? "No release versions have been published yet."
+                    : "No changelog entries match the selected filters."}
+                </div>
+              ) : (
+                <section className="mc-panel p-5 sm:p-6 space-y-6">
+                  {pagedChangelog.map((ver) => {
+                    const meta = channelBadgeMeta(ver.channel);
+                    const authorName =
+                      project.owner.owner_type === "organization"
+                        ? project.owner.name
+                        : project.owner.slug;
+                    const gameVersionPrefix =
+                      ver.game_versions.length > 0
+                        ? `[${ver.game_versions[0]}] `
+                        : "";
+
+                    return (
+                      <article key={ver.id} className="relative flex gap-4">
+                        {/* Left colored timeline rail */}
+                        <div className="flex flex-col items-center pt-1.5">
+                          <span
+                            className={`h-3 w-3 shrink-0 rounded-full ${meta.dotClass}`}
+                          />
+                          <span
+                            className={`mt-1.5 w-0.5 flex-1 rounded-full ${meta.barClass}`}
+                          />
+                        </div>
+
+                        {/* Version changelog entry */}
+                        <div className="min-w-0 flex-1 pb-2 space-y-2.5">
+                          <div className="flex flex-wrap items-baseline justify-between gap-3">
+                            <div className="min-w-0 space-x-1.5">
+                              <span className="text-base font-extrabold text-main">
+                                {gameVersionPrefix}
+                                {project.name} {ver.version_number}
+                              </span>
+                              <span className="text-sm text-muted">
+                                by{" "}
+                                <Link
+                                  to={ownerUrl}
+                                  className="font-semibold text-accent hover:underline"
+                                >
+                                  {authorName}
+                                </Link>{" "}
+                                on {formatDateShort(ver.created_at)}
+                              </span>
+                            </div>
+
+                            <a
+                              href={ver.file_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex shrink-0 items-center gap-1.5 font-mono text-sm font-bold text-accent hover:underline"
+                            >
+                              <Download className="h-4 w-4 shrink-0" />
+                              <span>Download</span>
+                            </a>
+                          </div>
+
+                          <div className="text-sm text-muted">
+                            <MarkdownView
+                              content={buildAutoChangelogMarkdown(ver)}
+                            />
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </section>
+              )}
+            </div>
+          )}
+
+          {activeTab === "versions" && (
+            <div className="space-y-4">
+              {project.versions.length > 0 &&
+                renderFilterAndPaginationBar(
+                  safeVersionsPage,
+                  totalVersionPages,
+                  setVersionsPage,
+                )}
+
+              {pagedVersions.length === 0 ? (
+                <div className="mc-panel p-8 text-center text-base text-muted">
+                  {project.versions.length === 0
+                    ? "No release files have been uploaded yet."
+                    : "No versions match the selected filters."}
+                </div>
+              ) : (
+                <section className="mc-panel overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-left text-sm">
+                      <thead>
+                        <tr className="border-b-2 border-border bg-sidebar text-xs font-extrabold uppercase tracking-wider text-muted">
+                          <th
+                            className="py-3 pl-4 pr-2 w-10"
+                            aria-label="Channel"
+                          />
+                          <th className="py-3 px-3">Version</th>
+                          <th className="py-3 px-3">Game version</th>
+                          <th className="py-3 px-3">Type</th>
+                          <th className="py-3 px-3">Published</th>
+                          <th className="py-3 px-3">Downloads</th>
+                          <th className="py-3 pl-2 pr-4 text-right">File</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {pagedVersions.map((ver) => {
+                          const meta = channelBadgeMeta(ver.channel);
+                          return (
+                            <tr
+                              key={ver.id}
+                              className="transition hover:bg-sidebar/60"
+                            >
+                              <td className="py-3.5 pl-4 pr-2 align-middle">
+                                <span
+                                  title={ver.channel}
+                                  className={`inline-flex h-7 w-7 items-center justify-center rounded-xs border-2 font-mono text-xs font-black ${meta.badgeClass}`}
+                                >
+                                  {meta.letter}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-3 align-middle">
+                                <div className="font-mono font-bold text-main">
+                                  {ver.version_number}
+                                </div>
+                                {ver.dependencies &&
+                                  ver.dependencies.length > 0 && (
+                                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                      {ver.dependencies.map((dep) => (
+                                        <Link
+                                          key={dep.id}
+                                          to={`/${dep.project_type}/${dep.slug}`}
+                                          className="mc-slot inline-flex items-center gap-1 px-2 py-0.5 text-xs hover:border-accent"
+                                        >
+                                          <span className="font-bold text-main">
+                                            {dep.name}
+                                          </span>
+                                          <span className="font-mono text-[10px] uppercase text-accent">
+                                            {dep.dependency_type}
+                                          </span>
+                                        </Link>
+                                      ))}
+                                    </div>
+                                  )}
+                              </td>
+                              <td className="py-3.5 px-3 align-middle">
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {ver.game_versions.map((gv) => (
+                                    <span
+                                      key={gv}
+                                      className="mc-slot px-2 py-0.5 font-mono text-xs text-logo-secondary"
+                                    >
+                                      {gv}
+                                    </span>
+                                  ))}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-3 align-middle">
+                                <span className="mc-slot inline-flex items-center gap-1 px-2 py-0.5 font-mono text-xs font-semibold text-muted">
+                                  <Layers className="h-3 w-3 text-accent" />
+                                  <span>
+                                    {category?.label ?? project.project_type}
+                                  </span>
+                                </span>
+                              </td>
+                              <td
+                                className="py-3.5 px-3 align-middle font-mono text-xs text-muted whitespace-nowrap"
+                                title={formatDateShort(ver.created_at)}
+                              >
+                                {formatRelativeShort(ver.created_at)}
+                              </td>
+                              <td className="py-3.5 px-3 align-middle font-mono text-xs text-main">
+                                {formatCompactCount(ver.downloads)}
+                              </td>
+                              <td className="py-3.5 pl-2 pr-4 align-middle text-right">
+                                <div className="inline-flex items-center justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    aria-label={`Copy SHA-256 for ${ver.version_number}`}
+                                    title={`Copy SHA-256: ${ver.sha256}`}
+                                    onClick={() =>
+                                      handleCopySha256(ver.id, ver.sha256)
+                                    }
+                                    className="cursor-pointer rounded-xs p-1 text-muted transition hover:bg-icon-bg hover:text-accent"
+                                  >
+                                    {copiedShaId === ver.id ? (
+                                      <Check className="h-3.5 w-3.5 text-status-ok" />
+                                    ) : (
+                                      <Copy className="h-3.5 w-3.5" />
+                                    )}
+                                  </button>
+                                  <a
+                                    href={ver.file_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={`Download ${ver.file_name} (${formatBytes(ver.file_size)})`}
+                                    aria-label={`Download ${ver.version_number}`}
+                                    className="inline-flex items-center justify-center font-mono text-xs font-bold text-accent hover:underline"
+                                  >
+                                    <Download className="h-4 w-4" />
+                                  </a>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
+
+          {activeTab === "gallery" && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              {project.gallery.map((img, idx) => (
+                <article
+                  key={img.id}
+                  className="mc-panel overflow-hidden flex flex-col transition hover:border-accent/70"
+                >
+                  <button
+                    type="button"
+                    aria-label={`Preview ${img.caption || `${project.name} screenshot ${idx + 1}`}`}
+                    onClick={() => openGalleryImage(idx)}
+                    className="group relative block w-full cursor-zoom-in overflow-hidden bg-icon-bg text-left"
+                  >
+                    <img
+                      src={img.image_url}
+                      alt={img.caption || project.name}
+                      className="aspect-video w-full object-cover transition duration-200 group-hover:scale-[1.02]"
+                    />
+                    <span className="pointer-events-none absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-xs border border-border bg-canvas/85 px-2.5 py-1 font-mono text-xs font-bold text-main opacity-0 transition group-hover:opacity-100">
+                      <ZoomIn className="h-3.5 w-3.5 text-accent" />
+                      <span>Preview</span>
+                    </span>
+                  </button>
+                  {img.caption && (
+                    <div className="border-t border-border px-4 py-3 text-sm text-muted">
+                      {img.caption}
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
           )}
         </div>
 
-        {activeTab === 'description' && (
-          project.description.trim().length > 0 ? (
-            <MarkdownView content={project.description} />
-          ) : (
-            <p className="text-base text-muted">
-              {project.status === 'draft'
-                ? 'This project is currently a draft. Complete the publishing checklist in settings to submit for review.'
-                : 'No description provided yet.'}
-            </p>
-          )
-        )}
+        {/* Right Sidebar Rail (Compatibility, Links, Creators/Details, Categories) */}
+        <aside className="space-y-4 h-fit">
+          {/* Compatibility & Pack Info */}
+          <section className="mc-panel p-5 space-y-4">
+            <h2 className="text-base font-black text-main">Compatibility</h2>
 
-        {activeTab === 'versions' && (
-          project.versions.length === 0 ? (
-            <div className="mc-slot p-6 text-center text-base text-muted">
-              No release files have been uploaded yet.
+            <div className="space-y-1.5">
+              <div className="text-xs font-bold text-muted">
+                Minecraft: Bedrock Edition
+              </div>
+              {allGameVersions.length === 0 ? (
+                <p className="text-xs text-muted">
+                  No supported versions listed yet.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {visibleBedrockVersions.map((gv) => (
+                      <span
+                        key={gv}
+                        className="mc-slot px-2 py-0.5 font-mono text-xs font-semibold text-logo-secondary"
+                      >
+                        {gv}
+                      </span>
+                    ))}
+                  </div>
+                  {allGameVersions.length > 8 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllBedrockVersions((v) => !v)}
+                      className="cursor-pointer font-mono text-xs font-bold text-accent hover:underline"
+                    >
+                      {showAllBedrockVersions
+                        ? "Show fewer"
+                        : `Show all (${allGameVersions.length})`}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
-          ) : (
-            <div className="space-y-3">
-              {project.versions.map((ver) => (
-                <div
-                  key={ver.id}
-                  className="mc-panel-muted flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between"
+
+            <div className="space-y-1.5">
+              <div className="text-xs font-bold text-muted">Pack Format</div>
+              <div className="flex flex-wrap gap-1.5">
+                <span className="mc-slot inline-flex items-center gap-1.5 px-2.5 py-0.5 font-mono text-xs font-semibold text-accent">
+                  <Layers className="h-3 w-3" />
+                  <span>{category?.label ?? project.project_type}</span>
+                  {category?.ext && (
+                    <span className="text-logo-secondary">
+                      ({category.ext})
+                    </span>
+                  )}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-xs font-bold text-muted">
+                Supported environments
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <span className="mc-slot inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-semibold text-muted">
+                  <EnvironmentIcon env={project.environment} />
+                  <span>{environmentLabel(project.environment)}</span>
+                </span>
+              </div>
+            </div>
+
+            {latestVersion && (
+              <div className="space-y-1.5 border-t border-border pt-3">
+                <div className="text-xs font-bold text-muted">
+                  Latest release
+                </div>
+                <div className="flex items-center justify-between gap-2 font-mono text-xs">
+                  <span className="font-bold text-main">
+                    {latestVersion.version_number}
+                  </span>
+                  <span className="text-muted">
+                    {formatBytes(latestVersion.file_size)} •{" "}
+                    {formatRelativeShort(latestVersion.created_at)}
+                  </span>
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Links */}
+          {externalLinks.length > 0 && (
+            <section className="mc-panel p-5 space-y-3">
+              <h2 className="text-base font-black text-main">Links</h2>
+              <ul className="space-y-2">
+                {externalLinks.map((link) => (
+                  <li key={`${link.label}-${link.url}`}>
+                    <a
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 text-sm font-semibold text-main transition hover:text-accent"
+                    >
+                      {linkIcon(link.label)}
+                      <span>{link.label}</span>
+                      <ExternalLink className="h-3 w-3 text-muted" />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {/* Creators & Details */}
+          <section className="mc-panel p-5 space-y-3">
+            <h2 className="text-base font-black text-main">Details</h2>
+
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span className="text-muted">Owner</span>
+              <Link
+                to={ownerUrl}
+                className="inline-flex items-center gap-2 font-mono font-bold text-main hover:text-accent"
+              >
+                <AvatarChip
+                  name={project.owner.name}
+                  avatarUrl={project.owner.avatar_url}
+                  size={22}
+                />
+                <span>
+                  {project.owner.owner_type === "organization"
+                    ? project.owner.name
+                    : `@${project.owner.slug}`}
+                </span>
+              </Link>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span className="text-muted">Visibility</span>
+              <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-logo-secondary uppercase">
+                {visibilityIcon}
+                <span>{project.visibility}</span>
+              </span>
+            </div>
+
+            {project.license_id && (
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <span className="text-muted">License</span>
+                <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-main">
+                  <Scale className="h-3.5 w-3.5 text-accent" />
+                  {project.license_id === "custom" && project.license_url ? (
+                    <a
+                      href={project.license_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-accent hover:underline"
+                    >
+                      Custom License
+                    </a>
+                  ) : (
+                    <span>{project.license_id}</span>
+                  )}
+                </span>
+              </div>
+            )}
+
+            {project.can_edit && (
+              <div className="border-t border-border pt-3">
+                <Link
+                  to={`/${project.project_type}/${project.slug}/settings`}
+                  className="mc-btn w-full py-2 text-sm font-bold text-accent"
                 >
-                  <div className="min-w-0 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-lg font-black text-main">
-                        {ver.version_number}
-                      </span>
-                      <span className="mc-slot px-2 py-0.5 font-mono text-xs font-bold text-accent uppercase">
-                        {ver.channel}
-                      </span>
-                      <span className="font-mono text-xs text-muted">
-                        {ver.file_name} ({formatBytes(ver.file_size)})
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {ver.game_versions.map((gv) => (
+                  <Settings className="h-4 w-4 shrink-0" />
+                  <span>Manage Project</span>
+                </Link>
+              </div>
+            )}
+          </section>
+
+          {/* Categories */}
+          {project.categories.length > 0 && (
+            <section className="mc-panel p-5 space-y-3">
+              <h2 className="text-base font-black text-main">Categories</h2>
+              <div className="flex flex-wrap gap-1.5">
+                {project.categories.map((catSlug) => (
+                  <Link
+                    key={catSlug}
+                    to={`/discover/${project.project_type}?category=${encodeURIComponent(catSlug)}`}
+                    className="mc-slot px-2.5 py-0.5 font-mono text-xs font-semibold text-accent transition hover:border-accent"
+                  >
+                    {catSlug}
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
+        </aside>
+      </div>
+      </div>
+
+      {/* Download Version Selector Modal (TwoFactor modal style, no project icon) */}
+      {downloadModalOpen && (
+        <div
+          className={`fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs ${
+            downloadModalClosing
+              ? "mc-modal-backdrop-out"
+              : "mc-modal-backdrop-in"
+          }`}
+          onClick={closeDownloadModal}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="download-modal-title"
+            onClick={(e) => e.stopPropagation()}
+            className={`mc-panel w-full max-w-lg p-6 space-y-5 ${
+              downloadModalClosing ? "mc-modal-panel-out" : "mc-modal-panel-in"
+            }`}
+          >
+            <div className="flex items-start justify-between gap-4 border-b-2 border-border pb-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <Download className="h-5 w-5 text-accent shrink-0" />
+                <h2
+                  id="download-modal-title"
+                  className="truncate text-xl font-black text-main"
+                >
+                  Download {project.name}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close modal"
+                onClick={closeDownloadModal}
+                className="cursor-pointer rounded-xs border-2 border-transparent p-1 text-muted hover:border-border hover:text-main"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <SelectInput
+                    ariaLabel="Bedrock version"
+                    value={downloadBedrockVersion}
+                    options={[
+                      ...allGameVersions.map((gv) => ({
+                        value: gv,
+                        label: gv,
+                      })),
+                      { value: "all", label: "All Bedrock versions" },
+                    ]}
+                    onChange={(val) => {
+                      setDownloadBedrockVersion(val);
+                      setSelectedMatchedVersionId("");
+                    }}
+                  />
+                </div>
+                <div>
+                  <SelectInput
+                    ariaLabel="Release channel"
+                    value={downloadChannel}
+                    options={channelOptions}
+                    onChange={(val) => {
+                      setDownloadChannel(val);
+                      setSelectedMatchedVersionId("");
+                    }}
+                  />
+                </div>
+              </div>
+
+              {downloadMatchedVersions.length > 1 && (
+                <div>
+                  <SelectInput
+                    ariaLabel="Matching version"
+                    value={activeMatchedVersion?.id ?? ""}
+                    options={downloadMatchedVersions.map((ver) => ({
+                      value: ver.id,
+                      label: `${ver.version_number} (${ver.channel})`,
+                    }))}
+                    onChange={(val) => setSelectedMatchedVersionId(val)}
+                  />
+                </div>
+              )}
+
+              {activeMatchedVersion ? (
+                <div className="space-y-4">
+                  <div className="mc-panel-muted flex items-center justify-between gap-4 p-4">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-base font-black text-main">
+                          {activeMatchedVersion.version_number}
+                        </span>
                         <span
-                          key={gv}
-                          className="mc-slot px-2 py-0.5 font-mono text-xs text-logo-secondary"
+                          className={`rounded-xs border px-2 py-0.5 font-mono text-[11px] font-bold uppercase ${
+                            channelBadgeMeta(activeMatchedVersion.channel)
+                              .badgeClass
+                          }`}
                         >
-                          {gv}
+                          {activeMatchedVersion.channel}
                         </span>
-                      ))}
-                    </div>
-                    {ver.dependencies && ver.dependencies.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <span className="font-mono text-xs font-bold text-muted">
-                          Dependencies:
-                        </span>
-                        {ver.dependencies.map((dep) => (
-                          <Link
-                            key={dep.id}
-                            to={`/${dep.project_type}/${dep.slug}`}
-                            className="mc-slot inline-flex items-center gap-1.5 px-2 py-0.5 text-xs hover:border-accent"
-                          >
-                            <span className="font-bold text-main">{dep.name}</span>
-                            <span className="font-mono text-[10px] uppercase text-accent">
-                              {dep.dependency_type}
-                            </span>
-                          </Link>
-                        ))}
                       </div>
-                    )}
-                    <div className="font-mono text-xs text-muted break-all">
-                      SHA-256: {ver.sha256}
-                    </div>
-                    {ver.changelog && (
-                      <div className="pt-1">
-                        <MarkdownView content={ver.changelog} />
+                      <div className="font-mono text-xs text-muted">
+                        {formatRelativeShort(activeMatchedVersion.created_at)} •{" "}
+                        {formatBytes(activeMatchedVersion.file_size)}
                       </div>
-                    )}
+                    </div>
+
+                    <a
+                      href={activeMatchedVersion.file_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Download file ${activeMatchedVersion.version_number}`}
+                      title={activeMatchedVersion.file_name}
+                      className="mc-btn p-2.5 text-accent shrink-0"
+                    >
+                      <Download className="h-4 w-4" />
+                    </a>
                   </div>
 
+                  {activeMatchedVersion.dependencies &&
+                    activeMatchedVersion.dependencies.length > 0 && (
+                      <div className="space-y-2">
+                        <h3 className="text-sm font-extrabold text-main">
+                          Dependencies
+                        </h3>
+                        <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                          {activeMatchedVersion.dependencies.map((dep) => (
+                            <Link
+                              key={dep.id}
+                              to={`/${dep.project_type}/${dep.slug}`}
+                              onClick={closeDownloadModal}
+                              className="mc-panel-muted flex items-center justify-between gap-3 p-3 transition hover:border-accent/70"
+                            >
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                {dep.icon_url ? (
+                                  <img
+                                    src={dep.icon_url}
+                                    alt={dep.name}
+                                    className="mc-slot h-8 w-8 shrink-0 object-cover"
+                                  />
+                                ) : (
+                                  <div className="mc-slot flex h-8 w-8 shrink-0 items-center justify-center font-mono text-xs font-black text-accent uppercase">
+                                    {dep.name.slice(0, 2)}
+                                  </div>
+                                )}
+                                <div className="min-w-0 flex flex-wrap items-baseline gap-2">
+                                  <span className="truncate text-sm font-bold text-main">
+                                    {dep.name}
+                                  </span>
+                                  <span className="font-mono text-xs text-muted capitalize">
+                                    {dep.dependency_type}
+                                  </span>
+                                </div>
+                              </div>
+                              <ArrowRight className="h-4 w-4 shrink-0 text-muted" />
+                            </Link>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                </div>
+              ) : (
+                <div className="mc-slot p-5 text-center text-sm text-muted">
+                  No version matches the selected Bedrock version and channel.
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={closeDownloadModal}
+                  className="mc-btn cursor-pointer px-4 py-2 text-base font-bold"
+                >
+                  Close
+                </button>
+                {activeMatchedVersion && (
                   <a
-                    href={ver.file_url}
+                    href={activeMatchedVersion.file_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="mc-btn-accent shrink-0 px-4 py-2 text-sm font-bold"
+                    aria-label={`Download ${activeMatchedVersion.version_number}`}
+                    className="mc-btn-accent px-5 py-2 text-base font-extrabold"
                   >
                     <Download className="h-4 w-4 shrink-0" />
-                    <span>Download</span>
+                    <span>Download {activeMatchedVersion.version_number}</span>
                   </a>
-                </div>
-              ))}
-            </div>
-          )
-        )}
-
-        {activeTab === 'gallery' && (
-          <div className="grid gap-4 md:grid-cols-2">
-            {project.gallery.map((img) => (
-              <figure key={img.id} className="mc-slot p-3 space-y-2">
-                <img
-                  src={img.image_url}
-                  alt={img.caption || project.name}
-                  className="w-full rounded-xs object-cover border border-border"
-                />
-                {img.caption && (
-                  <figcaption className="text-sm text-muted">{img.caption}</figcaption>
                 )}
-              </figure>
-            ))}
+              </div>
+            </div>
           </div>
-        )}
-      </section>
-    </div>
+        </div>
+      )}
+
+      {/* Full-Screen Gallery Preview Lightbox (transform zoom + drag-to-pan, no scrollbars) */}
+      {galleryPreviewIndex !== null && project.gallery[galleryPreviewIndex] && (
+        <div
+          ref={lightboxRef}
+          className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-black/92 backdrop-blur-sm mc-modal-backdrop-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Image preview"
+          onClick={() => setGalleryPreviewIndex(null)}
+        >
+          {/* Full-screen zoom & pan viewport (overflow-hidden so no scrollbars appear) */}
+          <div
+            className="relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden p-4 sm:p-8 select-none"
+            onPointerMove={(e: PointerEvent<HTMLDivElement>) => {
+              const origin = dragOriginRef.current;
+              if (!origin) return;
+              const dx = e.clientX - origin.pointerX;
+              const dy = e.clientY - origin.pointerY;
+              if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+                origin.moved = true;
+              }
+              setGalleryPan({
+                x: origin.panX + dx,
+                y: origin.panY + dy,
+              });
+            }}
+            onPointerUp={() => {
+              dragOriginRef.current = null;
+              setIsDraggingPan(false);
+            }}
+            onPointerCancel={() => {
+              dragOriginRef.current = null;
+              setIsDraggingPan(false);
+            }}
+          >
+            <img
+              src={project.gallery[galleryPreviewIndex].image_url}
+              alt={
+                project.gallery[galleryPreviewIndex].caption || project.name
+              }
+              draggable={false}
+              onPointerDown={(e: PointerEvent<HTMLImageElement>) => {
+                e.stopPropagation();
+                if (galleryZoom <= 1) return;
+                dragOriginRef.current = {
+                  pointerX: e.clientX,
+                  pointerY: e.clientY,
+                  panX: galleryPan.x,
+                  panY: galleryPan.y,
+                  moved: false,
+                };
+                setIsDraggingPan(true);
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (dragOriginRef.current?.moved) return;
+                updateGalleryZoom((z) => (z === 1 ? 1.75 : 1));
+              }}
+              style={{
+                transform: `translate(${galleryPan.x}px, ${galleryPan.y}px) scale(${galleryZoom})`,
+              }}
+              className={`max-h-full max-w-full rounded-xs border-2 border-border object-contain shadow-2xl ${
+                isDraggingPan
+                  ? "cursor-grabbing transition-none"
+                  : `${
+                      galleryZoom > 1 ? "cursor-grab" : "cursor-zoom-in"
+                    } transition-transform duration-150 ease-out`
+              }`}
+            />
+          </div>
+
+          {/* Dedicated bottom floating toolbar slot (prevents image overlap) */}
+          <div
+            className="relative z-10 shrink-0 flex flex-col items-center gap-2 px-4 pb-5 pt-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {project.gallery[galleryPreviewIndex].caption && (
+              <div className="mc-panel-muted max-w-md truncate px-3.5 py-1 text-xs font-semibold text-main">
+                {project.gallery[galleryPreviewIndex].caption}
+              </div>
+            )}
+
+            <div className="mc-panel flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 shadow-2xl">
+              {project.gallery.length > 1 && (
+                <button
+                  type="button"
+                  aria-label="Previous image"
+                  onClick={() =>
+                    openGalleryImage(
+                      (galleryPreviewIndex - 1 + project.gallery.length) %
+                        project.gallery.length,
+                    )
+                  }
+                  className="cursor-pointer rounded-xs p-1.5 text-muted hover:bg-icon-bg hover:text-main"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+              )}
+
+              <span className="px-1.5 font-mono text-xs font-bold text-accent">
+                {galleryPreviewIndex + 1} / {project.gallery.length}
+              </span>
+
+              {project.gallery.length > 1 && (
+                <button
+                  type="button"
+                  aria-label="Next image"
+                  onClick={() =>
+                    openGalleryImage(
+                      (galleryPreviewIndex + 1) % project.gallery.length,
+                    )
+                  }
+                  className="cursor-pointer rounded-xs p-1.5 text-muted hover:bg-icon-bg hover:text-main"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              )}
+
+              <span className="mx-1 h-4 w-px bg-border" />
+
+              <button
+                type="button"
+                aria-label="Zoom out"
+                disabled={galleryZoom <= 0.5}
+                onClick={() => updateGalleryZoom((z) => z - 0.25)}
+                className="cursor-pointer rounded-xs p-1.5 text-muted hover:bg-icon-bg hover:text-main disabled:opacity-40"
+              >
+                <ZoomOut className="h-4 w-4" />
+              </button>
+              <span className="w-12 text-center font-mono text-xs font-bold text-main">
+                {Math.round(galleryZoom * 100)}%
+              </span>
+              <button
+                type="button"
+                aria-label="Zoom in"
+                disabled={galleryZoom >= 4}
+                onClick={() => updateGalleryZoom((z) => z + 0.25)}
+                className="cursor-pointer rounded-xs p-1.5 text-muted hover:bg-icon-bg hover:text-main disabled:opacity-40"
+              >
+                <ZoomIn className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Reset zoom"
+                onClick={() => {
+                  setGalleryZoom(1);
+                  setGalleryPan({ x: 0, y: 0 });
+                }}
+                className="cursor-pointer rounded-xs p-1.5 text-muted hover:bg-icon-bg hover:text-main"
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
+
+              <span className="mx-1 h-4 w-px bg-border" />
+
+              <button
+                type="button"
+                aria-label="Close image preview"
+                onClick={() => setGalleryPreviewIndex(null)}
+                className="cursor-pointer rounded-xs p-1.5 text-status-err hover:bg-status-err/15"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
