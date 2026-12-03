@@ -184,7 +184,7 @@ export function UserProfilePage({
             {profile.projects.map((proj) => (
               <Link
                 key={proj.id}
-                to={`/discover/${proj.category}`}
+                to={`/${proj.category}/${proj.slug}`}
                 className="mc-panel-muted block p-4 transition hover:border-accent/70"
               >
                 <div className="flex items-center justify-between gap-2">

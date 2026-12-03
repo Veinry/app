@@ -1,14 +1,28 @@
 import { AuthProvider, type AuthServiceOverrides } from './auth/AuthContext';
-import type { HealthResponse, OAuthProviderInfo, PublicUserProfile } from './api/client';
+import type {
+  HealthResponse,
+  OAuthProviderInfo,
+  ProjectDetail,
+  ProjectType,
+  PublicOrganizationProfile,
+  PublicUserProfile,
+} from './api/client';
 import { AppShell } from './components/AppShell';
 import { RequireAuth } from './components/RequireAuth';
 import { SystemHealthPanel } from './components/SystemHealthPanel';
-import { getDiscoverCategory } from './constants/discover';
+import { getDiscoverCategory, isValidDiscoverType } from './constants/discover';
 import { DashboardPage, type DashboardSection } from './pages/DashboardPage';
 import { DownloadPage } from './pages/DownloadPage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { OAuthCallbackPage } from './pages/OAuthCallbackPage';
+import {
+  OrganizationPublicPage,
+  OrganizationSettingsPage,
+  type OrganizationSettingsSection,
+} from './pages/OrganizationProfilePage';
+import { ProjectPage } from './pages/ProjectPage';
+import { ProjectSettingsPage } from './pages/ProjectSettingsPage';
 import { SettingsPage, type SettingsSection } from './pages/SettingsPage';
 import { ToolingPage } from './pages/ToolingPage';
 import { UserProfilePage } from './pages/UserProfilePage';
@@ -21,6 +35,8 @@ export interface AppProps {
   initialPath?: string;
   healthFetcher?: () => Promise<HealthResponse>;
   publicUserFetcher?: (username: string) => Promise<PublicUserProfile>;
+  publicOrgFetcher?: (slug: string) => Promise<PublicOrganizationProfile>;
+  projectRouteFetcher?: (projectType: ProjectType, slug: string) => Promise<ProjectDetail>;
   authServices?: AuthServiceOverrides;
   providersLoader?: () => Promise<OAuthProviderInfo[]>;
   onOAuthNavigate?: (authorizeUrl: string) => void;
@@ -56,23 +72,52 @@ function resolveSettingsSection(pathname: string): SettingsSection | null {
   return null;
 }
 
-function resolveDashboardSection(pathname: string): DashboardSection | null {
-  if (pathname === '/dashboard' || pathname === '/dashboard/') return 'overview';
-  if (pathname === '/dashboard/projects') return 'projects';
-  if (pathname === '/dashboard/organizations') return 'organizations';
-  if (pathname === '/dashboard/analytics') return 'analytics';
-  if (pathname === '/dashboard/revenue') return 'revenue';
+function resolveCreatorRoute(pathname: string): DashboardSection | null {
+  if (pathname === '/creator' || pathname === '/creator/') return 'overview';
+  if (pathname === '/creator/projects') return 'projects';
+  if (pathname === '/creator/orgs') return 'organizations';
+  if (pathname === '/creator/analytics') return 'analytics';
+  if (pathname === '/creator/revenue') return 'revenue';
+  return null;
+}
+
+function resolveOrgRoute(
+  pathname: string,
+):
+  | { kind: 'public'; slug: string }
+  | { kind: 'settings'; slug: string; section: OrganizationSettingsSection }
+  | null {
+  if (!pathname.startsWith('/org/')) return null;
+  const rest = pathname.slice('/org/'.length);
+  if (!rest) return null;
+  const parts = rest.split('/').filter(Boolean);
+  if (parts.length === 1) {
+    return { kind: 'public', slug: decodeURIComponent(parts[0]) };
+  }
+  if (parts.length === 2 && parts[1] === 'settings') {
+    return { kind: 'settings', slug: decodeURIComponent(parts[0]), section: 'profile' };
+  }
+  if (parts.length === 3 && parts[1] === 'settings') {
+    const sub = parts[2];
+    if (sub === 'profile' || sub === 'members' || sub === 'projects' || sub === 'analytics') {
+      return { kind: 'settings', slug: decodeURIComponent(parts[0]), section: sub };
+    }
+  }
   return null;
 }
 
 function AppRoutes({
   healthFetcher,
   publicUserFetcher,
+  publicOrgFetcher,
+  projectRouteFetcher,
   providersLoader,
   onOAuthNavigate,
 }: {
   healthFetcher?: () => Promise<HealthResponse>;
   publicUserFetcher?: (username: string) => Promise<PublicUserProfile>;
+  publicOrgFetcher?: (slug: string) => Promise<PublicOrganizationProfile>;
+  projectRouteFetcher?: (projectType: ProjectType, slug: string) => Promise<ProjectDetail>;
   providersLoader?: () => Promise<OAuthProviderInfo[]>;
   onOAuthNavigate?: (authorizeUrl: string) => void;
 }) {
@@ -109,6 +154,26 @@ function AppRoutes({
     );
   }
 
+  if (pathname === '/org' || pathname.startsWith('/org/')) {
+    const resolvedOrg = resolveOrgRoute(pathname);
+    if (!resolvedOrg) {
+      return <NotFoundView pathname={fullPath} />;
+    }
+    if (resolvedOrg.kind === 'public') {
+      return (
+        <OrganizationPublicPage
+          slug={resolvedOrg.slug}
+          publicOrgFetcher={publicOrgFetcher}
+        />
+      );
+    }
+    return (
+      <RequireAuth>
+        <OrganizationSettingsPage slug={resolvedOrg.slug} section={resolvedOrg.section} />
+      </RequireAuth>
+    );
+  }
+
   if (pathname === '/settings' || pathname.startsWith('/settings/')) {
     const section = resolveSettingsSection(pathname);
     if (!section) {
@@ -121,8 +186,8 @@ function AppRoutes({
     );
   }
 
-  if (pathname === '/dashboard' || pathname.startsWith('/dashboard/')) {
-    const section = resolveDashboardSection(pathname);
+  if (pathname === '/creator' || pathname.startsWith('/creator/')) {
+    const section = resolveCreatorRoute(pathname);
     if (!section) {
       return <NotFoundView pathname={fullPath} />;
     }
@@ -197,6 +262,25 @@ function AppRoutes({
     );
   }
 
+  // Project page & settings routes: /{type}/{slug} and /{type}/{slug}/settings
+  const parts = pathname.split('/').filter(Boolean);
+  if (parts.length === 2 && isValidDiscoverType(parts[0])) {
+    return (
+      <ProjectPage
+        projectType={parts[0]}
+        slug={decodeURIComponent(parts[1])}
+        projectRouteFetcher={projectRouteFetcher}
+      />
+    );
+  }
+  if (parts.length === 3 && isValidDiscoverType(parts[0]) && parts[2] === 'settings') {
+    return (
+      <RequireAuth>
+        <ProjectSettingsPage projectType={parts[0]} slug={decodeURIComponent(parts[1])} />
+      </RequireAuth>
+    );
+  }
+
   if (pathname !== '/') {
     return <NotFoundView pathname={fullPath} />;
   }
@@ -209,6 +293,8 @@ export function App({
   initialPath,
   healthFetcher,
   publicUserFetcher,
+  publicOrgFetcher,
+  projectRouteFetcher,
   authServices,
   providersLoader,
   onOAuthNavigate,
@@ -221,6 +307,8 @@ export function App({
             <AppRoutes
               healthFetcher={healthFetcher}
               publicUserFetcher={publicUserFetcher}
+              publicOrgFetcher={publicOrgFetcher}
+              projectRouteFetcher={projectRouteFetcher}
               providersLoader={providersLoader}
               onOAuthNavigate={onOAuthNavigate}
             />

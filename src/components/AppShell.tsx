@@ -289,12 +289,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                     </Link>
                   </div>
 
-                  {/* Section 2: Creator Dashboard */}
+                  {/* Section 2: Creator */}
                   <div className="mt-1.5 border-t-2 border-border pt-1.5 space-y-0.5">
                     <Link
                       role="menuitem"
                       tabIndex={userMenuOpen ? 0 : -1}
-                      to="/dashboard"
+                      to="/creator"
                       onClick={() => setUserMenuOpen(false)}
                       className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
                     >
@@ -304,7 +304,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <Link
                       role="menuitem"
                       tabIndex={userMenuOpen ? 0 : -1}
-                      to="/dashboard/projects"
+                      to="/creator/projects"
                       onClick={() => setUserMenuOpen(false)}
                       className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
                     >
@@ -314,7 +314,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <Link
                       role="menuitem"
                       tabIndex={userMenuOpen ? 0 : -1}
-                      to="/dashboard/organizations"
+                      to="/creator/orgs"
                       onClick={() => setUserMenuOpen(false)}
                       className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
                     >
@@ -324,7 +324,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <Link
                       role="menuitem"
                       tabIndex={userMenuOpen ? 0 : -1}
-                      to="/dashboard/analytics"
+                      to="/creator/analytics"
                       onClick={() => setUserMenuOpen(false)}
                       className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
                     >
@@ -334,7 +334,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <Link
                       role="menuitem"
                       tabIndex={userMenuOpen ? 0 : -1}
-                      to="/dashboard/revenue"
+                      to="/creator/revenue"
                       onClick={() => setUserMenuOpen(false)}
                       className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
                     >
@@ -576,12 +576,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Link>
             </div>
 
-            {/* Section 2: Creator Dashboard */}
+            {/* Section 2: Creator */}
             <div className="mt-1.5 border-t-2 border-border pt-1.5 space-y-0.5">
               <Link
                 role="menuitem"
                 tabIndex={mobileUserMenuOpen ? 0 : -1}
-                to="/dashboard"
+                to="/creator"
                 onClick={() => setMobileUserMenuOpen(false)}
                 className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
               >
@@ -591,7 +591,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Link
                 role="menuitem"
                 tabIndex={mobileUserMenuOpen ? 0 : -1}
-                to="/dashboard/projects"
+                to="/creator/projects"
                 onClick={() => setMobileUserMenuOpen(false)}
                 className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
               >
@@ -601,7 +601,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Link
                 role="menuitem"
                 tabIndex={mobileUserMenuOpen ? 0 : -1}
-                to="/dashboard/organizations"
+                to="/creator/orgs"
                 onClick={() => setMobileUserMenuOpen(false)}
                 className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
               >
@@ -611,7 +611,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Link
                 role="menuitem"
                 tabIndex={mobileUserMenuOpen ? 0 : -1}
-                to="/dashboard/analytics"
+                to="/creator/analytics"
                 onClick={() => setMobileUserMenuOpen(false)}
                 className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
               >
@@ -621,7 +621,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Link
                 role="menuitem"
                 tabIndex={mobileUserMenuOpen ? 0 : -1}
-                to="/dashboard/revenue"
+                to="/creator/revenue"
                 onClick={() => setMobileUserMenuOpen(false)}
                 className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
               >
@@ -714,7 +714,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               mobileUserMenuOpen ||
               pathname.startsWith('/user/') ||
               pathname.startsWith('/settings') ||
-              pathname.startsWith('/dashboard')
+              pathname.startsWith('/creator')
                 ? 'bg-surface/80 text-accent'
                 : 'text-muted hover:text-main'
             }`}

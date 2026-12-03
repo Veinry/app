@@ -193,17 +193,31 @@ describe('Veinry Hub UI, Brand Assets, Header Dropdown & Real Footer', () => {
 
     for (const path of [
       '/user/nord_builder',
+      '/org/frost-studio',
+      '/org/frost-studio/settings',
+      '/org/frost-studio/settings/members',
+      '/org/frost-studio/settings/projects',
+      '/org/frost-studio/settings/analytics',
+      '/addons/clean-hud',
+      '/addons/clean-hud/settings',
       '/settings/profile',
       '/settings/security',
       '/settings/sessions',
       '/settings/tokens',
-      '/dashboard',
-      '/dashboard/projects',
-      '/dashboard/organizations',
-      '/dashboard/analytics',
-      '/dashboard/revenue',
+      '/creator',
+      '/creator/projects',
+      '/creator/orgs',
+      '/creator/analytics',
+      '/creator/revenue',
     ]) {
       expect(renderSsr(path).status).toBe(200);
     }
+
+    expect(renderSsr('/org/').status).toBe(404);
+    expect(renderSsr('/org/frost-studio/unknown').status).toBe(404);
+    expect(renderSsr('/org/frost-studio/settings/unknown').status).toBe(404);
+    expect(renderSsr('/dashboard').status).toBe(404);
+    expect(renderSsr('/organization/frost-studio').status).toBe(404);
+    expect(renderSsr('/unknown-type/clean-hud').status).toBe(404);
   });
 });

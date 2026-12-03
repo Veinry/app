@@ -23,12 +23,12 @@ function resolveHttpStatus(rawUrl: string): number {
     p === '/settings/security' ||
     p === '/settings/sessions' ||
     p === '/settings/tokens' ||
-    p === '/dashboard' ||
-    p === '/dashboard/' ||
-    p === '/dashboard/projects' ||
-    p === '/dashboard/organizations' ||
-    p === '/dashboard/analytics' ||
-    p === '/dashboard/revenue' ||
+    p === '/creator' ||
+    p === '/creator/' ||
+    p === '/creator/projects' ||
+    p === '/creator/orgs' ||
+    p === '/creator/analytics' ||
+    p === '/creator/revenue' ||
     p === '/download' ||
     p === '/tooling' ||
     p === '/status' ||
@@ -43,9 +43,35 @@ function resolveHttpStatus(rawUrl: string): number {
     return username.length > 0 && !username.includes('/') ? 200 : 404;
   }
 
+  if (p.startsWith('/org/')) {
+    const rest = p.slice('/org/'.length);
+    const parts = rest.split('/').filter(Boolean);
+    if (parts.length === 1 && rest.length > 0) return 200;
+    if (parts.length === 2 && parts[1] === 'settings') return 200;
+    if (
+      parts.length === 3 &&
+      parts[1] === 'settings' &&
+      (parts[2] === 'profile' ||
+        parts[2] === 'members' ||
+        parts[2] === 'projects' ||
+        parts[2] === 'analytics')
+    ) {
+      return 200;
+    }
+    return 404;
+  }
+
   if (p.startsWith('/discover/')) {
     const slug = p.slice('/discover/'.length);
     return !slug.includes('/') && isValidDiscoverType(slug) ? 200 : 404;
+  }
+
+  const parts = p.split('/').filter(Boolean);
+  if (parts.length === 2 && isValidDiscoverType(parts[0])) {
+    return 200;
+  }
+  if (parts.length === 3 && isValidDiscoverType(parts[0]) && parts[2] === 'settings') {
+    return 200;
   }
 
   return 404;
