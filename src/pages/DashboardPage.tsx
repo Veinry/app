@@ -1,14 +1,21 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import {
   ArrowRight,
   BarChart3,
   Building2,
+  Clock,
+  Download,
+  ExternalLink,
   Eye,
   FolderKanban,
   Globe,
+  Heart,
   LayoutDashboard,
   Lock,
   Plus,
+  Search,
+  ShieldCheck,
+  Sparkles,
   Wallet,
   X,
 } from 'lucide-react';
@@ -16,6 +23,7 @@ import type {
   CategoryInfo,
   ProjectDetail,
   ProjectOwnerType,
+  ProjectStatus,
   ProjectType,
   ProjectVisibility,
   UserOrganizationSummary,
@@ -77,6 +85,44 @@ const TYPE_OPTIONS: readonly SelectOption<ProjectType>[] = DISCOVER_CATEGORIES.m
   description: cat.ext,
 }));
 
+const STATUS_FILTER_OPTIONS: readonly SelectOption<'all' | ProjectStatus>[] = [
+  { value: 'all', label: 'All statuses' },
+  { value: 'published', label: 'Published' },
+  { value: 'draft', label: 'Draft' },
+  { value: 'under_review', label: 'Under review' },
+  { value: 'rejected', label: 'Rejected' },
+];
+
+function SectionHeader({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-border pb-4">
+      <div className="min-w-0">
+        <h1 className="text-2xl font-black text-main">{title}</h1>
+        <p className="mt-1 text-base text-muted">{description}</p>
+      </div>
+      {action && <div className="shrink-0">{action}</div>}
+    </div>
+  );
+}
+
+function formatUpdatedShort(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
 function slugifyName(raw: string): string {
   return raw
     .toLowerCase()
@@ -96,6 +142,8 @@ function ProjectsPanel() {
   const [availableCategories, setAvailableCategories] = useState<CategoryInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | ProjectStatus>('all');
 
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState('');
@@ -254,25 +302,37 @@ function ProjectsPanel() {
     }
   };
 
+  const filteredProjects = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return projects.filter((proj) => {
+      if (statusFilter !== 'all' && proj.status !== statusFilter) return false;
+      if (q) {
+        const matches =
+          proj.name.toLowerCase().includes(q) ||
+          proj.slug.toLowerCase().includes(q) ||
+          proj.summary.toLowerCase().includes(q);
+        if (!matches) return false;
+      }
+      return true;
+    });
+  }, [projects, searchQuery, statusFilter]);
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-border pb-4">
-        <div>
-          <h1 className="text-2xl font-black text-main">Projects</h1>
-          <p className="mt-1 text-base text-muted">
-            Create draft projects, configure metadata, and prepare releases for review.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleOpenCreate}
-          className="mc-btn-accent cursor-pointer px-4 py-2 text-base font-bold"
-        >
-          <Plus className="h-4 w-4 shrink-0" />
-          <span>Create Project</span>
-        </button>
-      </div>
+      <SectionHeader
+        title="Projects"
+        description="Create draft projects, configure metadata, and prepare releases for review."
+        action={
+          <button
+            type="button"
+            onClick={handleOpenCreate}
+            className="mc-btn-accent cursor-pointer px-4 py-2 text-base font-bold"
+          >
+            <Plus className="h-4 w-4 shrink-0" />
+            <span>Create Project</span>
+          </button>
+        }
+      />
 
       {error && (
         <div
@@ -280,6 +340,30 @@ function ProjectsPanel() {
           className="border-2 border-status-err/45 bg-status-err/10 px-3 py-2 text-base text-status-err"
         >
           {error}
+        </div>
+      )}
+
+      {!loading && projects.length > 0 && (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+            <input
+              type="search"
+              aria-label="Filter your projects"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Filter your projects..."
+              className="mc-input w-full py-2 pl-9 pr-3 text-base placeholder:text-muted/60"
+            />
+          </div>
+          <div className="w-full sm:w-48 shrink-0">
+            <SelectInput
+              ariaLabel="Filter by status"
+              value={statusFilter}
+              options={STATUS_FILTER_OPTIONS}
+              onChange={setStatusFilter}
+            />
+          </div>
         </div>
       )}
 
@@ -292,9 +376,14 @@ function ProjectsPanel() {
             Start with basic project details (Step 1), then upload your pack and submit for review.
           </p>
         </div>
+      ) : filteredProjects.length === 0 ? (
+        <div className="mc-slot p-8 text-center space-y-2">
+          <p className="text-base font-bold text-main">No matching projects</p>
+          <p className="text-sm text-muted">Try clearing the search query or status filter.</p>
+        </div>
       ) : (
         <div className="space-y-3">
-          {projects.map((proj) => {
+          {filteredProjects.map((proj) => {
             const category = getDiscoverCategory(proj.project_type);
             const visibilityLabel =
               proj.visibility.charAt(0).toUpperCase() + proj.visibility.slice(1);
@@ -306,26 +395,31 @@ function ProjectsPanel() {
                   : Globe;
 
             return (
-              <Link
+              <article
                 key={proj.id}
-                to={`/${proj.project_type}/${proj.slug}/settings`}
-                className="mc-panel-muted flex flex-col gap-3 p-4 transition hover:border-accent/70 sm:flex-row sm:items-center sm:justify-between"
+                className="mc-panel-muted flex flex-col gap-4 p-4 transition hover:border-accent/70 sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="flex items-start gap-3.5 min-w-0">
+                <div className="flex min-w-0 flex-1 items-start gap-4">
                   {proj.icon_url ? (
                     <img
                       src={proj.icon_url}
                       alt={proj.name}
-                      className="mc-slot h-11 w-11 shrink-0 object-cover"
+                      className="mc-slot h-14 w-14 shrink-0 object-cover sm:h-16 sm:w-16"
                     />
                   ) : (
-                    <div className="mc-slot flex h-11 w-11 shrink-0 items-center justify-center font-mono text-sm font-black text-accent uppercase">
+                    <div className="mc-slot flex h-14 w-14 shrink-0 items-center justify-center font-mono text-base font-black text-accent uppercase sm:h-16 sm:w-16">
                       {proj.name.slice(0, 2)}
                     </div>
                   )}
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <span className="text-lg font-extrabold text-main">{proj.name}</span>
+
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        to={`/${proj.project_type}/${proj.slug}/settings`}
+                        className="truncate text-lg font-extrabold text-main hover:text-accent"
+                      >
+                        {proj.name}
+                      </Link>
                       <StatusBadge
                         status={
                           proj.status === 'published'
@@ -337,33 +431,61 @@ function ProjectsPanel() {
                         label={proj.status.replace('_', ' ')}
                       />
                     </div>
-                    <p className="truncate text-sm text-muted">{proj.summary}</p>
-                    <div className="flex flex-wrap items-center gap-2.5 text-xs text-muted">
-                      <span className="font-mono font-semibold text-main/80">
+
+                    <p className="line-clamp-2 text-sm text-muted">{proj.summary}</p>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-0.5 text-xs text-muted">
+                      <span className="mc-slot px-2 py-0.5 font-mono font-bold text-logo-secondary">
                         {category?.label ?? proj.project_type}
                       </span>
-                      <span>•</span>
                       <span className="inline-flex items-center gap-1">
                         <VisibilityIcon className="h-3.5 w-3.5" />
                         <span>{visibilityLabel}</span>
                       </span>
-                      <span>•</span>
                       <span className="inline-flex items-center gap-1.5">
                         <AvatarChip
                           name={proj.owner.name}
                           avatarUrl={proj.owner.avatar_url}
                           size={16}
                         />
-                        <span>{proj.owner.name}</span>
+                        <span className="font-mono font-semibold text-main/85">
+                          {proj.owner.name}
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-mono">
+                        <Download className="h-3.5 w-3.5 text-accent" />
+                        <span>{proj.total_downloads.toLocaleString()}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-mono">
+                        <Heart className="h-3.5 w-3.5 text-accent" />
+                        <span>{proj.total_follows.toLocaleString()}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-mono">
+                        <Clock className="h-3.5 w-3.5" />
+                        <span>{formatUpdatedShort(proj.updated_at)}</span>
                       </span>
                     </div>
                   </div>
                 </div>
-                <span className="mc-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-bold text-accent shrink-0">
-                  <span>Manage</span>
-                  <ArrowRight className="h-5 w-5 shrink-0" />
-                </span>
-              </Link>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <Link
+                    to={`/${proj.project_type}/${proj.slug}`}
+                    aria-label={`View ${proj.name}`}
+                    title="View public page"
+                    className="mc-btn p-2 text-muted hover:text-main"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                  </Link>
+                  <Link
+                    to={`/${proj.project_type}/${proj.slug}/settings`}
+                    className="mc-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-bold text-accent"
+                  >
+                    <span>Manage</span>
+                    <ArrowRight className="h-4 w-4 shrink-0" />
+                  </Link>
+                </div>
+              </article>
             );
           })}
         </div>
@@ -693,23 +815,20 @@ function OrganizationsPanel() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-border pb-4">
-        <div>
-          <h1 className="text-2xl font-black text-main">Organizations</h1>
-          <p className="mt-1 text-base text-muted">
-            Create team organizations, manage members, and transfer ownership.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleOpenCreate}
-          className="mc-btn-accent cursor-pointer px-4 py-2 text-base font-bold"
-        >
-          <Plus className="h-4 w-4 shrink-0" />
-          <span>Create Organization</span>
-        </button>
-      </div>
+      <SectionHeader
+        title="Organizations"
+        description="Create team organizations, manage members, and transfer ownership."
+        action={
+          <button
+            type="button"
+            onClick={handleOpenCreate}
+            className="mc-btn-accent cursor-pointer px-4 py-2 text-base font-bold"
+          >
+            <Plus className="h-4 w-4 shrink-0" />
+            <span>Create Organization</span>
+          </button>
+        }
+      />
 
       {error && (
         <div
@@ -733,28 +852,65 @@ function OrganizationsPanel() {
       ) : (
         <div className="space-y-3">
           {orgs.map((org) => (
-            <Link
+            <article
               key={org.id}
-              to={`/org/${org.slug}/settings`}
-              className="mc-panel-muted flex flex-col gap-3 p-4 transition hover:border-accent/70 sm:flex-row sm:items-center sm:justify-between"
+              className="mc-panel-muted flex flex-col gap-4 p-4 transition hover:border-accent/70 sm:flex-row sm:items-center sm:justify-between"
             >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <AvatarChip name={org.name} avatarUrl={org.avatar_url} size={44} />
-                <div className="min-w-0 space-y-0.5">
+              <div className="flex min-w-0 flex-1 items-start gap-4">
+                <AvatarChip name={org.name} avatarUrl={org.avatar_url} size={52} />
+                <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-lg font-extrabold text-main">{org.name}</span>
+                    <Link
+                      to={`/org/${org.slug}/settings`}
+                      className="truncate text-lg font-extrabold text-main hover:text-accent"
+                    >
+                      {org.name}
+                    </Link>
                     <span className="mc-slot px-2 py-0.5 font-mono text-xs font-bold text-logo-secondary">
                       {org.role_title}
                     </span>
                   </div>
-                  <p className="truncate text-base text-muted">{org.bio || 'No bio added.'}</p>
+                  <p className="line-clamp-2 text-sm text-muted">
+                    {org.bio || 'No bio added.'}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-0.5 text-xs text-muted font-mono">
+                    <span className="text-main/80">@{org.slug}</span>
+                    <span className="inline-flex items-center gap-1">
+                      <ShieldCheck className="h-3.5 w-3.5 text-accent" />
+                      <span>
+                        {org.is_owner
+                          ? 'Owner'
+                          : org.can_manage_projects
+                            ? 'Project access'
+                            : 'Member'}
+                      </span>
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-3.5 w-3.5" />
+                      <span>Joined {formatUpdatedShort(org.created_at)}</span>
+                    </span>
+                  </div>
                 </div>
               </div>
-              <span className="mc-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-bold text-accent shrink-0">
-                <span>Manage</span>
-                <ArrowRight className="h-5 w-5 shrink-0" />
-              </span>
-            </Link>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <Link
+                  to={`/org/${org.slug}`}
+                  aria-label={`View ${org.name}`}
+                  title="View public profile"
+                  className="mc-btn p-2 text-muted hover:text-main"
+                >
+                  <ExternalLink className="h-4 w-4" />
+                </Link>
+                <Link
+                  to={`/org/${org.slug}/settings`}
+                  className="mc-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-bold text-accent"
+                >
+                  <span>Manage</span>
+                  <ArrowRight className="h-4 w-4 shrink-0" />
+                </Link>
+              </div>
+            </article>
           ))}
         </div>
       )}
@@ -883,9 +1039,335 @@ function OrganizationsPanel() {
   );
 }
 
+function OverviewPanel() {
+  const { listProjects, listOrganizations } = useAuth();
+  const [projects, setProjects] = useState<ProjectDetail[]>([]);
+  const [orgs, setOrgs] = useState<UserOrganizationSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    Promise.all([listProjects(), listOrganizations()])
+      .then(([projList, orgList]) => {
+        if (!active) return;
+        setProjects(projList);
+        setOrgs(orgList);
+      })
+      .catch(() => {
+        // Non-blocking summary fallback
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [listOrganizations, listProjects]);
+
+  const totalDownloads = projects.reduce((sum, p) => sum + p.total_downloads, 0);
+  const totalFollows = projects.reduce((sum, p) => sum + p.total_follows, 0);
+
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        title="Creator Dashboard"
+        description="Manage your Bedrock packs, team organizations, and upcoming creator tools from one workspace."
+        action={
+          <Link to="/creator/projects" className="mc-btn-accent px-4 py-2 text-base font-bold">
+            <FolderKanban className="h-4 w-4 shrink-0" />
+            <span>Manage Projects</span>
+          </Link>
+        }
+      />
+
+      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mc-slot px-4 py-3">
+          <dt className="font-mono text-xs font-bold text-muted uppercase">Projects</dt>
+          <dd className="mt-1 font-mono text-2xl font-black text-main">
+            {loading ? '—' : projects.length}
+          </dd>
+        </div>
+        <div className="mc-slot px-4 py-3">
+          <dt className="font-mono text-xs font-bold text-muted uppercase">Organizations</dt>
+          <dd className="mt-1 font-mono text-2xl font-black text-main">
+            {loading ? '—' : orgs.length}
+          </dd>
+        </div>
+        <div className="mc-slot px-4 py-3">
+          <dt className="font-mono text-xs font-bold text-muted uppercase">Total Downloads</dt>
+          <dd className="mt-1 font-mono text-2xl font-black text-accent">
+            {loading ? '—' : totalDownloads.toLocaleString()}
+          </dd>
+        </div>
+        <div className="mc-slot px-4 py-3">
+          <dt className="font-mono text-xs font-bold text-muted uppercase">Total Followers</dt>
+          <dd className="mt-1 font-mono text-2xl font-black text-logo-secondary">
+            {loading ? '—' : totalFollows.toLocaleString()}
+          </dd>
+        </div>
+      </dl>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="mc-panel-muted p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-mono text-xs font-extrabold tracking-wider text-logo-secondary uppercase">
+              Recent Projects
+            </h2>
+            <Link
+              to="/creator/projects"
+              className="font-mono text-xs font-bold text-accent hover:underline"
+            >
+              View all
+            </Link>
+          </div>
+          {loading ? (
+            <p className="text-sm text-muted">Loading projects...</p>
+          ) : projects.length === 0 ? (
+            <p className="text-sm text-muted">
+              No projects created yet. Start your first Bedrock pack under Projects.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {projects.slice(0, 3).map((proj) => (
+                <Link
+                  key={proj.id}
+                  to={`/${proj.project_type}/${proj.slug}/settings`}
+                  className="mc-slot flex items-center justify-between gap-3 px-3 py-2 transition hover:border-accent"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-bold text-main">{proj.name}</div>
+                    <div className="font-mono text-xs text-muted">
+                      {proj.status.replace('_', ' ')} • {proj.total_downloads.toLocaleString()}{' '}
+                      downloads
+                    </div>
+                  </div>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-accent" />
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="mc-panel-muted p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-mono text-xs font-extrabold tracking-wider text-logo-secondary uppercase">
+              Organizations
+            </h2>
+            <Link
+              to="/creator/orgs"
+              className="font-mono text-xs font-bold text-accent hover:underline"
+            >
+              View all
+            </Link>
+          </div>
+          {loading ? (
+            <p className="text-sm text-muted">Loading organizations...</p>
+          ) : orgs.length === 0 ? (
+            <p className="text-sm text-muted">
+              No organizations yet. Create a team workspace to collaborate with co-creators.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {orgs.slice(0, 3).map((org) => (
+                <Link
+                  key={org.id}
+                  to={`/org/${org.slug}/settings`}
+                  className="mc-slot flex items-center justify-between gap-3 px-3 py-2 transition hover:border-accent"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <AvatarChip name={org.name} avatarUrl={org.avatar_url} size={28} />
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-bold text-main">{org.name}</div>
+                      <div className="font-mono text-xs text-muted">
+                        {org.role_title} • @{org.slug}
+                      </div>
+                    </div>
+                  </div>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-accent" />
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-3">
+        <Link to="/creator/projects" className="mc-btn px-4 py-2 text-sm font-bold">
+          <FolderKanban className="h-4 w-4 shrink-0 text-accent" />
+          <span>Projects</span>
+        </Link>
+        <Link to="/creator/orgs" className="mc-btn px-4 py-2 text-sm font-bold">
+          <Building2 className="h-4 w-4 shrink-0 text-accent" />
+          <span>Manage Organizations</span>
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function AnalyticsPanel() {
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        title="Analytics"
+        description="Deduplicated download metrics, version adoption, and platform breakdowns across Windows, Linux, Android, and Web."
+        action={
+          <span className="mc-slot inline-flex items-center gap-1.5 px-3 py-1 font-mono text-xs font-bold text-accent uppercase">
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>Beta • Coming Soon</span>
+          </span>
+        }
+      />
+
+      <div className="mc-panel-muted p-4 space-y-1.5 border-accent/40">
+        <p className="text-sm font-bold text-main">
+          Analytics opens progressively after Beta release
+        </p>
+        <p className="text-sm leading-relaxed text-muted">
+          Veinry is launching first as a Beta release while we validate pack indexing and
+          deduplicated download tracking. As the Bedrock creator and player community grows toward
+          our Stable milestone, detailed charts and platform telemetry will activate here.
+        </p>
+      </div>
+
+      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mc-slot px-4 py-3 opacity-80">
+          <dt className="font-mono text-xs font-bold text-muted uppercase">30d Downloads</dt>
+          <dd className="mt-1 font-mono text-2xl font-black text-main">—</dd>
+          <p className="mt-1 text-xs text-muted">Available in Stable</p>
+        </div>
+        <div className="mc-slot px-4 py-3 opacity-80">
+          <dt className="font-mono text-xs font-bold text-muted uppercase">Unique Players</dt>
+          <dd className="mt-1 font-mono text-2xl font-black text-main">—</dd>
+          <p className="mt-1 text-xs text-muted">Deduplicated telemetry</p>
+        </div>
+        <div className="mc-slot px-4 py-3 opacity-80">
+          <dt className="font-mono text-xs font-bold text-muted uppercase">Top Bedrock Target</dt>
+          <dd className="mt-1 font-mono text-2xl font-black text-logo-secondary">—</dd>
+          <p className="mt-1 text-xs text-muted">Version breakdown</p>
+        </div>
+        <div className="mc-slot px-4 py-3 opacity-80">
+          <dt className="font-mono text-xs font-bold text-muted uppercase">Follower Growth</dt>
+          <dd className="mt-1 font-mono text-2xl font-black text-accent">—</dd>
+          <p className="mt-1 text-xs text-muted">Daily delta tracking</p>
+        </div>
+      </dl>
+
+      <div className="mc-panel-muted p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-mono text-xs font-extrabold tracking-wider text-logo-secondary uppercase">
+            Platform &amp; Version Breakdown Preview
+          </h2>
+          <span className="font-mono text-xs text-muted">Placeholder • Beta</span>
+        </div>
+
+        <div className="grid h-36 grid-cols-7 items-end gap-2 rounded-xs border border-border bg-icon-bg p-4">
+          {[32, 48, 40, 65, 58, 76, 88].map((pct, idx) => (
+            <div key={idx} className="flex h-full flex-col justify-end gap-1.5">
+              <div
+                style={{ height: `${pct}%` }}
+                className="w-full rounded-xs border border-border/70 bg-surface/80"
+              />
+            </div>
+          ))}
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-4 text-xs font-mono text-muted">
+          <div className="mc-slot px-3 py-2 flex items-center justify-between">
+            <span>Windows</span>
+            <span>—</span>
+          </div>
+          <div className="mc-slot px-3 py-2 flex items-center justify-between">
+            <span>Android</span>
+            <span>—</span>
+          </div>
+          <div className="mc-slot px-3 py-2 flex items-center justify-between">
+            <span>Linux</span>
+            <span>—</span>
+          </div>
+          <div className="mc-slot px-3 py-2 flex items-center justify-between">
+            <span>Web</span>
+            <span>—</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RevenuePanel() {
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        title="Revenue"
+        description="Creator revenue pool distributions, collaborator splits, and double-entry payout ledger."
+        action={
+          <span className="mc-slot inline-flex items-center gap-1.5 px-3 py-1 font-mono text-xs font-bold text-status-exp uppercase">
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>Beta • Coming Soon</span>
+          </span>
+        }
+      />
+
+      <div className="mc-panel-muted p-4 space-y-1.5 border-status-exp/40">
+        <p className="text-sm font-bold text-main">
+          Revenue sharing activates when Veinry graduates from Beta to Stable
+        </p>
+        <p className="text-sm leading-relaxed text-muted">
+          During the initial Beta period, Veinry focuses on core pack publishing, discovery, and
+          community growth—so the monetization pool and payouts remain paused. Once community
+          adoption reaches a healthy Stable baseline, the revenue pool and organization collaborator
+          splits will go live here.
+        </p>
+      </div>
+
+      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mc-slot px-4 py-3 opacity-80">
+          <dt className="font-mono text-xs font-bold text-muted uppercase">Available Balance</dt>
+          <dd className="mt-1 font-mono text-2xl font-black text-main">$0.00</dd>
+          <p className="mt-1 text-xs text-muted">Paused in Beta</p>
+        </div>
+        <div className="mc-slot px-4 py-3 opacity-80">
+          <dt className="font-mono text-xs font-bold text-muted uppercase">Est. Pool Share</dt>
+          <dd className="mt-1 font-mono text-2xl font-black text-accent">—</dd>
+          <p className="mt-1 text-xs text-muted">Activates at Stable</p>
+        </div>
+        <div className="mc-slot px-4 py-3 opacity-80">
+          <dt className="font-mono text-xs font-bold text-muted uppercase">Collaborator Splits</dt>
+          <dd className="mt-1 font-mono text-2xl font-black text-logo-secondary">Ready</dd>
+          <p className="mt-1 text-xs text-muted">Configured per org</p>
+        </div>
+        <div className="mc-slot px-4 py-3 opacity-80">
+          <dt className="font-mono text-xs font-bold text-muted uppercase">Payout Status</dt>
+          <dd className="mt-1 font-mono text-2xl font-black text-status-exp">Beta</dd>
+          <p className="mt-1 text-xs text-muted">Awaiting Stable release</p>
+        </div>
+      </dl>
+
+      <div className="mc-panel-muted p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-mono text-xs font-extrabold tracking-wider text-logo-secondary uppercase">
+            Payout Ledger Preview
+          </h2>
+          <span className="font-mono text-xs text-muted">Double-entry ledger • Coming Soon</span>
+        </div>
+
+        <div className="mc-slot p-6 text-center space-y-1.5">
+          <p className="text-sm font-bold text-main">No payout cycles yet</p>
+          <p className="text-xs text-muted">
+            You can already configure member monetization weights inside your Organization settings
+            so splits are ready once Revenue goes live in Stable.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function DashboardPage({ section }: { section: DashboardSection }) {
   return (
-    <div className="grid w-full gap-6 md:grid-cols-[260px_1fr]">
+    <div className="grid w-full gap-6 md:grid-cols-[260px_minmax(0,1fr)]">
       <aside className="mc-panel h-fit p-4 space-y-2" aria-label="Dashboard Navigation">
         <h2 className="px-2 font-mono text-xs font-extrabold tracking-widest text-logo-secondary uppercase">
           Creator
@@ -913,60 +1395,11 @@ export function DashboardPage({ section }: { section: DashboardSection }) {
       </aside>
 
       <section className="mc-panel min-w-0 p-6">
-        {section === 'overview' && (
-          <div className="space-y-4">
-            <span className="mc-slot inline-block px-2.5 py-1 font-mono text-xs font-bold text-accent uppercase">
-              Overview
-            </span>
-            <h1 className="text-2xl font-black text-main">Creator Dashboard</h1>
-            <p className="text-base text-muted">
-              Manage your published Bedrock packs, team organizations, download analytics, and
-              revenue pool payouts from one workspace.
-            </p>
-            <div className="flex flex-wrap gap-3 pt-2">
-              <Link
-                to="/creator/projects"
-                className="mc-btn-accent px-4 py-2 text-base font-bold"
-              >
-                <FolderKanban className="h-4 w-4 shrink-0" />
-                <span>Manage Projects</span>
-              </Link>
-              <Link to="/creator/orgs" className="mc-btn px-4 py-2 text-base font-bold">
-                <Building2 className="h-4 w-4 shrink-0" />
-                <span>Manage Organizations</span>
-              </Link>
-            </div>
-          </div>
-        )}
-
+        {section === 'overview' && <OverviewPanel />}
         {section === 'projects' && <ProjectsPanel />}
         {section === 'organizations' && <OrganizationsPanel />}
-
-        {section === 'analytics' && (
-          <div className="space-y-4">
-            <span className="mc-slot inline-block px-2.5 py-1 font-mono text-xs font-bold text-logo-secondary uppercase">
-              Metrics
-            </span>
-            <h1 className="text-2xl font-black text-main">Analytics</h1>
-            <p className="text-base text-muted">
-              Deduplicated download metrics, version adoption, and platform breakdowns across
-              Windows, Linux, Android, and Web.
-            </p>
-          </div>
-        )}
-
-        {section === 'revenue' && (
-          <div className="space-y-4">
-            <span className="mc-slot inline-block px-2.5 py-1 font-mono text-xs font-bold text-status-ok uppercase">
-              Monetization
-            </span>
-            <h1 className="text-2xl font-black text-main">Revenue</h1>
-            <p className="text-base text-muted">
-              Ad revenue pool distributions, collaborator splits, and double-entry ledger payout
-              history.
-            </p>
-          </div>
-        )}
+        {section === 'analytics' && <AnalyticsPanel />}
+        {section === 'revenue' && <RevenuePanel />}
       </section>
     </div>
   );

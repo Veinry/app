@@ -504,7 +504,9 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
     fireEvent.click(screen.getByRole('menuitem', { name: 'Dashboard' }));
     await waitFor(() => {
       expect(window.location.pathname).toBe('/creator');
+      expect(screen.getByRole('heading', { name: 'Creator Dashboard' })).toBeInTheDocument();
     });
+    expect(screen.queryByText(/^Overview$/i)).not.toBeInTheDocument();
 
     const dashNav = screen.getByRole('complementary', { name: 'Dashboard Navigation' });
     expect(within(dashNav).getByText('Creator')).toBeInTheDocument();
@@ -574,12 +576,12 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
     });
     fireEvent.click(within(creatorNavAfterDelete).getByRole('link', { name: 'Organizations' }));
     await waitFor(() => {
-      expect(screen.getByRole('link', { name: /Frost Collective/i })).toHaveAttribute(
+      expect(screen.getByRole('link', { name: 'Frost Collective' })).toHaveAttribute(
         'href',
         '/org/frost-studio/settings',
       );
     });
-    fireEvent.click(screen.getByRole('link', { name: /Frost Collective/i }));
+    fireEvent.click(screen.getByRole('link', { name: 'Frost Collective' }));
 
     await waitFor(() => {
       expect(window.location.pathname).toBe('/org/frost-studio/settings');
@@ -599,6 +601,22 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
       expect(window.location.pathname).toBe('/creator/orgs');
       expect(screen.getByText('No organizations yet')).toBeInTheDocument();
     });
+
+    // 7. Check Analytics & Revenue Beta placeholders
+    const creatorNavFinal = screen.getByRole('complementary', { name: 'Dashboard Navigation' });
+    fireEvent.click(within(creatorNavFinal).getByRole('link', { name: 'Analytics' }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/creator/analytics');
+      expect(screen.getByText(/Analytics opens progressively after Beta release/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/^Metrics$/i)).not.toBeInTheDocument();
+
+    fireEvent.click(within(creatorNavFinal).getByRole('link', { name: 'Revenue' }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/creator/revenue');
+      expect(screen.getByText(/Revenue sharing activates when Veinry graduates from Beta to Stable/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/^Monetization$/i)).not.toBeInTheDocument();
   });
 
   it('deletes an organization with name confirmation (owner only) and shows conflict error if projects exist', async () => {
