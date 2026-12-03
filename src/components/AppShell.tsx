@@ -47,6 +47,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [discoverOpen, setDiscoverOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [mobileDiscoverOpen, setMobileDiscoverOpen] = useState(false);
+  const [mobileUserMenuOpen, setMobileUserMenuOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const mobileBarRef = useRef<HTMLElement>(null);
@@ -55,10 +56,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     setDiscoverOpen(false);
     setUserMenuOpen(false);
     setMobileDiscoverOpen(false);
+    setMobileUserMenuOpen(false);
   }, [pathname, search]);
 
   useEffect(() => {
-    if (!discoverOpen && !userMenuOpen && !mobileDiscoverOpen) return;
+    if (!discoverOpen && !userMenuOpen && !mobileDiscoverOpen && !mobileUserMenuOpen) return;
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (discoverOpen && dropdownRef.current && !dropdownRef.current.contains(target)) {
@@ -67,8 +69,13 @@ export function AppShell({ children }: { children: ReactNode }) {
       if (userMenuOpen && userMenuRef.current && !userMenuRef.current.contains(target)) {
         setUserMenuOpen(false);
       }
-      if (mobileDiscoverOpen && mobileBarRef.current && !mobileBarRef.current.contains(target)) {
+      if (
+        (mobileDiscoverOpen || mobileUserMenuOpen) &&
+        mobileBarRef.current &&
+        !mobileBarRef.current.contains(target)
+      ) {
         setMobileDiscoverOpen(false);
+        setMobileUserMenuOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
@@ -76,6 +83,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         setDiscoverOpen(false);
         setUserMenuOpen(false);
         setMobileDiscoverOpen(false);
+        setMobileUserMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', onPointerDown);
@@ -84,10 +92,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [discoverOpen, mobileDiscoverOpen, userMenuOpen]);
+  }, [discoverOpen, mobileDiscoverOpen, mobileUserMenuOpen, userMenuOpen]);
 
   const handleSignOut = async () => {
     setUserMenuOpen(false);
+    setMobileUserMenuOpen(false);
     await logout(false);
     navigate('/login', { replace: true });
   };
@@ -250,7 +259,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   role="menu"
                   aria-label="Account menu"
                   aria-hidden={!userMenuOpen}
-                  className={`absolute right-0 top-full z-40 mt-2 w-56 rounded-md border border-border bg-sidebar p-1.5 shadow-xl origin-top-right transition-all duration-150 ease-out ${
+                  className={`mc-panel absolute right-0 top-full z-40 mt-2 w-56 p-2 origin-top-right transition-all duration-150 ease-out ${
                     userMenuOpen
                       ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
                       : 'pointer-events-none -translate-y-1.5 scale-95 opacity-0'
@@ -263,7 +272,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       tabIndex={userMenuOpen ? 0 : -1}
                       to={`/user/${user.username}`}
                       onClick={() => setUserMenuOpen(false)}
-                      className="flex items-center gap-2.5 rounded px-3 py-1.5 text-base font-medium text-muted transition hover:bg-surface hover:text-main"
+                      className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
                     >
                       <User className="h-4 w-4 shrink-0" />
                       <span>Profile</span>
@@ -273,7 +282,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       tabIndex={userMenuOpen ? 0 : -1}
                       to="/settings"
                       onClick={() => setUserMenuOpen(false)}
-                      className="flex items-center gap-2.5 rounded px-3 py-1.5 text-base font-medium text-muted transition hover:bg-surface hover:text-main"
+                      className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
                     >
                       <Settings className="h-4 w-4 shrink-0" />
                       <span>Settings</span>
@@ -281,13 +290,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </div>
 
                   {/* Section 2: Creator Dashboard */}
-                  <div className="mt-1.5 border-t border-border pt-1.5 space-y-0.5">
+                  <div className="mt-1.5 border-t-2 border-border pt-1.5 space-y-0.5">
                     <Link
                       role="menuitem"
                       tabIndex={userMenuOpen ? 0 : -1}
                       to="/dashboard"
                       onClick={() => setUserMenuOpen(false)}
-                      className="flex items-center gap-2.5 rounded px-3 py-1.5 text-base font-medium text-muted transition hover:bg-surface hover:text-main"
+                      className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
                     >
                       <LayoutDashboard className="h-4 w-4 shrink-0" />
                       <span>Dashboard</span>
@@ -297,7 +306,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       tabIndex={userMenuOpen ? 0 : -1}
                       to="/dashboard/projects"
                       onClick={() => setUserMenuOpen(false)}
-                      className="flex items-center gap-2.5 rounded px-3 py-1.5 text-base font-medium text-muted transition hover:bg-surface hover:text-main"
+                      className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
                     >
                       <FolderKanban className="h-4 w-4 shrink-0" />
                       <span>Projects</span>
@@ -307,7 +316,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       tabIndex={userMenuOpen ? 0 : -1}
                       to="/dashboard/organizations"
                       onClick={() => setUserMenuOpen(false)}
-                      className="flex items-center gap-2.5 rounded px-3 py-1.5 text-base font-medium text-muted transition hover:bg-surface hover:text-main"
+                      className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
                     >
                       <Building2 className="h-4 w-4 shrink-0" />
                       <span>Organizations</span>
@@ -317,7 +326,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       tabIndex={userMenuOpen ? 0 : -1}
                       to="/dashboard/analytics"
                       onClick={() => setUserMenuOpen(false)}
-                      className="flex items-center gap-2.5 rounded px-3 py-1.5 text-base font-medium text-muted transition hover:bg-surface hover:text-main"
+                      className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
                     >
                       <BarChart3 className="h-4 w-4 shrink-0" />
                       <span>Analytics</span>
@@ -327,7 +336,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       tabIndex={userMenuOpen ? 0 : -1}
                       to="/dashboard/revenue"
                       onClick={() => setUserMenuOpen(false)}
-                      className="flex items-center gap-2.5 rounded px-3 py-1.5 text-base font-medium text-muted transition hover:bg-surface hover:text-main"
+                      className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
                     >
                       <Wallet className="h-4 w-4 shrink-0" />
                       <span>Revenue</span>
@@ -335,13 +344,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </div>
 
                   {/* Section 3: Sign Out */}
-                  <div className="mt-1.5 border-t border-border pt-1.5">
+                  <div className="mt-1.5 border-t-2 border-border pt-1.5">
                     <button
                       type="button"
                       role="menuitem"
                       tabIndex={userMenuOpen ? 0 : -1}
                       onClick={() => void handleSignOut()}
-                      className="flex w-full cursor-pointer items-center gap-2.5 rounded px-3 py-1.5 text-left text-base font-medium text-status-err transition hover:bg-status-err/10"
+                      className="flex w-full cursor-pointer items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-left text-base font-bold text-status-err transition hover:border-status-err/40 hover:bg-status-err/10"
                     >
                       <LogOut className="h-4 w-4 shrink-0" />
                       <span>Sign Out</span>
@@ -491,9 +500,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Mobile App Bottom Bar (Replaces Header Completely on Mobile) */}
       <nav
         ref={mobileBarRef}
-        className="fixed inset-x-0 bottom-0 z-30 flex items-stretch gap-1 border-t-2 border-border bg-sidebar p-1.5 md:hidden shadow-[0_-4px_0_rgba(8,11,16,0.55)]"
+        className="fixed inset-x-0 bottom-0 z-30 flex items-stretch gap-1 border-t border-border bg-sidebar/95 px-2 py-1.5 backdrop-blur-md shadow-[0_-8px_24px_rgba(8,11,16,0.45)] md:hidden"
         aria-label="Mobile Navigation"
       >
+        {/* Mobile Discover Categories Sheet */}
         <div
           role="menu"
           aria-label="Mobile Discover content categories"
@@ -504,7 +514,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               : 'pointer-events-none translate-y-2 scale-95 opacity-0'
           }`}
         >
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="flex flex-col gap-1">
             {DISCOVER_CATEGORIES.map((item) => {
               const itemPath = `/discover/${item.slug}`;
               const itemActive = pathname === itemPath;
@@ -516,10 +526,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                   tabIndex={mobileDiscoverOpen ? 0 : -1}
                   to={itemPath}
                   onClick={() => setMobileDiscoverOpen(false)}
-                  className={`flex items-center gap-2 rounded-xs border-2 px-3 py-2 text-base font-bold transition ${
+                  className={`flex items-center gap-2.5 rounded-xs border-2 px-3 py-2 text-base font-bold transition ${
                     itemActive
                       ? 'border-accent/60 bg-icon-bg text-accent'
-                      : 'border-border bg-icon-bg text-main hover:border-accent'
+                      : 'border-transparent text-muted hover:border-border hover:bg-icon-bg hover:text-main'
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
@@ -530,15 +540,121 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </div>
 
+        {/* Mobile Account Menu Sheet (when signed in) */}
+        {status === 'authenticated' && user && (
+          <div
+            role="menu"
+            aria-label="Mobile Account menu"
+            aria-hidden={!mobileUserMenuOpen}
+            className={`mc-panel absolute bottom-full right-2 z-40 mb-2 w-60 p-2 origin-bottom-right transition-all duration-150 ease-out ${
+              mobileUserMenuOpen
+                ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
+                : 'pointer-events-none translate-y-2 scale-95 opacity-0'
+            }`}
+          >
+            {/* Section 1: Profile & Settings */}
+            <div className="space-y-0.5">
+              <Link
+                role="menuitem"
+                tabIndex={mobileUserMenuOpen ? 0 : -1}
+                to={`/user/${user.username}`}
+                onClick={() => setMobileUserMenuOpen(false)}
+                className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
+              >
+                <User className="h-4 w-4 shrink-0" />
+                <span>Profile</span>
+              </Link>
+              <Link
+                role="menuitem"
+                tabIndex={mobileUserMenuOpen ? 0 : -1}
+                to="/settings"
+                onClick={() => setMobileUserMenuOpen(false)}
+                className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
+              >
+                <Settings className="h-4 w-4 shrink-0" />
+                <span>Settings</span>
+              </Link>
+            </div>
+
+            {/* Section 2: Creator Dashboard */}
+            <div className="mt-1.5 border-t-2 border-border pt-1.5 space-y-0.5">
+              <Link
+                role="menuitem"
+                tabIndex={mobileUserMenuOpen ? 0 : -1}
+                to="/dashboard"
+                onClick={() => setMobileUserMenuOpen(false)}
+                className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
+              >
+                <LayoutDashboard className="h-4 w-4 shrink-0" />
+                <span>Dashboard</span>
+              </Link>
+              <Link
+                role="menuitem"
+                tabIndex={mobileUserMenuOpen ? 0 : -1}
+                to="/dashboard/projects"
+                onClick={() => setMobileUserMenuOpen(false)}
+                className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
+              >
+                <FolderKanban className="h-4 w-4 shrink-0" />
+                <span>Projects</span>
+              </Link>
+              <Link
+                role="menuitem"
+                tabIndex={mobileUserMenuOpen ? 0 : -1}
+                to="/dashboard/organizations"
+                onClick={() => setMobileUserMenuOpen(false)}
+                className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
+              >
+                <Building2 className="h-4 w-4 shrink-0" />
+                <span>Organizations</span>
+              </Link>
+              <Link
+                role="menuitem"
+                tabIndex={mobileUserMenuOpen ? 0 : -1}
+                to="/dashboard/analytics"
+                onClick={() => setMobileUserMenuOpen(false)}
+                className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
+              >
+                <BarChart3 className="h-4 w-4 shrink-0" />
+                <span>Analytics</span>
+              </Link>
+              <Link
+                role="menuitem"
+                tabIndex={mobileUserMenuOpen ? 0 : -1}
+                to="/dashboard/revenue"
+                onClick={() => setMobileUserMenuOpen(false)}
+                className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-muted transition hover:border-border hover:bg-icon-bg hover:text-main"
+              >
+                <Wallet className="h-4 w-4 shrink-0" />
+                <span>Revenue</span>
+              </Link>
+            </div>
+
+            {/* Section 3: Sign Out */}
+            <div className="mt-1.5 border-t-2 border-border pt-1.5">
+              <button
+                type="button"
+                role="menuitem"
+                tabIndex={mobileUserMenuOpen ? 0 : -1}
+                onClick={() => void handleSignOut()}
+                className="flex w-full cursor-pointer items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-left text-base font-bold text-status-err transition hover:border-status-err/40 hover:bg-status-err/10"
+              >
+                <LogOut className="h-4 w-4 shrink-0" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         <Link
           to="/"
-          className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-bold uppercase tracking-wide ${
-            isActive('/') && !mobileDiscoverOpen
-              ? 'mc-slot text-accent'
+          className={`relative flex flex-1 flex-col items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition ${
+            isActive('/') && !mobileDiscoverOpen && !mobileUserMenuOpen
+              ? 'bg-surface/80 text-accent'
               : 'text-muted hover:text-main'
           }`}
         >
-          <Home className="h-4 w-4" />
+          <Home className="h-5 w-5" />
           <span>Home</span>
         </Link>
 
@@ -546,51 +662,93 @@ export function AppShell({ children }: { children: ReactNode }) {
           type="button"
           aria-expanded={mobileDiscoverOpen}
           aria-haspopup="menu"
-          onClick={() => setMobileDiscoverOpen((prev) => !prev)}
-          className={`flex flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-bold uppercase tracking-wide ${
+          onClick={() => {
+            setMobileUserMenuOpen(false);
+            setMobileDiscoverOpen((prev) => !prev);
+          }}
+          className={`relative flex flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition ${
             discoverActive || mobileDiscoverOpen
-              ? 'mc-slot text-accent'
+              ? 'bg-surface/80 text-accent'
               : 'text-muted hover:text-main'
           }`}
         >
-          <Compass className="h-4 w-4" />
+          <Compass className="h-5 w-5" />
           <span>Discover</span>
         </button>
 
         <Link
           to="/download"
-          className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-bold uppercase tracking-wide ${
-            isActive('/download') ? 'mc-slot text-accent' : 'text-muted hover:text-main'
+          className={`relative flex flex-1 flex-col items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition ${
+            isActive('/download') && !mobileDiscoverOpen && !mobileUserMenuOpen
+              ? 'bg-surface/80 text-accent'
+              : 'text-muted hover:text-main'
           }`}
         >
-          <Download className="h-4 w-4" />
+          <Download className="h-5 w-5" />
           <span>Get App</span>
         </Link>
 
         <Link
           to="/tooling"
-          className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-bold uppercase tracking-wide ${
-            isActive('/tooling') ? 'mc-slot text-accent' : 'text-muted hover:text-main'
-          }`}
-        >
-          <Wrench className="h-4 w-4" />
-          <span>Tooling</span>
-        </Link>
-
-        <Link
-          to={status === 'authenticated' && user ? `/user/${user.username}` : '/login'}
-          className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-bold uppercase tracking-wide ${
-            pathname.startsWith('/user/') ||
-            pathname.startsWith('/settings') ||
-            pathname.startsWith('/dashboard') ||
-            isActive('/login')
-              ? 'mc-slot text-accent'
+          className={`relative flex flex-1 flex-col items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition ${
+            isActive('/tooling') && !mobileDiscoverOpen && !mobileUserMenuOpen
+              ? 'bg-surface/80 text-accent'
               : 'text-muted hover:text-main'
           }`}
         >
-          <User className="h-4 w-4" />
-          <span>{status === 'authenticated' ? 'Profile' : 'Sign In'}</span>
+          <Wrench className="h-5 w-5" />
+          <span>Tooling</span>
         </Link>
+
+        {status === 'authenticated' && user ? (
+          <button
+            type="button"
+            aria-label={`Mobile account menu for @${user.username}`}
+            aria-expanded={mobileUserMenuOpen}
+            aria-haspopup="menu"
+            onClick={() => {
+              setMobileDiscoverOpen(false);
+              setMobileUserMenuOpen((prev) => !prev);
+            }}
+            className={`relative flex flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition ${
+              mobileUserMenuOpen ||
+              pathname.startsWith('/user/') ||
+              pathname.startsWith('/settings') ||
+              pathname.startsWith('/dashboard')
+                ? 'bg-surface/80 text-accent'
+                : 'text-muted hover:text-main'
+            }`}
+          >
+            <span
+              className={`flex h-5 w-5 items-center justify-center overflow-hidden rounded-full border ${
+                mobileUserMenuOpen ? 'border-accent' : 'border-border'
+              }`}
+            >
+              {user.avatar_url ? (
+                <img
+                  src={user.avatar_url}
+                  alt={user.username}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <span className="flex h-full w-full items-center justify-center bg-surface text-[9px] font-bold text-accent">
+                  {user.username.slice(0, 2).toUpperCase()}
+                </span>
+              )}
+            </span>
+            <span>Profile</span>
+          </button>
+        ) : (
+          <Link
+            to="/login"
+            className={`relative flex flex-1 flex-col items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition ${
+              isActive('/login') ? 'bg-surface/80 text-accent' : 'text-muted hover:text-main'
+            }`}
+          >
+            <User className="h-5 w-5" />
+            <span>Sign In</span>
+          </Link>
+        )}
       </nav>
     </div>
   );

@@ -448,6 +448,28 @@ describe('Public User Profile (/user/:username), Settings Sidebar, Security (Ema
       expect(screen.getByText('vr_testtoken_secret_12345')).toBeInTheDocument();
     });
 
+    // Verify Mobile Bottom Bar shows user avatar and opens Mobile Account menu
+    const mobileNav = screen.getByRole('navigation', { name: 'Mobile Navigation' });
+    const mobileAvatarBtn = within(mobileNav).getByRole('button', {
+      name: 'Mobile account menu for @nord_architect',
+    });
+    expect(within(mobileAvatarBtn).getByAltText('nord_architect')).toBeInTheDocument();
+    fireEvent.click(mobileAvatarBtn);
+    const mobileAccMenu = within(mobileNav).getByRole('menu', { name: 'Mobile Account menu' });
+    expect(within(mobileAccMenu).getByRole('menuitem', { name: 'Profile' })).toHaveAttribute(
+      'href',
+      '/user/nord_architect',
+    );
+    expect(within(mobileAccMenu).getByRole('menuitem', { name: 'Settings' })).toHaveAttribute(
+      'href',
+      '/settings',
+    );
+    expect(within(mobileAccMenu).getByRole('menuitem', { name: 'Revenue' })).toHaveAttribute(
+      'href',
+      '/dashboard/revenue',
+    );
+    expect(within(mobileAccMenu).getByRole('menuitem', { name: 'Sign Out' })).toBeInTheDocument();
+
     // Step 5: Delete Account flow in Security tab
     fireEvent.click(within(settingsNav).getByRole('link', { name: 'Security' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete Account' }));
