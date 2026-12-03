@@ -2,6 +2,7 @@ import type { PlatformBridge, PlatformCapabilities, PlatformKind } from './types
 
 export class TauriPlatformBridge implements PlatformBridge {
   private readonly capabilities: PlatformCapabilities;
+  private memoryRefreshToken: string | null = null;
 
   constructor(os: Exclude<PlatformKind, 'web'>) {
     const isAndroid = os === 'android';
@@ -30,7 +31,14 @@ export class TauriPlatformBridge implements PlatformBridge {
   }
 
   async downloadPack(_url: string, _filename: string): Promise<void> {
-    // Wired to Tauri Rust download_and_verify_pack command in the next slice.
-    throw new Error('Native Tauri download manager is not initialized in Slice #1.');
+    throw new Error('Native Tauri download manager is not initialized yet.');
+  }
+
+  getRefreshToken(): string | null {
+    return this.memoryRefreshToken;
+  }
+
+  setRefreshToken(token: string | null): void {
+    this.memoryRefreshToken = token;
   }
 }

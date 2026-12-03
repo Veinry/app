@@ -1,5 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it } from 'vitest';
 import App from './App';
 import type { HealthResponse } from './api/client';
 import { render as renderSsr } from './entry-server';
@@ -21,8 +21,13 @@ const MOCK_HEALTH: HealthResponse = {
   },
 };
 
-describe('Veinry App Vertical Slice #1', () => {
-  it('renders core health telemetry and hides desktop profiles on WebPlatformBridge', async () => {
+describe('Veinry Hub UI, Brand Assets, Header Dropdown & Real Footer', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('renders clean header, smooth text-base Discover dropdown (/discover/:slug), real footer, and zero bare /discover links', async () => {
     render(
       <App
         bridge={new WebPlatformBridge()}
@@ -34,13 +39,126 @@ describe('Veinry App Vertical Slice #1', () => {
       expect(screen.getByText('Core v0.1.0')).toBeInTheDocument();
     });
 
-    expect(screen.getByText('2 ms')).toBeInTheDocument();
-    expect(screen.getByText('1 ms')).toBeInTheDocument();
-    expect(screen.getByText('https://cdn.veinry.com')).toBeInTheDocument();
-    expect(screen.queryByText('Bedrock Profiles')).not.toBeInTheDocument();
+    const header = screen.getByRole('banner');
+    expect(header.className).toContain('hidden');
+    expect(header.className).toContain('md:block');
+    expect(within(header).queryByText('BEDROCK')).not.toBeInTheDocument();
+    expect(within(header).queryByText('Launcher & Add-on Registry')).not.toBeInTheDocument();
+
+    const primaryNav = screen.getByRole('navigation', { name: 'Primary Navigation' });
+    const discoverBtn = within(primaryNav).getByRole('button', { name: /Discover/i });
+    expect(within(primaryNav).getByRole('link', { name: 'Get App' })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole('link', { name: 'Tooling' })).toBeInTheDocument();
+    expect(within(primaryNav).queryByRole('link', { name: /Status/i })).not.toBeInTheDocument();
+
+    // Dropdown starts smoothly hidden (mounted with transition + opacity-0)
+    const menuClosed = within(primaryNav).getByLabelText('Discover content categories');
+    expect(menuClosed).toHaveAttribute('aria-hidden', 'true');
+    expect(menuClosed.className).toContain('transition-all');
+    expect(menuClosed.className).toContain('opacity-0');
+
+    // Open Discover dropdown: 7 categories with /discover/:slug, text-base, and NO "All Discover"
+    fireEvent.click(discoverBtn);
+    const menu = screen.getByRole('menu', { name: 'Discover content categories' });
+    expect(menu).toHaveAttribute('aria-hidden', 'false');
+    expect(menu.className).toContain('opacity-100');
+    expect(within(menu).queryByText('All Discover')).not.toBeInTheDocument();
+    for (const [label, slug] of [
+      ['Addons', 'addons'],
+      ['Resource Packs', 'resource-packs'],
+      ['Behavior Packs', 'behavior-packs'],
+      ['Shaders', 'shaders'],
+      ['Worlds', 'worlds'],
+      ['Schematics', 'schematics'],
+      ['Skins', 'skins'],
+    ]) {
+      const item = within(menu).getByRole('menuitem', { name: label });
+      expect(item).toHaveAttribute('href', `/discover/${slug}`);
+      expect(item.className).toContain('text-base');
+    }
+    expect(within(menu).queryByText('.mcaddon')).not.toBeInTheDocument();
+
+    // Real footer exists without "Bedrock Edition" under brand and without "Web Hub"
+    const footer = screen.getByRole('contentinfo');
+    expect(within(footer).getByText('Content')).toBeInTheDocument();
+    expect(within(footer).queryByText('Bedrock Edition')).not.toBeInTheDocument();
+    expect(within(footer).getByRole('link', { name: 'Addons' })).toHaveAttribute(
+      'href',
+      '/discover/addons',
+    );
+    expect(within(footer).getByRole('link', { name: 'Schematics' })).toBeInTheDocument();
+    expect(within(footer).getByRole('link', { name: 'Skins' })).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('Web Hub');
+
+    // Mobile bottom bar has Home + Discover popup without format badges
+    const mobileNav = screen.getByRole('navigation', { name: 'Mobile Navigation' });
+    expect(within(mobileNav).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/');
+    const mobileDiscoverBtn = within(mobileNav).getByRole('button', { name: /Discover/i });
+    fireEvent.click(mobileDiscoverBtn);
+    const mobileMenu = screen.getByRole('menu', { name: 'Mobile Discover content categories' });
+    expect(within(mobileMenu).getByRole('menuitem', { name: 'Shaders' })).toHaveAttribute(
+      'href',
+      '/discover/shaders',
+    );
+    expect(within(mobileMenu).queryByText('.mcstructure')).not.toBeInTheDocument();
+
+    // Ensure no anchor anywhere points directly to bare /discover
+    const allLinks = document.querySelectorAll('a[href]');
+    allLinks.forEach((a) => {
+      expect(a.getAttribute('href')).not.toBe('/discover');
+    });
+
+    const logoImgs = screen.getAllByAltText('Veinry logo') as HTMLImageElement[];
+    expect(logoImgs.some((img) => img.src.includes('https://cdn.veinry.com/brand/app/'))).toBe(
+      true,
+    );
   });
 
-  it('exposes desktop profile navigation when running under Tauri desktop bridge', async () => {
+  it('returns 404 on bare /discover and /discover/unknown, and renders /discover/addons', async () => {
+    window.history.replaceState(null, '', '/discover');
+    const first = render(
+      <App
+        bridge={new WebPlatformBridge()}
+        healthFetcher={async () => MOCK_HEALTH}
+      />,
+    );
+    expect(screen.getByText('404 • Not Found')).toBeInTheDocument();
+    first.unmount();
+
+    window.history.replaceState(null, '', '/discover/unknown');
+    const second = render(
+      <App
+        bridge={new WebPlatformBridge()}
+        healthFetcher={async () => MOCK_HEALTH}
+      />,
+    );
+    expect(screen.getByText('404 • Not Found')).toBeInTheDocument();
+    second.unmount();
+
+    window.history.replaceState(null, '', '/');
+    render(
+      <App
+        bridge={new WebPlatformBridge()}
+        healthFetcher={async () => MOCK_HEALTH}
+      />,
+    );
+
+    const primaryNav = screen.getByRole('navigation', { name: 'Primary Navigation' });
+    fireEvent.click(within(primaryNav).getByRole('button', { name: /Discover/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Addons/i }));
+    expect(window.location.pathname).toBe('/discover/addons');
+    expect(screen.getByText('Discover Addons (Slice #3)')).toBeInTheDocument();
+
+    fireEvent.click(within(primaryNav).getByRole('link', { name: 'Get App' }));
+    expect(screen.getByText('Get the Veinry App')).toBeInTheDocument();
+
+    fireEvent.click(within(primaryNav).getByRole('link', { name: 'Tooling' }));
+    expect(screen.getByText('Veinry Tooling & Docs')).toBeInTheDocument();
+  });
+
+  it('renders full core diagnostics on /status and exposes desktop profiles on Tauri bridge', async () => {
+    window.history.replaceState(null, '', '/status');
+
     render(
       <App
         bridge={new TauriPlatformBridge('linux')}
@@ -52,14 +170,25 @@ describe('Veinry App Vertical Slice #1', () => {
       expect(screen.getByText('Core v0.1.0')).toBeInTheDocument();
     });
 
+    expect(screen.getByText('2 ms')).toBeInTheDocument();
+    expect(screen.getByText('1 ms')).toBeInTheDocument();
     expect(screen.getAllByText('Bedrock Profiles').length).toBeGreaterThan(0);
     expect(screen.getByText('Rust Native')).toBeInTheDocument();
   });
 
-  it('renders clean thin-SSR HTML and OpenGraph head tags', () => {
-    const result = renderSsr('/');
-    expect(result.html).toContain('Veinry Platform Foundation');
-    expect(result.head).toContain('og:title');
-    expect(result.head).toContain('#181C24');
+  it('returns accurate SSR status codes (200 for / and /discover/addons, 404 for bare /discover)', () => {
+    const home = renderSsr('/');
+    expect(home.status).toBe(200);
+    expect(home.html).toContain('Bedrock add-ons');
+    expect(home.head).toContain('https://cdn.veinry.com/brand/social/avatar-512x512.png');
+    expect(home.head).toContain('#181C24');
+
+    const validDiscover = renderSsr('/discover/addons');
+    expect(validDiscover.status).toBe(200);
+    expect(validDiscover.html.replace(/<!-- -->/g, '')).toContain('Discover Addons (Slice #3)');
+
+    const bareDiscover = renderSsr('/discover');
+    expect(bareDiscover.status).toBe(404);
+    expect(bareDiscover.html).toContain('404 • Not Found');
   });
 });

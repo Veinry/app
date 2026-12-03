@@ -2,7 +2,7 @@
 @import "./tokens.css";
 
 @theme {
-  --color-base: var(--bg-base);
+  --color-canvas: var(--bg-base);
   --color-sidebar: var(--bg-sidebar);
   --color-surface: var(--bg-surface);
   --color-border: var(--border);
@@ -35,16 +35,141 @@
   }
 }
 
-/* Subtle Minecraft-inspired block grid backdrop for hero/cards */
-.nord-grid-bg {
+/* Minecraft OreUI / Bedrock-inspired Frost Cobalt surfaces */
+.mc-grid-backdrop {
+  background-color: var(--bg-base);
   background-image:
-    linear-gradient(to right, rgba(53, 64, 82, 0.25) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(53, 64, 82, 0.25) 1px, transparent 1px);
-  background-size: 24px 24px;
+    linear-gradient(to right, rgba(53, 64, 82, 0.22) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(53, 64, 82, 0.22) 1px, transparent 1px);
+  background-size: 32px 32px;
 }
 
-.frost-card {
+/* Raised 3D Minecraft block panel with crisp 2px border, inner bevel, and hard pixel drop shadow */
+.mc-panel {
   background-color: var(--bg-surface);
-  border: 1px solid var(--border);
-  box-shadow: inset 0 1px 0 rgba(236, 239, 244, 0.04);
+  border: 2px solid var(--border);
+  border-radius: 3px;
+  box-shadow:
+    inset 0 2px 0 rgba(236, 239, 244, 0.08),
+    inset 2px 0 0 rgba(236, 239, 244, 0.04),
+    inset 0 -3px 0 rgba(10, 14, 20, 0.45),
+    0 4px 0 rgba(10, 14, 20, 0.65);
+}
+
+.mc-panel-muted {
+  background-color: var(--bg-sidebar);
+  border: 2px solid var(--border);
+  border-radius: 3px;
+  box-shadow:
+    inset 0 2px 0 rgba(236, 239, 244, 0.06),
+    inset 0 -2px 0 rgba(10, 14, 20, 0.4),
+    0 3px 0 rgba(10, 14, 20, 0.5);
+}
+
+/* Recessed Minecraft inventory slot (for inputs, avatar frames, tag slots) */
+.mc-slot {
+  background-color: var(--icon-bg);
+  border: 2px solid #10141c;
+  border-radius: 2px;
+  box-shadow:
+    inset 2px 2px 0 rgba(8, 11, 16, 0.72),
+    inset -1px -1px 0 rgba(147, 161, 181, 0.14);
+}
+
+.mc-input {
+  background-color: var(--icon-bg);
+  color: var(--text-main);
+  border: 2px solid var(--border);
+  border-radius: 2px;
+  box-shadow:
+    inset 0 2px 0 rgba(8, 11, 16, 0.65),
+    inset 0 -1px 0 rgba(236, 239, 244, 0.05);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.mc-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow:
+    inset 0 2px 0 rgba(8, 11, 16, 0.65),
+    0 0 0 2px rgba(94, 178, 229, 0.25);
+}
+
+/* Tactile Minecraft push-button: raised lip on top, thick dark lip on bottom, depresses on active */
+.mc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background-color: var(--bg-surface);
+  color: var(--text-main);
+  border: 2px solid #0e131b;
+  border-radius: 2px;
+  box-shadow:
+    inset 0 2px 0 rgba(236, 239, 244, 0.16),
+    inset 0 -3px 0 rgba(10, 14, 20, 0.55),
+    0 3px 0 rgba(8, 11, 16, 0.65);
+  transition: transform 80ms ease, filter 120ms ease, box-shadow 80ms ease;
+}
+
+.mc-btn:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.mc-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 0 rgba(10, 14, 20, 0.4),
+    0 1px 0 rgba(8, 11, 16, 0.65);
+}
+
+.mc-btn-accent {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background-color: var(--accent);
+  color: var(--accent-text);
+  border: 2px solid #0d151c;
+  border-radius: 2px;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -3px 0 rgba(13, 21, 28, 0.38),
+    0 3px 0 rgba(8, 11, 16, 0.7);
+  transition: transform 80ms ease, filter 120ms ease, box-shadow 80ms ease;
+}
+
+.mc-btn-accent:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.mc-btn-accent:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 0 rgba(13, 21, 28, 0.25),
+    0 1px 0 rgba(8, 11, 16, 0.7);
+}
+
+.mc-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background-color: rgba(248, 113, 113, 0.14);
+  color: var(--status-err);
+  border: 2px solid rgba(248, 113, 113, 0.45);
+  border-radius: 2px;
+  box-shadow:
+    inset 0 2px 0 rgba(248, 113, 113, 0.15),
+    inset 0 -2px 0 rgba(10, 14, 20, 0.5),
+    0 2px 0 rgba(8, 11, 16, 0.6);
+  transition: transform 80ms ease, background-color 120ms ease;
+}
+
+.mc-btn-danger:hover:not(:disabled) {
+  background-color: rgba(248, 113, 113, 0.24);
+}
+
+.mc-btn-danger:active:not(:disabled) {
+  transform: translateY(1px);
 }

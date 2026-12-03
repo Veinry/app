@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:ssr": "bun --hot server.ts",
+    "dev:ssr": "bun server.ts",
     "build": "vite build --outDir dist/client",
     "build:ssr": "vite build --ssr src/entry-server.tsx --outDir dist/server",
     "build:all": "bun run build && bun run build:ssr",

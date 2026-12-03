@@ -1,5 +1,7 @@
 import type { PlatformBridge, PlatformCapabilities } from './types';
 
+const REFRESH_TOKEN_KEY = 'veinry.refresh_token';
+
 export class WebPlatformBridge implements PlatformBridge {
   private readonly capabilities: PlatformCapabilities = {
     platform: 'web',
@@ -9,7 +11,7 @@ export class WebPlatformBridge implements PlatformBridge {
     canImportPackDirectly: false,
     canVerifySha256Locally: false,
     storageBackend: 'browser',
-    runtimeLabel: 'Web Hub (Thin SSR)',
+    runtimeLabel: 'Veinry Web',
   };
 
   getCapabilities(): PlatformCapabilities {
@@ -31,5 +33,27 @@ export class WebPlatformBridge implements PlatformBridge {
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
+  }
+
+  getRefreshToken(): string | null {
+    if (typeof window === 'undefined') return null;
+    try {
+      return window.localStorage.getItem(REFRESH_TOKEN_KEY);
+    } catch {
+      return null;
+    }
+  }
+
+  setRefreshToken(token: string | null): void {
+    if (typeof window === 'undefined') return;
+    try {
+      if (token) {
+        window.localStorage.setItem(REFRESH_TOKEN_KEY, token);
+      } else {
+        window.localStorage.removeItem(REFRESH_TOKEN_KEY);
+      }
+    } catch {
+      // Ignore storage quota / private mode errors
+    }
   }
 }

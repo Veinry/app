@@ -18,7 +18,6 @@ const MIME_TYPES: Record<string, string> = {
 };
 
 if (!isProd) {
-  // In dev mode, Vite handles HMR + SSR module loading via its Node/Bun server.
   const vite = await createViteServer({
     server: { middlewareMode: true },
     appType: 'custom',
@@ -32,14 +31,14 @@ if (!isProd) {
         const rawTemplate = await readFile(resolve(rootDir, 'index.html'), 'utf-8');
         const template = await vite.transformIndexHtml(url, rawTemplate);
         const { render } = (await vite.ssrLoadModule('/src/entry-server.tsx')) as {
-          render: (url: string) => { html: string; head: string };
+          render: (url: string) => { html: string; head: string; status: number };
         };
         const rendered = render(url);
         const html = template
           .replace('<!--app-head-->', rendered.head)
           .replace('<!--app-html-->', rendered.html);
 
-        res.statusCode = 200;
+        res.statusCode = rendered.status;
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.end(html);
       } catch (err) {
@@ -57,7 +56,7 @@ if (!isProd) {
   const clientDir = resolve(rootDir, 'dist/client');
   const template = await readFile(join(clientDir, 'index.html'), 'utf-8');
   const ssrEntry = (await import(resolve(rootDir, 'dist/server/entry-server.js'))) as {
-    render: (url: string) => { html: string; head: string };
+    render: (url: string) => { html: string; head: string; status: number };
   };
 
   Bun.serve({
@@ -81,12 +80,13 @@ if (!isProd) {
         }
       }
 
-      const rendered = ssrEntry.render(url.pathname);
+      const rendered = ssrEntry.render(`${url.pathname}${url.search}`);
       const html = template
         .replace('<!--app-head-->', rendered.head)
         .replace('<!--app-html-->', rendered.html);
 
       return new Response(html, {
+        status: rendered.status,
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
         },

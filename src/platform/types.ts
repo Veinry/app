@@ -15,4 +15,6 @@ export interface PlatformBridge {
   getCapabilities(): PlatformCapabilities;
   openExternalUrl(url: string): Promise<void>;
   downloadPack(url: string, filename: string): Promise<void>;
+  getRefreshToken(): string | null;
+  setRefreshToken(token: string | null): void;
 }
