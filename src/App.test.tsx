@@ -200,6 +200,11 @@ describe('Veinry Hub UI, Brand Assets, Header Dropdown & Real Footer', () => {
       '/org/frost-studio/settings/analytics',
       '/addons/clean-hud',
       '/addons/clean-hud/settings',
+      '/addons/clean-hud/settings/description',
+      '/addons/clean-hud/settings/versions',
+      '/addons/clean-hud/settings/gallery',
+      '/addons/clean-hud/settings/license',
+      '/addons/clean-hud/settings/links',
       '/settings/profile',
       '/settings/security',
       '/settings/sessions',
@@ -218,6 +223,8 @@ describe('Veinry Hub UI, Brand Assets, Header Dropdown & Real Footer', () => {
     expect(renderSsr('/org/frost-studio/settings/unknown').status).toBe(404);
     expect(renderSsr('/dashboard').status).toBe(404);
     expect(renderSsr('/organization/frost-studio').status).toBe(404);
+    expect(renderSsr('/addons/clean-hud/settings/media').status).toBe(404);
+    expect(renderSsr('/addons/clean-hud/settings/unknown').status).toBe(404);
     expect(renderSsr('/unknown-type/clean-hud').status).toBe(404);
   });
 });

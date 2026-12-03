@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { zipSync } from 'fflate';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
 import {
@@ -9,6 +10,7 @@ import {
   type PublicOrganizationProfile,
   type UserOrganizationSummary,
   type UserProfile,
+  type VersionDependencyInput,
 } from '../api/client';
 import type { AuthServiceOverrides } from '../auth/AuthContext';
 import { WebPlatformBridge } from '../platform/web-bridge';
@@ -54,7 +56,17 @@ function makeProject(overrides: Partial<ProjectDetail> = {}): ProjectDetail {
     name: 'Clean HUD',
     project_type: 'addons',
     summary: 'Clean Bedrock UI overlay and quick action slots.',
+    description: '',
     tags: ['hud', 'ui'],
+    icon_url: null,
+    license_id: '',
+    license_url: null,
+    source_url: null,
+    issues_url: null,
+    wiki_url: null,
+    discord_url: null,
+    custom_links: [],
+    environment: 'client_and_server',
     visibility: 'public',
     status: 'draft',
     owner: {
@@ -66,6 +78,8 @@ function makeProject(overrides: Partial<ProjectDetail> = {}): ProjectDetail {
     },
     total_downloads: 0,
     can_edit: true,
+    gallery: [],
+    versions: [],
     created_at: '2026-12-03T00:00:00Z',
     updated_at: '2026-12-03T00:00:00Z',
     ...overrides,
@@ -300,6 +314,7 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
         if (idx >= 0) orgsStore.splice(idx, 1);
       }),
       listProjects: vi.fn(async () => [...projectsStore]),
+      listBedrockVersions: vi.fn(async () => [{ value: '26.66', label: '26.66' }]),
       createProject: vi.fn(async (_t, payload) => {
         const isOrg = payload.owner_type === 'organization';
         const created = makeProject({
@@ -647,5 +662,368 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
     await waitFor(() => {
       expect(window.location.pathname).toBe('/creator/orgs');
     });
+  });
+
+  it('completes Slice 3B publishing checklist (Description, Icon, Gallery, License/Links, Version) and submits/withdraws review', async () => {
+    window.localStorage.setItem('veinry.refresh_token', 'rt-1');
+    window.history.replaceState(null, '', '/addons/clean-hud/settings');
+
+    let currentProject = makeProject();
+
+    const services: AuthServiceOverrides = {
+      refresh: vi.fn(async (): Promise<AuthTokensResponse> => ({
+        access_token: 'at-1',
+        refresh_token: 'rt-2',
+        token_type: 'Bearer',
+        expires_in: 900,
+        user: makeUser(),
+      })),
+      listBedrockVersions: vi.fn(async () => [
+        { value: '26.66', label: '26.66' },
+        { value: '1.21.132', label: '1.21.132' },
+      ]),
+      lookupProjects: vi.fn(async (query) => {
+        const items = [
+          {
+            id: '66666666-6666-6666-6666-666666666666',
+            slug: 'scoreboard-ui',
+            name: 'Scoreboard UI',
+            project_type: 'resource-packs' as const,
+            icon_url: null,
+            owner_name: 'nord_builder',
+            status: 'draft' as const,
+            visibility: 'public' as const,
+          },
+        ];
+        return query
+          ? items.filter((i) => i.name.toLowerCase().includes(query.toLowerCase()))
+          : items;
+      }),
+      getProjectByRoute: vi.fn(async () => structuredClone(currentProject)),
+      updateProject: vi.fn(async (_t, _id, payload) => {
+        if (payload.environment !== undefined) currentProject.environment = payload.environment;
+        if (payload.description !== undefined) currentProject.description = payload.description;
+        if (payload.license_id !== undefined) currentProject.license_id = payload.license_id;
+        if (payload.license_url !== undefined) {
+          currentProject.license_url = payload.license_url || null;
+        }
+        if (payload.source_url !== undefined) {
+          currentProject.source_url = payload.source_url || null;
+        }
+        if (payload.custom_links !== undefined) {
+          currentProject.custom_links = payload.custom_links;
+        }
+        return structuredClone(currentProject);
+      }),
+      uploadProjectIcon: vi.fn(async () => {
+        currentProject.icon_url = 'https://cdn.veinry.com/avatars/proj-1/icon.webp';
+        return structuredClone(currentProject);
+      }),
+      uploadProjectGalleryImage: vi.fn(async (_t, _id, _file, caption) => {
+        currentProject.gallery.push({
+          id: '44444444-4444-4444-4444-444444444444',
+          image_url: 'https://cdn.veinry.com/gallery/proj-1/shot.webp',
+          caption: caption ?? '',
+          sort_order: 0,
+          created_at: '2026-12-03T00:00:00Z',
+        });
+        return structuredClone(currentProject);
+      }),
+      uploadProjectVersion: vi.fn(async (_t, _id, payload) => {
+        currentProject.versions.push({
+          id: '55555555-5555-5555-5555-555555555555',
+          version_number: payload.version_number,
+          channel: payload.channel,
+          changelog: payload.changelog,
+          game_versions: payload.game_versions,
+          file_name: payload.file.name,
+          file_url: 'https://cdn.veinry.com/packs/clean-hud/abc123.mcaddon',
+          file_size: payload.file.size,
+          sha256: 'a'.repeat(64),
+          manifest_json: { manifests: [] },
+          dependencies: (payload.dependencies ?? []).map((d: VersionDependencyInput) => ({
+            id: '77777777-7777-7777-7777-777777777777',
+            project_id: d.project_id,
+            slug: 'scoreboard-ui',
+            name: 'Scoreboard UI',
+            project_type: 'resource-packs' as const,
+            icon_url: null,
+            dependency_type: d.dependency_type,
+          })),
+          downloads: 0,
+          created_at: '2026-12-03T00:00:00Z',
+        });
+        return structuredClone(currentProject);
+      }),
+      updateProjectVersion: vi.fn(async (_t, _id, versionId, payload) => {
+        const ver = currentProject.versions.find((v) => v.id === versionId)!;
+        if (payload.changelog !== undefined) ver.changelog = payload.changelog;
+        if (payload.game_versions !== undefined) ver.game_versions = payload.game_versions;
+        if (payload.dependencies !== undefined) {
+          ver.dependencies = payload.dependencies.map((d: VersionDependencyInput) => ({
+            id: '77777777-7777-7777-7777-777777777777',
+            project_id: d.project_id,
+            slug: 'scoreboard-ui',
+            name: 'Scoreboard UI',
+            project_type: 'resource-packs' as const,
+            icon_url: null,
+            dependency_type: d.dependency_type,
+          }));
+        }
+        return structuredClone(currentProject);
+      }),
+      submitProjectForReview: vi.fn(async () => {
+        currentProject.status = 'under_review';
+        return structuredClone(currentProject);
+      }),
+      withdrawProjectSubmission: vi.fn(async () => {
+        currentProject.status = 'draft';
+        return structuredClone(currentProject);
+      }),
+    };
+
+    render(<App bridge={new WebPlatformBridge()} authServices={services} />);
+
+    // Sidebar shows project summary, 1 / 4 REQUIRED, 0 / 3 OPTIONAL, and Icon upload inside Settings
+    await waitFor(() => {
+      expect(screen.getByText('1 / 4 REQUIRED')).toBeInTheDocument();
+      expect(screen.getByText('0 / 3 OPTIONAL')).toBeInTheDocument();
+    });
+    const projNav = screen.getByRole('complementary', { name: 'Project Navigation' });
+    expect(
+      within(projNav).getByText('Clean Bedrock UI overlay and quick action slots.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Submit for Review' })).toBeDisabled();
+
+    // 0. Upload Project Icon directly inside Settings tab
+    fireEvent.change(screen.getByLabelText('Upload project icon'), {
+      target: {
+        files: [new File([new Uint8Array([137, 80, 78, 71])], 'icon.png', { type: 'image/png' })],
+      },
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Project icon uploaded as WebP.')).toBeInTheDocument();
+      expect(screen.getByText('2 / 4 REQUIRED')).toBeInTheDocument();
+    });
+
+    // 1. Description tab -> toolbar + write markdown + preview + save
+    fireEvent.click(within(projNav).getByRole('link', { name: 'Description' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Full Description (Markdown)')).toBeInTheDocument();
+    });
+    const descToolbar = screen.getByRole('toolbar', {
+      name: 'Full Description (Markdown) formatting toolbar',
+    });
+    fireEvent.click(within(descToolbar).getByRole('button', { name: 'Bold' }));
+    expect(screen.getByLabelText('Full Description (Markdown)')).toHaveValue('**bold text**');
+    fireEvent.change(screen.getByLabelText('Full Description (Markdown)'), {
+      target: {
+        value: '# Clean HUD\n\nCrisp Bedrock overlay with **Frost Cobalt** styling.',
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(screen.getByText('Frost Cobalt')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Description' }));
+    await waitFor(() => {
+      expect(screen.getByText('Description saved.')).toBeInTheDocument();
+    });
+
+    // 2. Versions tab -> progressive file-first form (hidden until valid file selected)
+    fireEvent.click(within(projNav).getByRole('link', { name: 'Versions' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Select .mcaddon File' })).toBeInTheDocument();
+    });
+    expect(screen.queryByLabelText('Version Number')).not.toBeInTheDocument();
+
+    // Reject invalid extension immediately before revealing the form
+    const fileInput = document.getElementById('ver-file') as HTMLInputElement;
+    fireEvent.change(fileInput, {
+      target: {
+        files: [new File([new Uint8Array([1, 2, 3])], 'invalid.zip', { type: 'application/zip' })],
+      },
+    });
+    expect(screen.getByText('Addons require a .mcaddon file.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Version Number')).not.toBeInTheDocument();
+
+    const manifestBytes = new TextEncoder().encode(
+      JSON.stringify({
+        format_version: 2,
+        header: {
+          name: 'Clean HUD Pack',
+          uuid: '11111111-1111-4111-8111-111111111111',
+          version: [2, 1, 0],
+          min_engine_version: [1, 21, 132],
+        },
+        modules: [{ type: 'resources', uuid: '22222222-2222-4222-8222-222222222222', version: [2, 1, 0] }],
+      }),
+    );
+    const addonZip = zipSync({ 'rp/manifest.json': manifestBytes });
+    const addonBytes = new Uint8Array(addonZip.byteLength);
+    addonBytes.set(addonZip);
+    const addonFile = new File([addonBytes], 'clean-hud-2.1.0.mcaddon', {
+      type: 'application/octet-stream',
+    });
+    Object.defineProperty(addonFile, 'arrayBuffer', {
+      value: async () => addonBytes.buffer,
+    });
+
+    // Drag-and-drop valid .mcaddon file onto the dropzone
+    fireEvent.drop(fileInput.parentElement!, {
+      dataTransfer: { files: [addonFile] },
+    });
+
+    // Manifest preview + form revealed + auto-populated version (2.1.0) & Bedrock version (1.21.132)
+    await waitFor(() => {
+      expect(screen.getByText('Detected manifest.json')).toBeInTheDocument();
+      expect(screen.getByText('Clean HUD Pack')).toBeInTheDocument();
+      expect(screen.getByLabelText('Version Number')).toHaveValue('2.1.0');
+    });
+
+    // User can still edit pre-filled Version Number & add more Bedrock versions
+    fireEvent.change(screen.getByLabelText('Version Number'), {
+      target: { value: '1.0.0' },
+    });
+    const bedrockTrigger = screen.getByRole('button', { name: 'Bedrock Compatibility' });
+    fireEvent.click(bedrockTrigger);
+    const bedrockListbox = bedrockTrigger.parentElement!.querySelector(
+      '[role="listbox"]',
+    ) as HTMLElement;
+    fireEvent.click(within(bedrockListbox).getByRole('option', { name: '26.66' }));
+    fireEvent.mouseDown(document.body);
+
+    // Changelog Markdown Editor (Write + Preview)
+    fireEvent.change(screen.getByLabelText('Changelog (Markdown)'), {
+      target: { value: '### Changes\n\nInitial **release**.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(screen.getByText('release')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Write' }));
+
+    // Add optional Dependency (Scoreboard UI)
+    fireEvent.click(screen.getByRole('button', { name: 'Add Dependency' }));
+    selectCustomOption(document.body, 'Dependency project 1', /Scoreboard UI/i);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Upload Version' }));
+    await waitFor(() => {
+      expect(screen.getByText('Version uploaded and verified.')).toBeInTheDocument();
+      expect(screen.getByText(`SHA-256: ${'a'.repeat(64)}`)).toBeInTheDocument();
+      expect(screen.getByText('Scoreboard UI')).toBeInTheDocument();
+      expect(screen.getByText('optional')).toBeInTheDocument();
+    });
+
+    // Edit uploaded version dependency -> required
+    fireEvent.click(screen.getByRole('button', { name: 'Edit version 1.0.0' }));
+    selectCustomOption(document.body, 'Dependency type 1', /Required/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Version' }));
+    await waitFor(() => {
+      expect(screen.getByText('Version updated.')).toBeInTheDocument();
+      expect(screen.getByText('required')).toBeInTheDocument();
+    });
+
+    // 3. Settings -> 4 / 4 REQUIRED already lets creator submit even with 0 / 3 OPTIONAL!
+    fireEvent.click(within(projNav).getByRole('link', { name: 'Settings' }));
+    await waitFor(() => {
+      expect(screen.getByText('4 / 4 REQUIRED')).toBeInTheDocument();
+      expect(screen.getByText('0 / 3 OPTIONAL')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: 'Submit for Review' })).not.toBeDisabled();
+
+    // 4. Optional tabs: Gallery, License (conditional Custom License URL), & Links (+ Custom Link)
+    fireEvent.click(within(projNav).getByRole('link', { name: 'Gallery' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Upload gallery image')).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByLabelText('Caption (Optional)'), {
+      target: { value: 'HUD Overlay' },
+    });
+    fireEvent.change(screen.getByLabelText('Upload gallery image'), {
+      target: {
+        files: [new File([new Uint8Array([137, 80, 78, 71])], 'shot.png', { type: 'image/png' })],
+      },
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Gallery image uploaded.')).toBeInTheDocument();
+      expect(screen.getByText('HUD Overlay')).toBeInTheDocument();
+    });
+
+    fireEvent.click(within(projNav).getByRole('link', { name: 'License' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'License' })).toBeInTheDocument();
+    });
+    expect(screen.queryByText('License (Optional)')).not.toBeInTheDocument();
+    // Custom License URL is hidden until Custom License URL is selected
+    expect(screen.queryByLabelText('Custom License URL')).not.toBeInTheDocument();
+    selectCustomOption(document.body, 'License', /Custom License URL/i);
+    expect(screen.getByLabelText('Custom License URL')).toBeInTheDocument();
+    selectCustomOption(document.body, 'License', /MIT License/i);
+    expect(screen.queryByLabelText('Custom License URL')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save License' }));
+    await waitFor(() => {
+      expect(screen.getByText('License saved.')).toBeInTheDocument();
+    });
+
+    fireEvent.click(within(projNav).getByRole('link', { name: 'Links' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Source Code URL')).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByLabelText('Source Code URL'), {
+      target: { value: 'https://github.com/veinry/clean-hud' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Custom Link' }));
+    fireEvent.change(screen.getByLabelText('Label'), { target: { value: 'Showcase' } });
+    fireEvent.change(screen.getByLabelText('URL'), {
+      target: { value: 'https://youtube.com/@veinry' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Links' }));
+    await waitFor(() => {
+      expect(screen.getByText('External links saved.')).toBeInTheDocument();
+    });
+
+    // 5. Back to Settings -> update Environment to Client or Server, check 4 / 4 REQUIRED & 3 / 3 OPTIONAL -> Submit & Withdraw
+    fireEvent.click(within(projNav).getByRole('link', { name: 'Settings' }));
+    await waitFor(() => {
+      expect(screen.getByText('4 / 4 REQUIRED')).toBeInTheDocument();
+      expect(screen.getByText('3 / 3 OPTIONAL')).toBeInTheDocument();
+    });
+    selectCustomOption(document.body, 'Environment', /Client or Server/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Project' }));
+    await waitFor(() => {
+      expect(screen.getByText('Project settings saved.')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit for Review' }));
+    await waitFor(() => {
+      expect(screen.getByText('Project submitted for moderation review.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Withdraw to Draft' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Withdraw to Draft' }));
+    await waitFor(() => {
+      expect(screen.getByText('Submission withdrawn back to draft.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Submit for Review' })).toBeInTheDocument();
+    });
+
+    // 6. Visit public page /addons/clean-hud -> check Description, Versions, Gallery, Source & Custom Link
+    fireEvent.click(screen.getByRole('link', { name: /View Public Page/i }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/addons/clean-hud');
+      expect(screen.getByRole('link', { name: /Download 1.0.0/i })).toBeInTheDocument();
+    });
+    expect(screen.getByText('Client or Server')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Source' })).toHaveAttribute(
+      'href',
+      'https://github.com/veinry/clean-hud',
+    );
+    expect(screen.getByRole('link', { name: 'Showcase' })).toHaveAttribute(
+      'href',
+      'https://youtube.com/@veinry',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Versions (1)' }));
+    expect(screen.getByText(/clean-hud-2\.1\.0\.mcaddon/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Scoreboard UI/i })).toHaveAttribute(
+      'href',
+      '/resource-packs/scoreboard-ui',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Gallery (1)' }));
+    expect(screen.getByText('HUD Overlay')).toBeInTheDocument();
   });
 });
