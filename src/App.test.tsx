@@ -140,6 +140,17 @@ describe('Veinry Hub UI, Brand Assets, Header Dropdown & Real Footer', () => {
       <App
         bridge={new WebPlatformBridge()}
         healthFetcher={async () => MOCK_HEALTH}
+        authServices={{
+          listCategories: async () => [],
+          listBedrockVersions: async () => [],
+        }}
+        discoverFetcher={async () => ({
+          projects: [],
+          total: 0,
+          page: 1,
+          per_page: 20,
+          total_pages: 1,
+        })}
       />,
     );
 
@@ -147,7 +158,8 @@ describe('Veinry Hub UI, Brand Assets, Header Dropdown & Real Footer', () => {
     fireEvent.click(within(primaryNav).getByRole('button', { name: /Discover/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: /Addons/i }));
     expect(window.location.pathname).toBe('/discover/addons');
-    expect(screen.getByText('Discover Addons (Slice #3)')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Addons' })).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Discover Filters' })).toBeInTheDocument();
 
     fireEvent.click(within(primaryNav).getByRole('link', { name: 'Get App' }));
     expect(screen.getByText('Get the Veinry App')).toBeInTheDocument();
@@ -185,7 +197,7 @@ describe('Veinry Hub UI, Brand Assets, Header Dropdown & Real Footer', () => {
 
     const validDiscover = renderSsr('/discover/addons');
     expect(validDiscover.status).toBe(200);
-    expect(validDiscover.html.replace(/<!-- -->/g, '')).toContain('Discover Addons (Slice #3)');
+    expect(validDiscover.html.replace(/<!-- -->/g, '')).toContain('Discover Filters');
 
     const bareDiscover = renderSsr('/discover');
     expect(bareDiscover.status).toBe(404);

@@ -57,7 +57,7 @@ function makeProject(overrides: Partial<ProjectDetail> = {}): ProjectDetail {
     project_type: 'addons',
     summary: 'Clean Bedrock UI overlay and quick action slots.',
     description: '',
-    tags: ['hud', 'ui'],
+    categories: ['ui-hud', 'utility'],
     icon_url: null,
     license_id: '',
     license_url: null,
@@ -77,6 +77,8 @@ function makeProject(overrides: Partial<ProjectDetail> = {}): ProjectDetail {
       avatar_url: null,
     },
     total_downloads: 0,
+    total_follows: 0,
+    is_following: false,
     can_edit: true,
     gallery: [],
     versions: [],
@@ -171,9 +173,15 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Clean HUD' })).toBeInTheDocument();
     });
-    expect(screen.getByText('published')).toBeInTheDocument();
-    expect(screen.getByText('#hud')).toBeInTheDocument();
-    expect(screen.getByText('#ui')).toBeInTheDocument();
+    expect(screen.queryByText('published')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'ui-hud' })[0]).toHaveAttribute(
+      'href',
+      '/discover/addons?category=ui-hud',
+    );
+    expect(screen.getAllByRole('link', { name: 'utility' })[0]).toHaveAttribute(
+      'href',
+      '/discover/addons?category=utility',
+    );
     expect(screen.queryByRole('link', { name: /Manage Project/i })).not.toBeInTheDocument();
   });
 
@@ -315,6 +323,15 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
       }),
       listProjects: vi.fn(async () => [...projectsStore]),
       listBedrockVersions: vi.fn(async () => [{ value: '26.66', label: '26.66' }]),
+      listCategories: vi.fn(async () => [
+        {
+          id: 'cat-1',
+          slug: 'ui-hud',
+          name: 'UI & HUD',
+          project_types: ['addons'],
+          created_at: '2026-12-03T00:00:00Z',
+        },
+      ]),
       createProject: vi.fn(async (_t, payload) => {
         const isOrg = payload.owner_type === 'organization';
         const created = makeProject({
@@ -323,7 +340,7 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
           slug: payload.slug,
           visibility: payload.visibility,
           summary: payload.summary,
-          tags: payload.tags ?? [],
+          categories: payload.categories ?? [],
           owner: isOrg
             ? {
                 owner_type: 'organization',
@@ -344,7 +361,7 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
             name: created.name,
             project_type: created.project_type,
             summary: created.summary,
-            tags: created.tags,
+            categories: created.categories,
             visibility: created.visibility,
             status: created.status,
             total_downloads: created.total_downloads,
@@ -366,7 +383,7 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
           name: payload.name ?? projectsStore[idx].name,
           summary: payload.summary ?? projectsStore[idx].summary,
           visibility: payload.visibility ?? projectsStore[idx].visibility,
-          tags: payload.tags ?? projectsStore[idx].tags,
+          categories: payload.categories ?? projectsStore[idx].categories,
         };
         projectsStore[idx] = updated;
         return updated;
@@ -516,9 +533,8 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
     fireEvent.change(within(projDialog).getByLabelText('Summary'), {
       target: { value: 'Clean Bedrock UI overlay and quick action slots.' },
     });
-    const tagInput = within(projDialog).getByLabelText('Tags');
-    fireEvent.change(tagInput, { target: { value: 'hud' } });
-    fireEvent.keyDown(tagInput, { key: 'Enter' });
+    selectCustomOption(projDialog, 'Categories', 'UI & HUD');
+    fireEvent.mouseDown(document.body);
     fireEvent.submit(createProjForm);
 
     // 5. Lands on /addons/clean-hud/settings -> NO "All Projects" link, Type & URL locked
@@ -682,6 +698,25 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
         { value: '26.66', label: '26.66' },
         { value: '1.21.132', label: '1.21.132' },
       ]),
+      listCategories: vi.fn(async () => [
+        {
+          id: 'cat-1',
+          slug: 'ui-hud',
+          name: 'UI & HUD',
+          project_types: ['addons'],
+          created_at: '2026-12-03T00:00:00Z',
+        },
+      ]),
+      followProject: vi.fn(async () => {
+        currentProject.is_following = true;
+        currentProject.total_follows += 1;
+        return structuredClone(currentProject);
+      }),
+      unfollowProject: vi.fn(async () => {
+        currentProject.is_following = false;
+        currentProject.total_follows = Math.max(0, currentProject.total_follows - 1);
+        return structuredClone(currentProject);
+      }),
       lookupProjects: vi.fn(async (query) => {
         const items = [
           {
@@ -1002,12 +1037,29 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
       expect(screen.getByRole('button', { name: 'Submit for Review' })).toBeInTheDocument();
     });
 
-    // 6. Visit public page /addons/clean-hud -> check Description, Versions, Gallery, Source & Custom Link
+    // 6. Visit public page /addons/clean-hud -> check Download modal, Description, Changelog, Versions, Gallery lightbox, Source & Custom Link
     fireEvent.click(screen.getByRole('link', { name: /View Public Page/i }));
     await waitFor(() => {
       expect(window.location.pathname).toBe('/addons/clean-hud');
-      expect(screen.getByRole('link', { name: /Download 1.0.0/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
     });
+
+    // Open Download Modal -> shows Bedrock version selection, matched version, and Dependencies
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    const downloadDialog = screen.getByRole('dialog', { name: 'Download Clean HUD' });
+    expect(within(downloadDialog).getByRole('button', { name: 'Bedrock version' })).toBeInTheDocument();
+    expect(within(downloadDialog).getByText('1.0.0')).toBeInTheDocument();
+    expect(within(downloadDialog).getByText('Dependencies')).toBeInTheDocument();
+    expect(within(downloadDialog).getByRole('link', { name: /Scoreboard UI/i })).toHaveAttribute(
+      'href',
+      '/resource-packs/scoreboard-ui',
+    );
+    expect(within(downloadDialog).getByRole('link', { name: 'Download 1.0.0' })).toBeInTheDocument();
+    fireEvent.click(within(downloadDialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Download Clean HUD' })).not.toBeInTheDocument();
+    });
+
     expect(screen.getByText('Client or Server')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Source' })).toHaveAttribute(
       'href',
@@ -1017,13 +1069,188 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
       'href',
       'https://youtube.com/@veinry',
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Changelog' }));
+    expect(screen.getByText(/\[1\.21\.132\] Clean HUD 1\.0\.0/)).toBeInTheDocument();
+    expect(screen.getByText('Changes')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Versions (1)' }));
-    expect(screen.getByText(/clean-hud-2\.1\.0\.mcaddon/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Scoreboard UI/i })).toHaveAttribute(
+    const versionsTable = screen.getByRole('table');
+    expect(within(versionsTable).getByText('1.0.0')).toBeInTheDocument();
+    expect(within(versionsTable).getByRole('button', { name: 'Copy SHA-256 for 1.0.0' })).toBeInTheDocument();
+    expect(within(versionsTable).getByRole('link', { name: /Scoreboard UI/i })).toHaveAttribute(
       'href',
       '/resource-packs/scoreboard-ui',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Gallery (1)' }));
     expect(screen.getByText('HUD Overlay')).toBeInTheDocument();
+
+    // Open Gallery Lightbox Preview -> zoom in & close
+    fireEvent.click(screen.getByRole('button', { name: 'Preview HUD Overlay' }));
+    const previewDialog = screen.getByRole('dialog', { name: 'Image preview' });
+    expect(within(previewDialog).getByText('100%')).toBeInTheDocument();
+    fireEvent.click(within(previewDialog).getByRole('button', { name: 'Zoom in' }));
+    expect(within(previewDialog).getByText('125%')).toBeInTheDocument();
+    fireEvent.wheel(previewDialog, { deltaY: -100 });
+    expect(within(previewDialog).getByText('140%')).toBeInTheDocument();
+    fireEvent.click(within(previewDialog).getByRole('button', { name: 'Close image preview' }));
+
+    // Follow / Unfollow project
+    fireEvent.click(screen.getByRole('button', { name: 'Follow' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Following' })).toBeInTheDocument();
+      expect(screen.getByText('1 followers')).toBeInTheDocument();
+    });
+  });
+
+  it('renders Modrinth-style /discover/addons with sidebar filters, search, sort, list/grid toggle, and pagination', async () => {
+    window.history.replaceState(null, '', '/discover/addons');
+
+    const allItems = [
+      {
+        id: 'a1',
+        slug: 'cobalt-hud',
+        name: 'Cobalt HUD',
+        project_type: 'addons' as const,
+        summary: 'Minimal Bedrock HUD overlay.',
+        categories: ['ui-hud'],
+        icon_url: null,
+        environment: 'client_only' as const,
+        owner_type: 'user' as const,
+        owner_slug: 'nord_builder',
+        owner_name: 'nord_builder',
+        owner_avatar_url: null,
+        total_downloads: 1200,
+        total_follows: 45,
+        updated_at: '2026-12-03T00:00:00Z',
+        created_at: '2026-12-01T00:00:00Z',
+      },
+      {
+        id: 'a2',
+        slug: 'mega-tech',
+        name: 'Mega Tech',
+        project_type: 'addons' as const,
+        summary: 'Industrial automation machines.',
+        categories: ['technology'],
+        icon_url: null,
+        environment: 'client_and_server' as const,
+        owner_type: 'organization' as const,
+        owner_slug: 'frost-studio',
+        owner_name: 'Frost Studio',
+        owner_avatar_url: null,
+        total_downloads: 5400,
+        total_follows: 210,
+        updated_at: '2026-12-02T00:00:00Z',
+        created_at: '2026-11-28T00:00:00Z',
+      },
+    ];
+
+    const discoverFetcher = vi.fn(async (_pt, q) => {
+      let filtered = [...allItems];
+      if (q.q) {
+        filtered = filtered.filter((p) =>
+          p.name.toLowerCase().includes(q.q!.toLowerCase()),
+        );
+      }
+      if (q.environments && q.environments.length > 0) {
+        filtered = filtered.filter((p) => q.environments!.includes(p.environment));
+      }
+      if (q.categories && q.categories.length > 0) {
+        filtered = filtered.filter((p) =>
+          q.categories!.every((c: string) => p.categories.includes(c)),
+        );
+      }
+      if (q.sort === 'downloads') {
+        filtered.sort((a, b) => b.total_downloads - a.total_downloads);
+      }
+      const page = q.page ?? 1;
+      return {
+        projects: page === 1 ? filtered : [],
+        total: filtered.length,
+        page,
+        per_page: 20,
+        total_pages: 2,
+      };
+    });
+
+    const services: AuthServiceOverrides = {
+      listBedrockVersions: vi.fn(async () => [
+        { value: '26.66', label: '26.66' },
+        { value: '1.21.132', label: '1.21.132' },
+      ]),
+      listCategories: vi.fn(async () => [
+        {
+          id: 'cat-1',
+          slug: 'ui-hud',
+          name: 'UI & HUD',
+          project_types: ['addons'],
+          created_at: '2026-12-03T00:00:00Z',
+        },
+        {
+          id: 'cat-2',
+          slug: 'technology',
+          name: 'Technology',
+          project_types: ['addons'],
+          created_at: '2026-12-03T00:00:00Z',
+        },
+      ]),
+    };
+
+    render(
+      <App
+        bridge={new WebPlatformBridge()}
+        authServices={services}
+        discoverFetcher={discoverFetcher}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Cobalt HUD')).toBeInTheDocument();
+      expect(screen.getByText('Mega Tech')).toBeInTheDocument();
+    });
+
+    // Verify card metadata (owner, downloads, follows, environment, last updated)
+    expect(screen.getByText('by nord_builder')).toBeInTheDocument();
+    expect(screen.getByText('by Frost Studio')).toBeInTheDocument();
+    expect(screen.getByText('1.2K')).toBeInTheDocument();
+    expect(screen.getByText('45')).toBeInTheDocument();
+    expect(screen.getByText('5.4K')).toBeInTheDocument();
+    expect(screen.getByText('210')).toBeInTheDocument();
+
+    // Filter by sidebar Category checkbox + Environment checkbox
+    const sidebar = screen.getByRole('complementary', { name: 'Discover Filters' });
+    fireEvent.click(within(sidebar).getByLabelText('UI & HUD'));
+    await waitFor(() => {
+      expect(screen.getByText('Cobalt HUD')).toBeInTheDocument();
+      expect(screen.queryByText('Mega Tech')).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Clear' }));
+    await waitFor(() => {
+      expect(screen.getByText('Mega Tech')).toBeInTheDocument();
+    });
+
+    // Toggle Grid view & Sort by Downloads
+    fireEvent.click(screen.getByRole('button', { name: 'Grid view' }));
+    expect(screen.getByRole('button', { name: 'Grid view' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    selectCustomOption(document.body, 'Sort by', 'Downloads');
+    await waitFor(() => {
+      expect(discoverFetcher).toHaveBeenLastCalledWith(
+        'addons',
+        expect.objectContaining({ sort: 'downloads' }),
+      );
+    });
+
+    // Search + Pagination controls
+    fireEvent.change(screen.getByLabelText('Search Addons'), {
+      target: { value: 'Cobalt' },
+    });
+    fireEvent.submit(screen.getByLabelText('Search Addons').closest('form')!);
+    await waitFor(() => {
+      expect(screen.getByText('Cobalt HUD')).toBeInTheDocument();
+      expect(screen.queryByText('Mega Tech')).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('navigation', { name: 'Pagination' })).toBeInTheDocument();
   });
 });
