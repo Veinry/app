@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { KeyRound, ShieldCheck } from 'lucide-react';
 import {
   fetchOAuthProviders,
   type OAuthProvider,
   type OAuthProviderInfo,
 } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { VeinryLogo } from '../components/VeinryLogo';
 import { useRouter } from '../router/Router';
 
 const PROVIDER_META: Record<
@@ -33,15 +33,19 @@ export function LoginPage({
   providersLoader?: () => Promise<OAuthProviderInfo[]>;
   onOAuthNavigate?: (authorizeUrl: string) => void;
 }) {
-  const { status, login, register, startOAuth } = useAuth();
+  const { status, user, login, register, verifyTwoFactor, cancelTwoFactor, startOAuth } =
+    useAuth();
   const { searchParams, navigate } = useRouter();
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [identifier, setIdentifier] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
-  const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [useBackupCode, setUseBackupCode] = useState(false);
 
   const [providers, setProviders] = useState<OAuthProviderInfo[]>([
     { provider: 'github', mode: 'dev_mock' },
@@ -52,13 +56,13 @@ export function LoginPage({
   const [oauthBusy, setOauthBusy] = useState<OAuthProvider | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const nextPath = searchParams.get('next') || '/profile';
+  const nextParam = searchParams.get('next');
 
   useEffect(() => {
-    if (status === 'authenticated') {
-      navigate(nextPath, { replace: true });
+    if (status === 'authenticated' && user) {
+      navigate(nextParam || `/user/${user.username}`, { replace: true });
     }
-  }, [navigate, nextPath, status]);
+  }, [navigate, nextParam, status, user]);
 
   useEffect(() => {
     let active = true;
@@ -83,16 +87,22 @@ export function LoginPage({
     setSubmitting(true);
     try {
       if (mode === 'login') {
-        await login({ identifier, password });
+        const result = await login({ identifier, password });
+        if (result.step === 'two_factor_required') {
+          setChallengeToken(result.challengeToken);
+          setTwoFactorCode('');
+          setUseBackupCode(false);
+          return;
+        }
+        navigate(nextParam || `/user/${result.user.username}`, { replace: true });
       } else {
-        await register({
+        const authedUser = await register({
           username,
           email,
           password,
-          display_name: displayName || undefined,
         });
+        navigate(nextParam || `/user/${authedUser.username}`, { replace: true });
       }
-      navigate(nextPath, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed');
     } finally {
@@ -100,12 +110,42 @@ export function LoginPage({
     }
   };
 
+  const handleVerifyTwoFactor = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!challengeToken) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const authedUser = await verifyTwoFactor(challengeToken, twoFactorCode);
+      navigate(nextParam || `/user/${authedUser.username}`, { replace: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Invalid verification code');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCancelTwoFactor = async () => {
+    const token = challengeToken;
+    setChallengeToken(null);
+    setTwoFactorCode('');
+    setUseBackupCode(false);
+    setPassword('');
+    setError(null);
+    try {
+      await cancelTwoFactor(token);
+    } catch {
+      // Local state already cleared
+    }
+    navigate('/login', { replace: true });
+  };
+
   const handleOAuth = async (provider: OAuthProvider) => {
     setError(null);
     setOauthBusy(provider);
     try {
-      if (typeof window !== 'undefined') {
-        window.sessionStorage.setItem('veinry.oauth_next', nextPath);
+      if (typeof window !== 'undefined' && nextParam) {
+        window.sessionStorage.setItem('veinry.oauth_next', nextParam);
       }
       const res = await startOAuth(provider);
       if (onOAuthNavigate) {
@@ -124,34 +164,111 @@ export function LoginPage({
     }
   };
 
+  if (challengeToken) {
+    return (
+      <div className="mx-auto max-w-md py-2">
+        <div className="mc-panel p-6 space-y-4">
+          <div className="flex items-center gap-2.5">
+            {useBackupCode ? (
+              <KeyRound className="h-6 w-6 text-accent shrink-0" />
+            ) : (
+              <ShieldCheck className="h-6 w-6 text-accent shrink-0" />
+            )}
+            <h1 className="text-2xl font-black text-main">
+              {useBackupCode ? 'Backup Recovery Code' : 'Two-Factor Verification'}
+            </h1>
+          </div>
+          <p className="text-base text-muted">
+            {useBackupCode
+              ? 'Enter one of your single-use 8-character backup recovery codes.'
+              : 'Enter the 6-digit code from your authenticator app.'}
+          </p>
+
+          {error && (
+            <div
+              role="alert"
+              className="border-2 border-status-err/50 bg-status-err/10 px-3 py-2 text-base text-status-err"
+            >
+              {error}
+            </div>
+          )}
+
+          <form onSubmit={(e) => void handleVerifyTwoFactor(e)} className="space-y-4">
+            <div>
+              <label
+                className="block font-mono text-base font-bold text-muted"
+                htmlFor="login-2fa-code"
+              >
+                {useBackupCode ? 'Backup Code' : 'Verification Code'}
+              </label>
+              <input
+                id="login-2fa-code"
+                type="text"
+                required
+                autoFocus
+                value={twoFactorCode}
+                onChange={(e) => setTwoFactorCode(e.target.value)}
+                placeholder={useBackupCode ? 'ABCD-EFGH' : '123456'}
+                className="mc-input mt-1 w-full px-3 py-2 font-mono text-base placeholder:text-muted/60"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="mc-btn-accent w-full cursor-pointer px-4 py-2.5 text-base font-bold disabled:opacity-60"
+            >
+              {submitting
+                ? 'Verifying...'
+                : useBackupCode
+                  ? 'Verify Backup Code'
+                  : 'Verify & Sign In'}
+            </button>
+
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setUseBackupCode((prev) => !prev);
+                  setTwoFactorCode('');
+                  setError(null);
+                }}
+                className="cursor-pointer text-center text-base font-medium text-accent hover:underline"
+              >
+                {useBackupCode
+                  ? 'Use authenticator app code instead'
+                  : 'Lost your authenticator? Use a backup code'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleCancelTwoFactor()}
+                className="mc-btn w-full cursor-pointer px-4 py-2 text-base font-bold text-muted"
+              >
+                Back to Sign In
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto max-w-md py-2">
       <div className="mc-panel p-6">
-        <div className="flex items-center gap-3">
-          <VeinryLogo size={44} />
-          <div>
-            <p className="font-mono text-[11px] font-bold tracking-widest text-logo-secondary uppercase">
-              Veinry Account
-            </p>
-            <h1 className="text-xl font-black text-main">
-              {mode === 'login' ? 'Sign in to Veinry' : 'Create your Veinry account'}
-            </h1>
-          </div>
-        </div>
+        <h1 className="text-2xl font-black text-main">
+          {mode === 'login' ? 'Sign in to Veinry' : 'Create an account'}
+        </h1>
 
-        <p className="mt-3 text-xs leading-relaxed text-muted">
-          Separate from your Minecraft Microsoft/Xbox game license. Used for creator uploads,
-          cloud profile sync, and hub preferences.
-        </p>
-
-        <div className="mc-slot mt-5 grid grid-cols-2 gap-1 p-1 font-mono text-xs font-bold uppercase">
+        <div className="mc-slot mt-5 grid grid-cols-2 gap-1 p-1 font-mono text-base font-bold uppercase">
           <button
             type="button"
             onClick={() => {
               setMode('login');
               setError(null);
             }}
-            className={`cursor-pointer py-2 transition ${
+            className={`cursor-pointer py-2 text-base transition ${
               mode === 'login' ? 'mc-btn text-main' : 'text-muted hover:text-main'
             }`}
           >
@@ -163,7 +280,7 @@ export function LoginPage({
               setMode('register');
               setError(null);
             }}
-            className={`cursor-pointer py-2 transition ${
+            className={`cursor-pointer py-2 text-base transition ${
               mode === 'register' ? 'mc-btn text-main' : 'text-muted hover:text-main'
             }`}
           >
@@ -174,16 +291,19 @@ export function LoginPage({
         {error && (
           <div
             role="alert"
-            className="mt-4 border-2 border-status-err/50 bg-status-err/10 px-3 py-2 text-xs text-status-err"
+            className="mt-4 border-2 border-status-err/50 bg-status-err/10 px-3 py-2 text-base text-status-err"
           >
             {error}
           </div>
         )}
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-3.5">
+        <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
           {mode === 'login' ? (
             <div>
-              <label className="block font-mono text-[11px] font-bold text-muted uppercase" htmlFor="login-identifier">
+              <label
+                className="block font-mono text-base font-bold text-muted"
+                htmlFor="login-identifier"
+              >
                 Username or Email
               </label>
               <input
@@ -193,27 +313,35 @@ export function LoginPage({
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 placeholder="crafter_01 or you@example.com"
-                className="mc-input mt-1 w-full px-3 py-2 text-sm placeholder:text-muted/60"
+                className="mc-input mt-1 w-full px-3 py-2 text-base placeholder:text-muted/60"
               />
             </div>
           ) : (
             <>
               <div>
-                <label className="block font-mono text-[11px] font-bold text-muted uppercase" htmlFor="reg-username">
+                <label
+                  className="block font-mono text-base font-bold text-muted"
+                  htmlFor="reg-username"
+                >
                   Username
                 </label>
                 <input
                   id="reg-username"
                   type="text"
                   required
+                  minLength={3}
+                  maxLength={32}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="cobalt_crafter"
-                  className="mc-input mt-1 w-full px-3 py-2 font-mono text-sm placeholder:text-muted/60"
+                  className="mc-input mt-1 w-full px-3 py-2 font-mono text-base placeholder:text-muted/60"
                 />
               </div>
               <div>
-                <label className="block font-mono text-[11px] font-bold text-muted uppercase" htmlFor="reg-email">
+                <label
+                  className="block font-mono text-base font-bold text-muted"
+                  htmlFor="reg-email"
+                >
                   Email
                 </label>
                 <input
@@ -223,27 +351,17 @@ export function LoginPage({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="mc-input mt-1 w-full px-3 py-2 text-sm placeholder:text-muted/60"
-                />
-              </div>
-              <div>
-                <label className="block font-mono text-[11px] font-bold text-muted uppercase" htmlFor="reg-display">
-                  Display Name (optional)
-                </label>
-                <input
-                  id="reg-display"
-                  type="text"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="Cobalt Crafter"
-                  className="mc-input mt-1 w-full px-3 py-2 text-sm placeholder:text-muted/60"
+                  className="mc-input mt-1 w-full px-3 py-2 text-base placeholder:text-muted/60"
                 />
               </div>
             </>
           )}
 
           <div>
-            <label className="block font-mono text-[11px] font-bold text-muted uppercase" htmlFor="auth-password">
+            <label
+              className="block font-mono text-base font-bold text-muted"
+              htmlFor="auth-password"
+            >
               Password
             </label>
             <input
@@ -254,14 +372,14 @@ export function LoginPage({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Minimum 8 characters"
-              className="mc-input mt-1 w-full px-3 py-2 text-sm placeholder:text-muted/60"
+              className="mc-input mt-1 w-full px-3 py-2 text-base placeholder:text-muted/60"
             />
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="mc-btn-accent w-full cursor-pointer px-4 py-2.5 text-xs font-extrabold tracking-wide uppercase disabled:cursor-not-allowed disabled:opacity-60"
+            className="mc-btn-accent w-full cursor-pointer px-4 py-2.5 text-base font-extrabold tracking-wide uppercase disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting
               ? 'Authenticating...'
@@ -271,9 +389,9 @@ export function LoginPage({
           </button>
         </form>
 
-        <div className="my-5 flex items-center gap-3 font-mono text-[10px] tracking-wider text-muted uppercase">
+        <div className="my-5 flex items-center gap-3 font-mono text-base tracking-wider text-muted uppercase">
           <div className="h-0.5 flex-1 bg-border" />
-          <span>Or continue with OAuth</span>
+          <span>Or</span>
           <div className="h-0.5 flex-1 bg-border" />
         </div>
 
@@ -287,21 +405,19 @@ export function LoginPage({
                 type="button"
                 disabled={disabled}
                 onClick={() => void handleOAuth(info.provider)}
-                className="mc-btn flex w-full cursor-pointer justify-between px-3.5 py-2.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                className="mc-btn flex w-full cursor-pointer justify-between px-3.5 py-2.5 text-base font-bold disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <span className="flex items-center gap-2.5">
-                  <svg className="h-4 w-4 text-logo-secondary" viewBox="0 0 24 24" fill="currentColor">
+                  <svg className="h-5 w-5 text-logo-secondary" viewBox="0 0 24 24" fill="currentColor">
                     <path d={meta.icon} />
                   </svg>
                   {oauthBusy === info.provider ? `Connecting ${info.provider}...` : meta.label}
                 </span>
-                <span className="mc-slot px-2 py-0.5 font-mono text-[10px] text-muted">
-                  {info.mode === 'live'
-                    ? 'LIVE'
-                    : info.mode === 'dev_mock'
-                      ? 'SANDBOX'
-                      : 'OFF'}
-                </span>
+                {info.mode === 'dev_mock' && (
+                  <span className="mc-slot px-2 py-0.5 font-mono text-xs text-muted">
+                    SANDBOX
+                  </span>
+                )}
               </button>
             );
           })}

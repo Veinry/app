@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { KeyRound, ShieldCheck } from 'lucide-react';
 import type { OAuthProvider } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { Link, useRouter } from '../router/Router';
@@ -8,10 +9,26 @@ function isOAuthProvider(value: string): value is OAuthProvider {
 }
 
 export function OAuthCallbackPage({ providerSlug }: { providerSlug: string }) {
-  const { completeOAuth } = useAuth();
+  const { completeOAuth, verifyTwoFactor, cancelTwoFactor } = useAuth();
   const { searchParams, navigate } = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [useBackupCode, setUseBackupCode] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const startedRef = useRef(false);
+
+  const redirectAfterLogin = (username: string) => {
+    let next = `/user/${username}`;
+    if (typeof window !== 'undefined') {
+      const saved = window.sessionStorage.getItem('veinry.oauth_next');
+      window.sessionStorage.removeItem('veinry.oauth_next');
+      if (saved && saved.startsWith('/')) {
+        next = saved;
+      }
+    }
+    navigate(next, { replace: true });
+  };
 
   useEffect(() => {
     if (startedRef.current) return;
@@ -36,21 +53,134 @@ export function OAuthCallbackPage({ providerSlug }: { providerSlug: string }) {
     }
 
     completeOAuth(providerSlug, code, state)
-      .then(() => {
-        let next = '/profile';
-        if (typeof window !== 'undefined') {
-          const saved = window.sessionStorage.getItem('veinry.oauth_next');
-          window.sessionStorage.removeItem('veinry.oauth_next');
-          if (saved && saved.startsWith('/')) {
-            next = saved;
-          }
+      .then((res) => {
+        if (res.step === 'two_factor_required') {
+          setChallengeToken(res.challengeToken);
+          return;
         }
-        navigate(next, { replace: true });
+        redirectAfterLogin(res.user.username);
       })
       .catch((err) => {
         setError(err instanceof Error ? err.message : 'OAuth login failed.');
       });
-  }, [completeOAuth, navigate, providerSlug, searchParams]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [completeOAuth, providerSlug, searchParams]);
+
+  const handleVerifyTwoFactor = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!challengeToken) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const authedUser = await verifyTwoFactor(challengeToken, twoFactorCode);
+      redirectAfterLogin(authedUser.username);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Invalid verification code.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCancelTwoFactor = async () => {
+    const token = challengeToken;
+    setChallengeToken(null);
+    setTwoFactorCode('');
+    setUseBackupCode(false);
+    setError(null);
+    try {
+      await cancelTwoFactor(token);
+    } catch {
+      // Local state already cleared
+    }
+    navigate('/login', { replace: true });
+  };
+
+  if (challengeToken) {
+    return (
+      <div className="mx-auto max-w-md py-4">
+        <div className="mc-panel p-6 space-y-4">
+          <div className="flex items-center gap-2.5">
+            {useBackupCode ? (
+              <KeyRound className="h-6 w-6 text-accent shrink-0" />
+            ) : (
+              <ShieldCheck className="h-6 w-6 text-accent shrink-0" />
+            )}
+            <h1 className="text-2xl font-black text-main">
+              {useBackupCode ? 'Backup Recovery Code' : 'Two-Factor Verification'}
+            </h1>
+          </div>
+          <p className="text-base text-muted">
+            {useBackupCode
+              ? 'Enter one of your single-use 8-character backup recovery codes.'
+              : 'Enter the 6-digit code from your authenticator app.'}
+          </p>
+          {error && (
+            <div
+              role="alert"
+              className="border-2 border-status-err/50 bg-status-err/10 px-3 py-2 text-base text-status-err"
+            >
+              {error}
+            </div>
+          )}
+          <form onSubmit={(e) => void handleVerifyTwoFactor(e)} className="space-y-4">
+            <div>
+              <label
+                className="block font-mono text-base font-bold text-muted"
+                htmlFor="oauth-2fa-code"
+              >
+                {useBackupCode ? 'Backup Code' : 'Verification Code'}
+              </label>
+              <input
+                id="oauth-2fa-code"
+                type="text"
+                required
+                autoFocus
+                value={twoFactorCode}
+                onChange={(e) => setTwoFactorCode(e.target.value)}
+                placeholder={useBackupCode ? 'ABCD-EFGH' : '123456'}
+                className="mc-input mt-1 w-full px-3 py-2 font-mono text-base"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="mc-btn-accent w-full cursor-pointer px-4 py-2.5 text-base font-bold disabled:opacity-60"
+            >
+              {submitting
+                ? 'Verifying...'
+                : useBackupCode
+                  ? 'Verify Backup Code'
+                  : 'Verify & Sign In'}
+            </button>
+
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setUseBackupCode((prev) => !prev);
+                  setTwoFactorCode('');
+                  setError(null);
+                }}
+                className="cursor-pointer text-center text-base font-medium text-accent hover:underline"
+              >
+                {useBackupCode
+                  ? 'Use authenticator app code instead'
+                  : 'Lost your authenticator? Use a backup code'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleCancelTwoFactor()}
+                className="mc-btn w-full cursor-pointer px-4 py-2 text-base font-bold text-muted"
+              >
+                Back to Sign In
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-md py-4">
