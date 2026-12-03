@@ -10,31 +10,50 @@ import {
 } from 'react';
 import {
   ApiRequestError,
+  addMyOrganizationMember,
   cancelTwoFactorChallenge,
   changeMyEmail,
   changeMyPassword,
+  createMyOrganization,
+  createMyProject,
   createMyToken,
   deleteMyAccount,
   deleteMyAvatar,
+  deleteMyOrganization,
+  deleteMyOrganizationAvatar,
+  deleteMyProject,
   disableMyTwoFactor,
   enableMyTwoFactor,
   exchangeOAuthCode,
   exportMyAccountData,
+  fetchMyOrganizations,
   fetchMyProfile,
+  fetchMyProjects,
   fetchMySessions,
   fetchMyTokens,
+  fetchOrganizationManage,
+  fetchProjectById,
+  fetchProjectByRoute,
+  leaveMyOrganization,
   loginWithPassword,
   logoutSession,
   refreshSessionTokens,
   registerWithPassword,
+  removeMyOrganizationMember,
   revokeMySession,
   revokeMyToken,
   setupMyTwoFactor,
   startOAuthFlow,
+  transferMyOrganizationOwnership,
+  updateMyOrganization,
+  updateMyOrganizationMember,
   updateMyProfile,
+  updateMyProject,
   uploadMyAvatar,
+  uploadMyOrganizationAvatar,
   verifyTwoFactorChallenge,
   type AccountDataExport,
+  type AddOrganizationMemberRequest,
   type ApiTokenInfo,
   type AuthStepResponse,
   type AuthTokensResponse,
@@ -42,15 +61,24 @@ import {
   type ChangePasswordRequest,
   type CreateApiTokenRequest,
   type CreateApiTokenResponse,
+  type CreateOrganizationRequest,
+  type CreateProjectRequest,
   type DeleteAccountRequest,
   type DisableTwoFactorRequest,
   type LoginRequest,
   type OAuthProvider,
   type OAuthStartResponse,
+  type OrganizationManageDetail,
+  type ProjectDetail,
+  type ProjectType,
   type RegisterRequest,
   type TwoFactorEnableResponse,
   type TwoFactorSetupResponse,
+  type UpdateOrganizationMemberRequest,
+  type UpdateOrganizationRequest,
   type UpdateProfileRequest,
+  type UpdateProjectRequest,
+  type UserOrganizationSummary,
   type UserProfile,
   type UserSessionInfo,
 } from '../api/client';
@@ -94,6 +122,40 @@ export interface AuthContextValue {
   listTokens: () => Promise<ApiTokenInfo[]>;
   createToken: (payload: CreateApiTokenRequest) => Promise<CreateApiTokenResponse>;
   revokeToken: (tokenId: string) => Promise<void>;
+  listOrganizations: () => Promise<UserOrganizationSummary[]>;
+  createOrganization: (payload: CreateOrganizationRequest) => Promise<UserOrganizationSummary>;
+  getOrganizationManage: (slug: string) => Promise<OrganizationManageDetail>;
+  updateOrganization: (
+    slug: string,
+    payload: UpdateOrganizationRequest,
+  ) => Promise<OrganizationManageDetail>;
+  deleteOrganization: (slug: string) => Promise<void>;
+  leaveOrganization: (slug: string) => Promise<void>;
+  uploadOrganizationAvatar: (slug: string, file: File) => Promise<OrganizationManageDetail>;
+  removeOrganizationAvatar: (slug: string) => Promise<OrganizationManageDetail>;
+  addOrganizationMember: (
+    slug: string,
+    payload: AddOrganizationMemberRequest,
+  ) => Promise<OrganizationManageDetail>;
+  updateOrganizationMember: (
+    slug: string,
+    userId: string,
+    payload: UpdateOrganizationMemberRequest,
+  ) => Promise<OrganizationManageDetail>;
+  removeOrganizationMember: (
+    slug: string,
+    userId: string,
+  ) => Promise<OrganizationManageDetail>;
+  transferOrganizationOwnership: (
+    slug: string,
+    targetUserId: string,
+  ) => Promise<OrganizationManageDetail>;
+  listProjects: () => Promise<ProjectDetail[]>;
+  createProject: (payload: CreateProjectRequest) => Promise<ProjectDetail>;
+  getProjectById: (id: string) => Promise<ProjectDetail>;
+  updateProject: (id: string, payload: UpdateProjectRequest) => Promise<ProjectDetail>;
+  deleteProject: (id: string) => Promise<void>;
+  getProjectByRoute: (projectType: ProjectType, slug: string) => Promise<ProjectDetail>;
   withAutoRefresh: <T>(operation: (token: string) => Promise<T>) => Promise<T>;
 }
 
@@ -139,6 +201,66 @@ export interface AuthServiceOverrides {
     payload: CreateApiTokenRequest,
   ) => Promise<CreateApiTokenResponse>;
   revokeToken?: (accessToken: string, tokenId: string) => Promise<void>;
+  listOrganizations?: (accessToken: string) => Promise<UserOrganizationSummary[]>;
+  createOrganization?: (
+    accessToken: string,
+    payload: CreateOrganizationRequest,
+  ) => Promise<UserOrganizationSummary>;
+  getOrganizationManage?: (
+    accessToken: string,
+    slug: string,
+  ) => Promise<OrganizationManageDetail>;
+  updateOrganization?: (
+    accessToken: string,
+    slug: string,
+    payload: UpdateOrganizationRequest,
+  ) => Promise<OrganizationManageDetail>;
+  deleteOrganization?: (accessToken: string, slug: string) => Promise<void>;
+  leaveOrganization?: (accessToken: string, slug: string) => Promise<void>;
+  uploadOrganizationAvatar?: (
+    accessToken: string,
+    slug: string,
+    file: File,
+  ) => Promise<OrganizationManageDetail>;
+  removeOrganizationAvatar?: (
+    accessToken: string,
+    slug: string,
+  ) => Promise<OrganizationManageDetail>;
+  addOrganizationMember?: (
+    accessToken: string,
+    slug: string,
+    payload: AddOrganizationMemberRequest,
+  ) => Promise<OrganizationManageDetail>;
+  updateOrganizationMember?: (
+    accessToken: string,
+    slug: string,
+    userId: string,
+    payload: UpdateOrganizationMemberRequest,
+  ) => Promise<OrganizationManageDetail>;
+  removeOrganizationMember?: (
+    accessToken: string,
+    slug: string,
+    userId: string,
+  ) => Promise<OrganizationManageDetail>;
+  transferOrganizationOwnership?: (
+    accessToken: string,
+    slug: string,
+    targetUserId: string,
+  ) => Promise<OrganizationManageDetail>;
+  listProjects?: (accessToken: string) => Promise<ProjectDetail[]>;
+  createProject?: (accessToken: string, payload: CreateProjectRequest) => Promise<ProjectDetail>;
+  getProjectById?: (accessToken: string, id: string) => Promise<ProjectDetail>;
+  updateProject?: (
+    accessToken: string,
+    id: string,
+    payload: UpdateProjectRequest,
+  ) => Promise<ProjectDetail>;
+  deleteProject?: (accessToken: string, id: string) => Promise<void>;
+  getProjectByRoute?: (
+    projectType: ProjectType,
+    slug: string,
+    accessToken?: string | null,
+  ) => Promise<ProjectDetail>;
 }
 
 export function AuthProvider({
@@ -220,6 +342,70 @@ export function AuthProvider({
       revokeToken:
         services?.revokeToken ??
         ((token: string, tokenId: string) => revokeMyToken(token, tokenId)),
+      listOrganizations:
+        services?.listOrganizations ?? ((token: string) => fetchMyOrganizations(token)),
+      createOrganization:
+        services?.createOrganization ??
+        ((token: string, payload: CreateOrganizationRequest) =>
+          createMyOrganization(token, payload)),
+      getOrganizationManage:
+        services?.getOrganizationManage ??
+        ((token: string, slug: string) => fetchOrganizationManage(token, slug)),
+      updateOrganization:
+        services?.updateOrganization ??
+        ((token: string, slug: string, payload: UpdateOrganizationRequest) =>
+          updateMyOrganization(token, slug, payload)),
+      deleteOrganization:
+        services?.deleteOrganization ??
+        ((token: string, slug: string) => deleteMyOrganization(token, slug)),
+      leaveOrganization:
+        services?.leaveOrganization ??
+        ((token: string, slug: string) => leaveMyOrganization(token, slug)),
+      uploadOrganizationAvatar:
+        services?.uploadOrganizationAvatar ??
+        ((token: string, slug: string, file: File) =>
+          uploadMyOrganizationAvatar(token, slug, file)),
+      removeOrganizationAvatar:
+        services?.removeOrganizationAvatar ??
+        ((token: string, slug: string) => deleteMyOrganizationAvatar(token, slug)),
+      addOrganizationMember:
+        services?.addOrganizationMember ??
+        ((token: string, slug: string, payload: AddOrganizationMemberRequest) =>
+          addMyOrganizationMember(token, slug, payload)),
+      updateOrganizationMember:
+        services?.updateOrganizationMember ??
+        ((
+          token: string,
+          slug: string,
+          userId: string,
+          payload: UpdateOrganizationMemberRequest,
+        ) => updateMyOrganizationMember(token, slug, userId, payload)),
+      removeOrganizationMember:
+        services?.removeOrganizationMember ??
+        ((token: string, slug: string, userId: string) =>
+          removeMyOrganizationMember(token, slug, userId)),
+      transferOrganizationOwnership:
+        services?.transferOrganizationOwnership ??
+        ((token: string, slug: string, targetUserId: string) =>
+          transferMyOrganizationOwnership(token, slug, targetUserId)),
+      listProjects: services?.listProjects ?? ((token: string) => fetchMyProjects(token)),
+      createProject:
+        services?.createProject ??
+        ((token: string, payload: CreateProjectRequest) => createMyProject(token, payload)),
+      getProjectById:
+        services?.getProjectById ??
+        ((token: string, id: string) => fetchProjectById(token, id)),
+      updateProject:
+        services?.updateProject ??
+        ((token: string, id: string, payload: UpdateProjectRequest) =>
+          updateMyProject(token, id, payload)),
+      deleteProject:
+        services?.deleteProject ??
+        ((token: string, id: string) => deleteMyProject(token, id)),
+      getProjectByRoute:
+        services?.getProjectByRoute ??
+        ((projectType: ProjectType, slug: string, token?: string | null) =>
+          fetchProjectByRoute(projectType, slug, token)),
     }),
     [services],
   );
@@ -520,6 +706,117 @@ export function AuthProvider({
     [svc, withAutoRefresh],
   );
 
+  const listOrganizations = useCallback(
+    () => withAutoRefresh((token) => svc.listOrganizations(token)),
+    [svc, withAutoRefresh],
+  );
+
+  const createOrganization = useCallback(
+    (payload: CreateOrganizationRequest) =>
+      withAutoRefresh((token) => svc.createOrganization(token, payload)),
+    [svc, withAutoRefresh],
+  );
+
+  const getOrganizationManage = useCallback(
+    (slug: string) => withAutoRefresh((token) => svc.getOrganizationManage(token, slug)),
+    [svc, withAutoRefresh],
+  );
+
+  const updateOrganization = useCallback(
+    (slug: string, payload: UpdateOrganizationRequest) =>
+      withAutoRefresh((token) => svc.updateOrganization(token, slug, payload)),
+    [svc, withAutoRefresh],
+  );
+
+  const deleteOrganization = useCallback(
+    (slug: string) => withAutoRefresh((token) => svc.deleteOrganization(token, slug)),
+    [svc, withAutoRefresh],
+  );
+
+  const leaveOrganization = useCallback(
+    (slug: string) => withAutoRefresh((token) => svc.leaveOrganization(token, slug)),
+    [svc, withAutoRefresh],
+  );
+
+  const uploadOrganizationAvatar = useCallback(
+    (slug: string, file: File) =>
+      withAutoRefresh((token) => svc.uploadOrganizationAvatar(token, slug, file)),
+    [svc, withAutoRefresh],
+  );
+
+  const removeOrganizationAvatar = useCallback(
+    (slug: string) => withAutoRefresh((token) => svc.removeOrganizationAvatar(token, slug)),
+    [svc, withAutoRefresh],
+  );
+
+  const addOrganizationMember = useCallback(
+    (slug: string, payload: AddOrganizationMemberRequest) =>
+      withAutoRefresh((token) => svc.addOrganizationMember(token, slug, payload)),
+    [svc, withAutoRefresh],
+  );
+
+  const updateOrganizationMember = useCallback(
+    (slug: string, userId: string, payload: UpdateOrganizationMemberRequest) =>
+      withAutoRefresh((token) => svc.updateOrganizationMember(token, slug, userId, payload)),
+    [svc, withAutoRefresh],
+  );
+
+  const removeOrganizationMember = useCallback(
+    (slug: string, userId: string) =>
+      withAutoRefresh((token) => svc.removeOrganizationMember(token, slug, userId)),
+    [svc, withAutoRefresh],
+  );
+
+  const transferOrganizationOwnership = useCallback(
+    (slug: string, targetUserId: string) =>
+      withAutoRefresh((token) => svc.transferOrganizationOwnership(token, slug, targetUserId)),
+    [svc, withAutoRefresh],
+  );
+
+  const listProjects = useCallback(
+    () => withAutoRefresh((token) => svc.listProjects(token)),
+    [svc, withAutoRefresh],
+  );
+
+  const createProject = useCallback(
+    (payload: CreateProjectRequest) =>
+      withAutoRefresh((token) => svc.createProject(token, payload)),
+    [svc, withAutoRefresh],
+  );
+
+  const getProjectById = useCallback(
+    (id: string) => withAutoRefresh((token) => svc.getProjectById(token, id)),
+    [svc, withAutoRefresh],
+  );
+
+  const updateProject = useCallback(
+    (id: string, payload: UpdateProjectRequest) =>
+      withAutoRefresh((token) => svc.updateProject(token, id, payload)),
+    [svc, withAutoRefresh],
+  );
+
+  const deleteProject = useCallback(
+    (id: string) => withAutoRefresh((token) => svc.deleteProject(token, id)),
+    [svc, withAutoRefresh],
+  );
+
+  const getProjectByRoute = useCallback(
+    async (projectType: ProjectType, slug: string) => {
+      if (accessTokenRef.current) {
+        return withAutoRefresh((token) => svc.getProjectByRoute(projectType, slug, token));
+      }
+      if (bridge.getRefreshToken()) {
+        try {
+          return await withAutoRefresh((token) => svc.getProjectByRoute(projectType, slug, token));
+        } catch {
+          return svc.getProjectByRoute(projectType, slug, null);
+        }
+      }
+      return svc.getProjectByRoute(projectType, slug, null);
+    },
+    [bridge, svc, withAutoRefresh],
+  );
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
@@ -548,6 +845,24 @@ export function AuthProvider({
       listTokens,
       createToken,
       revokeToken,
+      listOrganizations,
+      createOrganization,
+      getOrganizationManage,
+      updateOrganization,
+      deleteOrganization,
+      leaveOrganization,
+      uploadOrganizationAvatar,
+      removeOrganizationAvatar,
+      addOrganizationMember,
+      updateOrganizationMember,
+      removeOrganizationMember,
+      transferOrganizationOwnership,
+      listProjects,
+      createProject,
+      getProjectById,
+      updateProject,
+      deleteProject,
+      getProjectByRoute,
       withAutoRefresh,
     }),
     [
@@ -556,11 +871,27 @@ export function AuthProvider({
       changeEmail,
       changePassword,
       completeOAuth,
+      createOrganization,
+      createProject,
       createToken,
       deleteAccount,
+      deleteProject,
       disableTwoFactor,
       enableTwoFactor,
       exportAccountData,
+      getProjectById,
+      getProjectByRoute,
+      listOrganizations,
+      getOrganizationManage,
+      deleteOrganization,
+      leaveOrganization,
+      uploadOrganizationAvatar,
+      removeOrganizationAvatar,
+      addOrganizationMember,
+      updateOrganizationMember,
+      removeOrganizationMember,
+      transferOrganizationOwnership,
+      listProjects,
       listSessions,
       listTokens,
       login,
@@ -573,7 +904,9 @@ export function AuthProvider({
       setupTwoFactor,
       startOAuth,
       status,
+      updateOrganization,
       updateProfile,
+      updateProject,
       uploadAvatar,
       user,
       verifyTwoFactor,

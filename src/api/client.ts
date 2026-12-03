@@ -33,6 +33,30 @@ export type UserSessionInfo = components['schemas']['UserSessionInfo'];
 export type ApiTokenInfo = components['schemas']['ApiTokenInfo'];
 export type CreateApiTokenRequest = components['schemas']['CreateApiTokenRequest'];
 export type CreateApiTokenResponse = components['schemas']['CreateApiTokenResponse'];
+
+export type UserOrganizationSummary = components['schemas']['UserOrganizationSummary'];
+export type OrganizationMemberInfo = components['schemas']['OrganizationMemberInfo'];
+export type PublicOrganizationProfile = components['schemas']['PublicOrganizationProfile'];
+export type OrganizationManageMemberInfo = components['schemas']['OrganizationManageMemberInfo'];
+export type OrganizationManageProjectItem = components['schemas']['OrganizationManageProjectItem'];
+export type OrganizationManageDetail = components['schemas']['OrganizationManageDetail'];
+export type CreateOrganizationRequest = components['schemas']['CreateOrganizationRequest'];
+export type UpdateOrganizationRequest = components['schemas']['UpdateOrganizationRequest'];
+export type AddOrganizationMemberRequest = components['schemas']['AddOrganizationMemberRequest'];
+export type UpdateOrganizationMemberRequest =
+  components['schemas']['UpdateOrganizationMemberRequest'];
+export type TransferOrganizationOwnershipRequest =
+  components['schemas']['TransferOrganizationOwnershipRequest'];
+
+export type ProjectType = components['schemas']['ProjectType'];
+export type ProjectVisibility = components['schemas']['ProjectVisibility'];
+export type ProjectStatus = components['schemas']['ProjectStatus'];
+export type ProjectOwnerType = components['schemas']['ProjectOwnerType'];
+export type ProjectOwnerInfo = components['schemas']['ProjectOwnerInfo'];
+export type ProjectDetail = components['schemas']['ProjectDetail'];
+export type CreateProjectRequest = components['schemas']['CreateProjectRequest'];
+export type UpdateProjectRequest = components['schemas']['UpdateProjectRequest'];
+
 export type ApiErrorBody = components['schemas']['ApiErrorBody'];
 
 export class ApiRequestError extends Error {
@@ -464,4 +488,327 @@ export async function revokeMyToken(
   }
   const status = (result.response as Response).status;
   throw toApiError(status, result.error, 'Failed to revoke developer token');
+}
+
+export async function fetchMyOrganizations(
+  accessToken: string,
+  client = apiClient,
+): Promise<UserOrganizationSummary[]> {
+  const result = await client.GET('/api/v1/users/me/organizations', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (result.data) {
+    return result.data.organizations;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to load organizations');
+}
+
+export async function createMyOrganization(
+  accessToken: string,
+  payload: CreateOrganizationRequest,
+  client = apiClient,
+): Promise<UserOrganizationSummary> {
+  const result = await client.POST('/api/v1/organizations', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: payload,
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to create organization');
+}
+
+export async function fetchPublicOrganization(
+  slug: string,
+  client = apiClient,
+): Promise<PublicOrganizationProfile> {
+  const result = await client.GET('/api/v1/organizations/{slug}', {
+    params: { path: { slug } },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, `Organization '${slug}' not found`);
+}
+
+export async function fetchOrganizationManage(
+  accessToken: string,
+  slug: string,
+  client = apiClient,
+): Promise<OrganizationManageDetail> {
+  const result = await client.GET('/api/v1/organizations/{slug}/manage', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { slug } },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, `Failed to load organization '${slug}'`);
+}
+
+export async function updateMyOrganization(
+  accessToken: string,
+  slug: string,
+  payload: UpdateOrganizationRequest,
+  client = apiClient,
+): Promise<OrganizationManageDetail> {
+  const result = await client.PATCH('/api/v1/organizations/{slug}', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { slug } },
+    body: payload,
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to update organization');
+}
+
+export async function uploadMyOrganizationAvatar(
+  accessToken: string,
+  slug: string,
+  file: File,
+  baseUrl = getApiBaseUrl(),
+): Promise<OrganizationManageDetail> {
+  const form = new FormData();
+  form.append('avatar', file);
+
+  const response = await fetch(`${baseUrl}/api/v1/organizations/${encodeURIComponent(slug)}/avatar`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: form,
+  });
+
+  if (response.ok) {
+    return (await response.json()) as OrganizationManageDetail;
+  }
+
+  let errorBody: unknown = null;
+  try {
+    errorBody = await response.json();
+  } catch {
+    errorBody = null;
+  }
+  throw toApiError(response.status, errorBody, 'Failed to upload organization avatar');
+}
+
+export async function deleteMyOrganizationAvatar(
+  accessToken: string,
+  slug: string,
+  client = apiClient,
+): Promise<OrganizationManageDetail> {
+  const result = await client.DELETE('/api/v1/organizations/{slug}/avatar', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { slug } },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to remove organization avatar');
+}
+
+export async function addMyOrganizationMember(
+  accessToken: string,
+  slug: string,
+  payload: AddOrganizationMemberRequest,
+  client = apiClient,
+): Promise<OrganizationManageDetail> {
+  const result = await client.POST('/api/v1/organizations/{slug}/members', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { slug } },
+    body: payload,
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to add member');
+}
+
+export async function deleteMyOrganization(
+  accessToken: string,
+  slug: string,
+  client = apiClient,
+): Promise<void> {
+  const result = await client.DELETE('/api/v1/organizations/{slug}', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { slug } },
+  });
+  if (result.response.ok) {
+    return;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to delete organization');
+}
+
+export async function leaveMyOrganization(
+  accessToken: string,
+  slug: string,
+  client = apiClient,
+): Promise<void> {
+  const result = await client.POST('/api/v1/organizations/{slug}/leave', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { slug } },
+  });
+  if (result.response.ok) {
+    return;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to leave organization');
+}
+
+export async function updateMyOrganizationMember(
+  accessToken: string,
+  slug: string,
+  userId: string,
+  payload: UpdateOrganizationMemberRequest,
+  client = apiClient,
+): Promise<OrganizationManageDetail> {
+  const result = await client.PATCH('/api/v1/organizations/{slug}/members/{user_id}', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { slug, user_id: userId } },
+    body: payload,
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to update member');
+}
+
+export async function removeMyOrganizationMember(
+  accessToken: string,
+  slug: string,
+  userId: string,
+  client = apiClient,
+): Promise<OrganizationManageDetail> {
+  const result = await client.DELETE('/api/v1/organizations/{slug}/members/{user_id}', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { slug, user_id: userId } },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to remove member');
+}
+
+export async function transferMyOrganizationOwnership(
+  accessToken: string,
+  slug: string,
+  targetUserId: string,
+  client = apiClient,
+): Promise<OrganizationManageDetail> {
+  const result = await client.POST('/api/v1/organizations/{slug}/transfer-ownership', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { slug } },
+    body: { target_user_id: targetUserId },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to transfer ownership');
+}
+
+export async function fetchMyProjects(
+  accessToken: string,
+  client = apiClient,
+): Promise<ProjectDetail[]> {
+  const result = await client.GET('/api/v1/users/me/projects', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (result.data) {
+    return result.data.projects;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to load projects');
+}
+
+export async function createMyProject(
+  accessToken: string,
+  payload: CreateProjectRequest,
+  client = apiClient,
+): Promise<ProjectDetail> {
+  const result = await client.POST('/api/v1/projects', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: payload,
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to create project');
+}
+
+export async function fetchProjectById(
+  accessToken: string,
+  id: string,
+  client = apiClient,
+): Promise<ProjectDetail> {
+  const result = await client.GET('/api/v1/projects/by-id/{id}', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id } },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Project not found');
+}
+
+export async function updateMyProject(
+  accessToken: string,
+  id: string,
+  payload: UpdateProjectRequest,
+  client = apiClient,
+): Promise<ProjectDetail> {
+  const result = await client.PATCH('/api/v1/projects/by-id/{id}', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id } },
+    body: payload,
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to update project');
+}
+
+export async function deleteMyProject(
+  accessToken: string,
+  id: string,
+  client = apiClient,
+): Promise<void> {
+  const result = await client.DELETE('/api/v1/projects/by-id/{id}', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id } },
+  });
+  if (result.response.ok) {
+    return;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to delete project');
+}
+
+export async function fetchProjectByRoute(
+  projectType: ProjectType,
+  slug: string,
+  accessToken?: string | null,
+  client = apiClient,
+): Promise<ProjectDetail> {
+  const result = await client.GET('/api/v1/projects/by-route/{project_type}/{slug}', {
+    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+    params: { path: { project_type: projectType, slug } },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Project not found');
 }
