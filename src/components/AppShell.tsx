@@ -1,31 +1,71 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  BarChart3,
+  Building2,
+  ChevronDown,
+  Compass,
+  Cpu,
+  Download,
+  FolderKanban,
+  Gamepad2,
+  Globe,
+  Home,
+  Layers,
+  LayoutDashboard,
+  LogOut,
+  Palette,
+  Puzzle,
+  Settings,
+  Shirt,
+  Sparkles,
+  User,
+  Wallet,
+  Wrench,
+  type LucideIcon,
+} from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
-import { DISCOVER_CATEGORIES } from '../constants/discover';
+import { DISCOVER_CATEGORIES, type DiscoverCategory } from '../constants/discover';
 import { usePlatform } from '../platform/context';
 import { Link, useRouter } from '../router/Router';
 import { VeinryLogo } from './VeinryLogo';
 
+const CATEGORY_ICONS: Record<DiscoverCategory['slug'], LucideIcon> = {
+  addons: Puzzle,
+  'resource-packs': Palette,
+  'behavior-packs': Cpu,
+  shaders: Sparkles,
+  worlds: Globe,
+  schematics: Layers,
+  skins: Shirt,
+};
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { capabilities } = usePlatform();
-  const { status, user } = useAuth();
-  const { pathname, search } = useRouter();
+  const { status, user, logout } = useAuth();
+  const { pathname, search, navigate } = useRouter();
 
   const [discoverOpen, setDiscoverOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [mobileDiscoverOpen, setMobileDiscoverOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const userMenuRef = useRef<HTMLDivElement>(null);
   const mobileBarRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     setDiscoverOpen(false);
+    setUserMenuOpen(false);
     setMobileDiscoverOpen(false);
   }, [pathname, search]);
 
   useEffect(() => {
-    if (!discoverOpen && !mobileDiscoverOpen) return;
+    if (!discoverOpen && !userMenuOpen && !mobileDiscoverOpen) return;
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (discoverOpen && dropdownRef.current && !dropdownRef.current.contains(target)) {
         setDiscoverOpen(false);
+      }
+      if (userMenuOpen && userMenuRef.current && !userMenuRef.current.contains(target)) {
+        setUserMenuOpen(false);
       }
       if (mobileDiscoverOpen && mobileBarRef.current && !mobileBarRef.current.contains(target)) {
         setMobileDiscoverOpen(false);
@@ -34,6 +74,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setDiscoverOpen(false);
+        setUserMenuOpen(false);
         setMobileDiscoverOpen(false);
       }
     };
@@ -43,7 +84,13 @@ export function AppShell({ children }: { children: ReactNode }) {
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [discoverOpen, mobileDiscoverOpen]);
+  }, [discoverOpen, mobileDiscoverOpen, userMenuOpen]);
+
+  const handleSignOut = async () => {
+    setUserMenuOpen(false);
+    await logout(false);
+    navigate('/login', { replace: true });
+  };
 
   const isActive = (to: string) =>
     to === '/' ? pathname === '/' : pathname === to || pathname.startsWith(`${to}/`);
@@ -79,19 +126,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                     : 'rounded-xs border-2 border-transparent text-muted hover:border-border hover:bg-surface/60 hover:text-main'
                 }`}
               >
+                <Compass className="h-4 w-4 shrink-0" />
                 <span>Discover</span>
-                <svg
-                  className={`h-3.5 w-3.5 transition-transform duration-150 ${discoverOpen ? 'rotate-180' : ''}`}
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                  aria-hidden="true"
-                >
-                  <path
-                    fillRule="evenodd"
-                    d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
-                    clipRule="evenodd"
-                  />
-                </svg>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                    discoverOpen ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
 
               <div
@@ -108,6 +149,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   {DISCOVER_CATEGORIES.map((item) => {
                     const itemPath = `/discover/${item.slug}`;
                     const itemActive = pathname === itemPath;
+                    const Icon = CATEGORY_ICONS[item.slug];
                     return (
                       <Link
                         key={item.slug}
@@ -115,13 +157,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                         tabIndex={discoverOpen ? 0 : -1}
                         to={itemPath}
                         onClick={() => setDiscoverOpen(false)}
-                        className={`block rounded-xs border-2 px-3 py-1.5 text-base font-bold transition ${
+                        className={`flex items-center gap-2.5 rounded-xs border-2 px-3 py-1.5 text-base font-bold transition ${
                           itemActive
                             ? 'border-accent/60 bg-icon-bg text-accent'
                             : 'border-transparent text-muted hover:border-border hover:bg-icon-bg hover:text-main'
                         }`}
                       >
-                        {item.label}
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span>{item.label}</span>
                       </Link>
                     );
                   })}
@@ -131,24 +174,26 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             <Link
               to="/download"
-              className={`px-3 py-1.5 text-xs font-bold tracking-wide uppercase transition ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold tracking-wide uppercase transition ${
                 isActive('/download')
                   ? 'mc-slot text-accent border-accent/60'
                   : 'rounded-xs border-2 border-transparent text-muted hover:border-border hover:bg-surface/60 hover:text-main'
               }`}
             >
-              Get App
+              <Download className="h-4 w-4 shrink-0" />
+              <span>Get App</span>
             </Link>
 
             <Link
               to="/tooling"
-              className={`px-3 py-1.5 text-xs font-bold tracking-wide uppercase transition ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold tracking-wide uppercase transition ${
                 isActive('/tooling')
                   ? 'mc-slot text-accent border-accent/60'
                   : 'rounded-xs border-2 border-transparent text-muted hover:border-border hover:bg-surface/60 hover:text-main'
               }`}
             >
-              Tooling
+              <Wrench className="h-4 w-4 shrink-0" />
+              <span>Tooling</span>
             </Link>
 
             {capabilities.canManageProfiles && (
@@ -160,6 +205,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     : 'rounded-xs border-2 border-transparent text-muted hover:border-border hover:bg-surface/60 hover:text-main'
                 }`}
               >
+                <Gamepad2 className="h-4 w-4 shrink-0" />
                 <span>Bedrock Profiles</span>
               </Link>
             )}
@@ -174,13 +220,135 @@ export function AppShell({ children }: { children: ReactNode }) {
             )}
 
             {status === 'authenticated' && user ? (
-              <Link
-                to="/profile"
-                className="mc-btn px-3 py-1.5 font-mono text-xs font-bold text-accent"
-              >
-                <span className="h-2 w-2 bg-status-ok" />
-                @{user.username}
-              </Link>
+              <div className="relative" ref={userMenuRef}>
+                <button
+                  type="button"
+                  aria-label={`Account menu for @${user.username}`}
+                  aria-expanded={userMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setUserMenuOpen((prev) => !prev)}
+                  className={`flex h-9 w-9 cursor-pointer items-center justify-center overflow-hidden rounded-full border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                    userMenuOpen
+                      ? 'border-accent ring-2 ring-accent/25'
+                      : 'border-border hover:border-accent/80'
+                  }`}
+                >
+                  {user.avatar_url ? (
+                    <img
+                      src={user.avatar_url}
+                      alt={user.username}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-full w-full items-center justify-center bg-surface text-xs font-bold tracking-wide text-accent select-none">
+                      {user.username.slice(0, 2).toUpperCase()}
+                    </span>
+                  )}
+                </button>
+
+                <div
+                  role="menu"
+                  aria-label="Account menu"
+                  aria-hidden={!userMenuOpen}
+                  className={`absolute right-0 top-full z-40 mt-2 w-56 rounded-md border border-border bg-sidebar p-1.5 shadow-xl origin-top-right transition-all duration-150 ease-out ${
+                    userMenuOpen
+                      ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
+                      : 'pointer-events-none -translate-y-1.5 scale-95 opacity-0'
+                  }`}
+                >
+                  {/* Section 1: Profile & Settings */}
+                  <div className="space-y-0.5">
+                    <Link
+                      role="menuitem"
+                      tabIndex={userMenuOpen ? 0 : -1}
+                      to={`/user/${user.username}`}
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex items-center gap-2.5 rounded px-3 py-1.5 text-base font-medium text-muted transition hover:bg-surface hover:text-main"
+                    >
+                      <User className="h-4 w-4 shrink-0" />
+                      <span>Profile</span>
+                    </Link>
+                    <Link
+                      role="menuitem"
+                      tabIndex={userMenuOpen ? 0 : -1}
+                      to="/settings"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex items-center gap-2.5 rounded px-3 py-1.5 text-base font-medium text-muted transition hover:bg-surface hover:text-main"
+                    >
+                      <Settings className="h-4 w-4 shrink-0" />
+                      <span>Settings</span>
+                    </Link>
+                  </div>
+
+                  {/* Section 2: Creator Dashboard */}
+                  <div className="mt-1.5 border-t border-border pt-1.5 space-y-0.5">
+                    <Link
+                      role="menuitem"
+                      tabIndex={userMenuOpen ? 0 : -1}
+                      to="/dashboard"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex items-center gap-2.5 rounded px-3 py-1.5 text-base font-medium text-muted transition hover:bg-surface hover:text-main"
+                    >
+                      <LayoutDashboard className="h-4 w-4 shrink-0" />
+                      <span>Dashboard</span>
+                    </Link>
+                    <Link
+                      role="menuitem"
+                      tabIndex={userMenuOpen ? 0 : -1}
+                      to="/dashboard/projects"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex items-center gap-2.5 rounded px-3 py-1.5 text-base font-medium text-muted transition hover:bg-surface hover:text-main"
+                    >
+                      <FolderKanban className="h-4 w-4 shrink-0" />
+                      <span>Projects</span>
+                    </Link>
+                    <Link
+                      role="menuitem"
+                      tabIndex={userMenuOpen ? 0 : -1}
+                      to="/dashboard/organizations"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex items-center gap-2.5 rounded px-3 py-1.5 text-base font-medium text-muted transition hover:bg-surface hover:text-main"
+                    >
+                      <Building2 className="h-4 w-4 shrink-0" />
+                      <span>Organizations</span>
+                    </Link>
+                    <Link
+                      role="menuitem"
+                      tabIndex={userMenuOpen ? 0 : -1}
+                      to="/dashboard/analytics"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex items-center gap-2.5 rounded px-3 py-1.5 text-base font-medium text-muted transition hover:bg-surface hover:text-main"
+                    >
+                      <BarChart3 className="h-4 w-4 shrink-0" />
+                      <span>Analytics</span>
+                    </Link>
+                    <Link
+                      role="menuitem"
+                      tabIndex={userMenuOpen ? 0 : -1}
+                      to="/dashboard/revenue"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex items-center gap-2.5 rounded px-3 py-1.5 text-base font-medium text-muted transition hover:bg-surface hover:text-main"
+                    >
+                      <Wallet className="h-4 w-4 shrink-0" />
+                      <span>Revenue</span>
+                    </Link>
+                  </div>
+
+                  {/* Section 3: Sign Out */}
+                  <div className="mt-1.5 border-t border-border pt-1.5">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      tabIndex={userMenuOpen ? 0 : -1}
+                      onClick={() => void handleSignOut()}
+                      className="flex w-full cursor-pointer items-center gap-2.5 rounded px-3 py-1.5 text-left text-base font-medium text-status-err transition hover:bg-status-err/10"
+                    >
+                      <LogOut className="h-4 w-4 shrink-0" />
+                      <span>Sign Out</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
             ) : (
               <Link
                 to="/login"
@@ -246,17 +414,32 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </li>
                 <li>
                   <Link to="/tooling" className="transition hover:text-accent">
-                    Tooling & Docs
+                    Tooling &amp; Docs
                   </Link>
                 </li>
-                <li>
-                  <Link
-                    to={status === 'authenticated' ? '/profile' : '/login'}
-                    className="transition hover:text-accent"
-                  >
-                    {status === 'authenticated' ? 'Creator Profile' : 'Sign In / Register'}
-                  </Link>
-                </li>
+                {status === 'authenticated' && user ? (
+                  <>
+                    <li>
+                      <Link
+                        to={`/user/${user.username}`}
+                        className="transition hover:text-accent"
+                      >
+                        My Profile
+                      </Link>
+                    </li>
+                    <li>
+                      <Link to="/settings" className="transition hover:text-accent">
+                        Settings
+                      </Link>
+                    </li>
+                  </>
+                ) : (
+                  <li>
+                    <Link to="/login" className="transition hover:text-accent">
+                      Sign In / Register
+                    </Link>
+                  </li>
+                )}
                 <li>
                   <a
                     href="https://github.com/Veinry"
@@ -325,6 +508,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {DISCOVER_CATEGORIES.map((item) => {
               const itemPath = `/discover/${item.slug}`;
               const itemActive = pathname === itemPath;
+              const Icon = CATEGORY_ICONS[item.slug];
               return (
                 <Link
                   key={item.slug}
@@ -332,13 +516,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                   tabIndex={mobileDiscoverOpen ? 0 : -1}
                   to={itemPath}
                   onClick={() => setMobileDiscoverOpen(false)}
-                  className={`block rounded-xs border-2 px-3 py-2 text-base font-bold transition ${
+                  className={`flex items-center gap-2 rounded-xs border-2 px-3 py-2 text-base font-bold transition ${
                     itemActive
                       ? 'border-accent/60 bg-icon-bg text-accent'
                       : 'border-border bg-icon-bg text-main hover:border-accent'
                   }`}
                 >
-                  {item.label}
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
                 </Link>
               );
             })}
@@ -353,9 +538,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               : 'text-muted hover:text-main'
           }`}
         >
-          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M12 3l9 8h-3v9h-5v-6H11v6H6v-9H3l9-8z" />
-          </svg>
+          <Home className="h-4 w-4" />
           <span>Home</span>
         </Link>
 
@@ -370,9 +553,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               : 'text-muted hover:text-main'
           }`}
         >
-          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M12 2L3 7v10l9 5 9-5V7l-9-5zm0 2.3L18.6 8 12 11.7 5.4 8 12 4.3zM5 9.6l6 3.3v6.5l-6-3.3V9.6zm8 9.8v-6.5l6-3.3v6.5l-6 3.3z" />
-          </svg>
+          <Compass className="h-4 w-4" />
           <span>Discover</span>
         </button>
 
@@ -382,9 +563,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             isActive('/download') ? 'mc-slot text-accent' : 'text-muted hover:text-main'
           }`}
         >
-          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M12 3a1 1 0 011 1v9.59l3.3-3.3 1.4 1.42-5.7 5.7-5.7-5.7 1.4-1.42 3.3 3.3V4a1 1 0 011-1zM4 19h16v2H4v-2z" />
-          </svg>
+          <Download className="h-4 w-4" />
           <span>Get App</span>
         </Link>
 
@@ -394,23 +573,22 @@ export function AppShell({ children }: { children: ReactNode }) {
             isActive('/tooling') ? 'mc-slot text-accent' : 'text-muted hover:text-main'
           }`}
         >
-          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z" />
-          </svg>
+          <Wrench className="h-4 w-4" />
           <span>Tooling</span>
         </Link>
 
         <Link
-          to={status === 'authenticated' ? '/profile' : '/login'}
+          to={status === 'authenticated' && user ? `/user/${user.username}` : '/login'}
           className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-bold uppercase tracking-wide ${
-            isActive('/profile') || isActive('/login')
+            pathname.startsWith('/user/') ||
+            pathname.startsWith('/settings') ||
+            pathname.startsWith('/dashboard') ||
+            isActive('/login')
               ? 'mc-slot text-accent'
               : 'text-muted hover:text-main'
           }`}
         >
-          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M12 12a5 5 0 100-10 5 5 0 000 10zm0 2c-4.42 0-8 2.24-8 5v2h16v-2c0-2.76-3.58-5-8-5z" />
-          </svg>
+          <User className="h-4 w-4" />
           <span>{status === 'authenticated' ? 'Profile' : 'Sign In'}</span>
         </Link>
       </nav>

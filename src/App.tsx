@@ -1,15 +1,17 @@
 import { AuthProvider, type AuthServiceOverrides } from './auth/AuthContext';
-import type { HealthResponse, OAuthProviderInfo } from './api/client';
+import type { HealthResponse, OAuthProviderInfo, PublicUserProfile } from './api/client';
 import { AppShell } from './components/AppShell';
 import { RequireAuth } from './components/RequireAuth';
 import { SystemHealthPanel } from './components/SystemHealthPanel';
 import { getDiscoverCategory } from './constants/discover';
+import { DashboardPage, type DashboardSection } from './pages/DashboardPage';
 import { DownloadPage } from './pages/DownloadPage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { OAuthCallbackPage } from './pages/OAuthCallbackPage';
-import { ProfilePage } from './pages/ProfilePage';
+import { SettingsPage, type SettingsSection } from './pages/SettingsPage';
 import { ToolingPage } from './pages/ToolingPage';
+import { UserProfilePage } from './pages/UserProfilePage';
 import { PlatformProvider } from './platform/context';
 import type { PlatformBridge } from './platform/types';
 import { Link, RouterProvider, useRouter } from './router/Router';
@@ -18,6 +20,7 @@ export interface AppProps {
   bridge?: PlatformBridge;
   initialPath?: string;
   healthFetcher?: () => Promise<HealthResponse>;
+  publicUserFetcher?: (username: string) => Promise<PublicUserProfile>;
   authServices?: AuthServiceOverrides;
   providersLoader?: () => Promise<OAuthProviderInfo[]>;
   onOAuthNavigate?: (authorizeUrl: string) => void;
@@ -43,12 +46,33 @@ function NotFoundView({ pathname }: { pathname: string }) {
   );
 }
 
+function resolveSettingsSection(pathname: string): SettingsSection | null {
+  if (pathname === '/settings' || pathname === '/settings/' || pathname === '/settings/profile') {
+    return 'profile';
+  }
+  if (pathname === '/settings/security') return 'security';
+  if (pathname === '/settings/sessions') return 'sessions';
+  if (pathname === '/settings/tokens') return 'tokens';
+  return null;
+}
+
+function resolveDashboardSection(pathname: string): DashboardSection | null {
+  if (pathname === '/dashboard' || pathname === '/dashboard/') return 'overview';
+  if (pathname === '/dashboard/projects') return 'projects';
+  if (pathname === '/dashboard/organizations') return 'organizations';
+  if (pathname === '/dashboard/analytics') return 'analytics';
+  if (pathname === '/dashboard/revenue') return 'revenue';
+  return null;
+}
+
 function AppRoutes({
   healthFetcher,
+  publicUserFetcher,
   providersLoader,
   onOAuthNavigate,
 }: {
   healthFetcher?: () => Promise<HealthResponse>;
+  publicUserFetcher?: (username: string) => Promise<PublicUserProfile>;
   providersLoader?: () => Promise<OAuthProviderInfo[]>;
   onOAuthNavigate?: (authorizeUrl: string) => void;
 }) {
@@ -68,10 +92,43 @@ function AppRoutes({
     );
   }
 
-  if (pathname === '/profile') {
+  if (pathname === '/user/' || pathname === '/user') {
+    return <NotFoundView pathname={fullPath} />;
+  }
+
+  if (pathname.startsWith('/user/')) {
+    const rawUsername = pathname.slice('/user/'.length);
+    if (!rawUsername || rawUsername.includes('/')) {
+      return <NotFoundView pathname={fullPath} />;
+    }
+    return (
+      <UserProfilePage
+        username={decodeURIComponent(rawUsername)}
+        publicUserFetcher={publicUserFetcher}
+      />
+    );
+  }
+
+  if (pathname === '/settings' || pathname.startsWith('/settings/')) {
+    const section = resolveSettingsSection(pathname);
+    if (!section) {
+      return <NotFoundView pathname={fullPath} />;
+    }
     return (
       <RequireAuth>
-        <ProfilePage />
+        <SettingsPage section={section} />
+      </RequireAuth>
+    );
+  }
+
+  if (pathname === '/dashboard' || pathname.startsWith('/dashboard/')) {
+    const section = resolveDashboardSection(pathname);
+    if (!section) {
+      return <NotFoundView pathname={fullPath} />;
+    }
+    return (
+      <RequireAuth>
+        <DashboardPage section={section} />
       </RequireAuth>
     );
   }
@@ -151,6 +208,7 @@ export function App({
   bridge,
   initialPath,
   healthFetcher,
+  publicUserFetcher,
   authServices,
   providersLoader,
   onOAuthNavigate,
@@ -162,6 +220,7 @@ export function App({
           <AppShell>
             <AppRoutes
               healthFetcher={healthFetcher}
+              publicUserFetcher={publicUserFetcher}
               providersLoader={providersLoader}
               onOAuthNavigate={onOAuthNavigate}
             />

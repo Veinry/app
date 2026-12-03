@@ -17,7 +17,18 @@ function resolveHttpStatus(rawUrl: string): number {
   if (
     p === '/' ||
     p === '/login' ||
-    p === '/profile' ||
+    p === '/settings' ||
+    p === '/settings/' ||
+    p === '/settings/profile' ||
+    p === '/settings/security' ||
+    p === '/settings/sessions' ||
+    p === '/settings/tokens' ||
+    p === '/dashboard' ||
+    p === '/dashboard/' ||
+    p === '/dashboard/projects' ||
+    p === '/dashboard/organizations' ||
+    p === '/dashboard/analytics' ||
+    p === '/dashboard/revenue' ||
     p === '/download' ||
     p === '/tooling' ||
     p === '/status' ||
@@ -25,6 +36,11 @@ function resolveHttpStatus(rawUrl: string): number {
     p.startsWith('/auth/callback/')
   ) {
     return 200;
+  }
+
+  if (p.startsWith('/user/')) {
+    const username = p.slice('/user/'.length);
+    return username.length > 0 && !username.includes('/') ? 200 : 404;
   }
 
   if (p.startsWith('/discover/')) {

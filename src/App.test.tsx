@@ -190,5 +190,20 @@ describe('Veinry Hub UI, Brand Assets, Header Dropdown & Real Footer', () => {
     const bareDiscover = renderSsr('/discover');
     expect(bareDiscover.status).toBe(404);
     expect(bareDiscover.html).toContain('404 • Not Found');
+
+    for (const path of [
+      '/user/nord_builder',
+      '/settings/profile',
+      '/settings/security',
+      '/settings/sessions',
+      '/settings/tokens',
+      '/dashboard',
+      '/dashboard/projects',
+      '/dashboard/organizations',
+      '/dashboard/analytics',
+      '/dashboard/revenue',
+    ]) {
+      expect(renderSsr(path).status).toBe(200);
+    }
   });
 });

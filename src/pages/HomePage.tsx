@@ -120,7 +120,7 @@ export function HomePage({
 
               {status === 'authenticated' && user ? (
                 <Link
-                  to="/profile"
+                  to={`/user/${user.username}`}
                   className="mc-btn px-4 py-2 text-xs font-bold tracking-wide text-accent uppercase"
                 >
                   Open Profile (@{user.username})

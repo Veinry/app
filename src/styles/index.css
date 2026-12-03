@@ -173,3 +173,59 @@
 .mc-btn-danger:active:not(:disabled) {
   transform: translateY(1px);
 }
+
+@keyframes mcBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mcBackdropOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes mcModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mcModalOut {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+}
+
+.mc-modal-backdrop-in {
+  animation: mcBackdropIn 180ms ease-out forwards;
+}
+
+.mc-modal-backdrop-out {
+  animation: mcBackdropOut 150ms ease-in forwards;
+}
+
+.mc-modal-panel-in {
+  animation: mcModalIn 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.mc-modal-panel-out {
+  animation: mcModalOut 150ms ease-in forwards;
+}
