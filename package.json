@@ -16,6 +16,7 @@
     "api:sync": "cp ../core/openapi/openapi.json contracts/openapi.json && bun run api:gen"
   },
   "dependencies": {
+    "fflate": "^0.8.3",
     "lucide-react": "^1.86.0",
     "openapi-fetch": "^0.13.5",
     "react": "^19.1.0",

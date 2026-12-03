@@ -43,6 +43,8 @@ export function SelectInput<T extends string = string>({
   value,
   options,
   onChange,
+  onSearchChange,
+  selectedOption = null,
   searchable = false,
   searchPlaceholder = 'Search options...',
   placeholder = 'Select an option',
@@ -55,6 +57,8 @@ export function SelectInput<T extends string = string>({
   value: T;
   options: readonly SelectOption<T>[];
   onChange: (value: T) => void;
+  onSearchChange?: (query: string) => void;
+  selectedOption?: SelectOption<T> | null;
   searchable?: boolean;
   searchPlaceholder?: string;
   placeholder?: string;
@@ -68,11 +72,12 @@ export function SelectInput<T extends string = string>({
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const selected = useMemo(
-    () => options.find((opt) => opt.value === value) ?? null,
-    [options, value],
+    () => options.find((opt) => opt.value === value) ?? selectedOption ?? null,
+    [options, selectedOption, value],
   );
 
   const filteredOptions = useMemo(() => {
+    if (onSearchChange) return options;
     const q = query.trim().toLowerCase();
     if (!q) return options;
     return options.filter(
@@ -80,7 +85,7 @@ export function SelectInput<T extends string = string>({
         opt.label.toLowerCase().includes(q) ||
         (opt.description && opt.description.toLowerCase().includes(q)),
     );
-  }, [options, query]);
+  }, [onSearchChange, options, query]);
 
   useEffect(() => {
     if (!open) return;
@@ -108,6 +113,7 @@ export function SelectInput<T extends string = string>({
   const handleToggle = () => {
     if (disabled) return;
     setQuery('');
+    onSearchChange?.('');
     setOpen((prev) => !prev);
   };
 
@@ -158,7 +164,11 @@ export function SelectInput<T extends string = string>({
               type="text"
               tabIndex={open ? 0 : -1}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                const q = e.target.value;
+                setQuery(q);
+                onSearchChange?.(q);
+              }}
               placeholder={searchPlaceholder}
               className="w-full bg-transparent text-sm text-main placeholder:text-muted/60 focus:outline-none"
             />
@@ -400,5 +410,174 @@ export function CheckboxInput({
       </span>
       <span className="text-main">{label}</span>
     </label>
+  );
+}
+
+export function MultiSelectInput({
+  id,
+  ariaLabel,
+  values,
+  options,
+  onChange,
+  searchPlaceholder = 'Search versions...',
+  placeholder = 'Select options',
+  hasError = false,
+}: {
+  id?: string;
+  ariaLabel?: string;
+  values: string[];
+  options: readonly SelectOption<string>[];
+  onChange: (next: string[]) => void;
+  searchPlaceholder?: string;
+  placeholder?: string;
+  hasError?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const containerRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const filteredOptions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter(
+      (opt) =>
+        opt.label.toLowerCase().includes(q) ||
+        opt.value.toLowerCase().includes(q) ||
+        (opt.description && opt.description.toLowerCase().includes(q)),
+    );
+  }, [options, query]);
+
+  useEffect(() => {
+    if (!open) return;
+    searchInputRef.current?.focus();
+    const onPointerDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const toggleValue = (val: string) => {
+    if (values.includes(val)) {
+      onChange(values.filter((v) => v !== val));
+    } else {
+      onChange([...values, val]);
+    }
+  };
+
+  return (
+    <div ref={containerRef} className="relative space-y-2">
+      <button
+        id={id}
+        type="button"
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-invalid={hasError}
+        onClick={() => {
+          setQuery('');
+          setOpen((prev) => !prev);
+        }}
+        className={`mc-input flex w-full cursor-pointer items-center justify-between gap-2.5 px-3 py-2 text-left text-base ${fieldInvalidClass(hasError)}`}
+      >
+        <span className={`truncate ${values.length > 0 ? 'text-main font-medium' : 'text-muted'}`}>
+          {values.length > 0 ? `${values.length} selected` : placeholder}
+        </span>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-muted transition-transform duration-150 ${
+            open ? 'rotate-180 text-accent' : ''
+          }`}
+        />
+      </button>
+
+      {values.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {values.map((val) => {
+            const label = options.find((o) => o.value === val)?.label ?? val;
+            return (
+              <span
+                key={val}
+                className="mc-slot inline-flex items-center gap-1.5 px-2 py-0.5 font-mono text-xs font-bold text-accent"
+              >
+                <span>{label}</span>
+                <button
+                  type="button"
+                  aria-label={`Remove ${label}`}
+                  onClick={() => toggleValue(val)}
+                  className="cursor-pointer text-muted hover:text-status-err"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            );
+          })}
+        </div>
+      )}
+
+      <div
+        role="listbox"
+        aria-multiselectable="true"
+        aria-label={ariaLabel ?? 'Multi-select options'}
+        aria-hidden={!open}
+        className={`mc-panel absolute left-0 right-0 top-[44px] z-50 min-w-[220px] p-1.5 origin-top transition-all duration-150 ease-out ${
+          open
+            ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
+            : 'pointer-events-none -translate-y-1.5 scale-95 opacity-0'
+        }`}
+      >
+        <div className="mb-1.5 flex items-center gap-2 rounded-xs border-2 border-border bg-icon-bg px-2.5 py-1.5">
+          <Search className="h-4 w-4 shrink-0 text-muted" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            tabIndex={open ? 0 : -1}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={searchPlaceholder}
+            className="w-full bg-transparent text-sm text-main placeholder:text-muted/60 focus:outline-none"
+          />
+        </div>
+
+        <div className="max-h-60 overflow-y-auto space-y-0.5">
+          {filteredOptions.length === 0 ? (
+            <div className="px-3 py-2 text-sm text-muted">No matching options.</div>
+          ) : (
+            filteredOptions.map((opt) => {
+              const isSelected = values.includes(opt.value);
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  tabIndex={open ? 0 : -1}
+                  onClick={() => toggleValue(opt.value)}
+                  className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xs border-2 px-2.5 py-2 text-left transition ${
+                    isSelected
+                      ? 'border-accent/60 bg-icon-bg text-accent'
+                      : 'border-transparent text-main hover:border-border hover:bg-icon-bg'
+                  }`}
+                >
+                  <span className="truncate font-mono text-sm font-bold">{opt.label}</span>
+                  {isSelected && <Check className="h-4 w-4 shrink-0 text-accent" />}
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
