@@ -67,6 +67,10 @@ export type ProjectDetail = components['schemas']['ProjectDetail'];
 export type CreateProjectRequest = components['schemas']['CreateProjectRequest'];
 export type UpdateProjectRequest = components['schemas']['UpdateProjectRequest'];
 export type UpdateProjectVersionRequest = components['schemas']['UpdateProjectVersionRequest'];
+export type CategoryInfo = components['schemas']['CategoryInfo'];
+export type DiscoverSort = components['schemas']['DiscoverSort'];
+export type DiscoverProjectItem = components['schemas']['DiscoverProjectItem'];
+export type DiscoverResponse = components['schemas']['DiscoverResponse'];
 export type BedrockVersionOption = components['schemas']['BedrockVersionOption'];
 export type BedrockVersionsResponse = components['schemas']['BedrockVersionsResponse'];
 
@@ -1066,4 +1070,95 @@ export async function withdrawMyProjectSubmission(
   }
   const status = (result.response as Response).status;
   throw toApiError(status, result.error, 'Failed to withdraw submission');
+}
+
+export async function fetchCategories(
+  projectType?: ProjectType,
+  client = apiClient,
+): Promise<CategoryInfo[]> {
+  const result = await client.GET('/api/v1/categories', {
+    params: {
+      query: projectType ? { project_type: projectType } : undefined,
+    },
+  });
+  if (result.data) {
+    return result.data.categories;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to load categories');
+}
+
+export interface DiscoverQueryInput {
+  q?: string;
+  environments?: ProjectEnvironment[];
+  categories?: string[];
+  versions?: string[];
+  sort?: DiscoverSort;
+  page?: number;
+  perPage?: number;
+}
+
+export async function fetchDiscoverProjects(
+  projectType: ProjectType,
+  query: DiscoverQueryInput = {},
+  client = apiClient,
+): Promise<DiscoverResponse> {
+  const result = await client.GET('/api/v1/discover/{project_type}', {
+    params: {
+      path: { project_type: projectType },
+      query: {
+        q: query.q || undefined,
+        environment:
+          query.environments && query.environments.length > 0
+            ? query.environments.join(',')
+            : undefined,
+        category:
+          query.categories && query.categories.length > 0
+            ? query.categories.join(',')
+            : undefined,
+        version:
+          query.versions && query.versions.length > 0 ? query.versions.join(',') : undefined,
+        sort: query.sort || undefined,
+        page: query.page ?? 1,
+        per_page: query.perPage ?? 20,
+      },
+    },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to load discover projects');
+}
+
+export async function followMyProject(
+  accessToken: string,
+  id: string,
+  client = apiClient,
+): Promise<ProjectDetail> {
+  const result = await client.POST('/api/v1/projects/by-id/{id}/follow', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id } },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to follow project');
+}
+
+export async function unfollowMyProject(
+  accessToken: string,
+  id: string,
+  client = apiClient,
+): Promise<ProjectDetail> {
+  const result = await client.DELETE('/api/v1/projects/by-id/{id}/follow', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id } },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to unfollow project');
 }

@@ -30,6 +30,7 @@ import {
   exchangeOAuthCode,
   exportMyAccountData,
   fetchBedrockVersions,
+  fetchCategories,
   fetchMyOrganizations,
   fetchMyProfile,
   fetchMyProjects,
@@ -38,6 +39,7 @@ import {
   fetchOrganizationManage,
   fetchProjectById,
   fetchProjectByRoute,
+  followMyProject,
   leaveMyOrganization,
   loginWithPassword,
   logoutSession,
@@ -63,12 +65,14 @@ import {
   uploadMyProjectVersion,
   verifyTwoFactorChallenge,
   withdrawMyProjectSubmission,
+  unfollowMyProject,
   type AccountDataExport,
   type AddOrganizationMemberRequest,
   type ApiTokenInfo,
   type AuthStepResponse,
   type AuthTokensResponse,
   type BedrockVersionOption,
+  type CategoryInfo,
   type ChangeEmailRequest,
   type ChangePasswordRequest,
   type CreateApiTokenRequest,
@@ -172,7 +176,10 @@ export interface AuthContextValue {
   deleteProject: (id: string) => Promise<void>;
   getProjectByRoute: (projectType: ProjectType, slug: string) => Promise<ProjectDetail>;
   listBedrockVersions: () => Promise<BedrockVersionOption[]>;
+  listCategories: (projectType?: ProjectType) => Promise<CategoryInfo[]>;
   lookupProjects: (query: string, excludeId?: string) => Promise<ProjectLookupItem[]>;
+  followProject: (id: string) => Promise<ProjectDetail>;
+  unfollowProject: (id: string) => Promise<ProjectDetail>;
   uploadProjectIcon: (id: string, file: File) => Promise<ProjectDetail>;
   removeProjectIcon: (id: string) => Promise<ProjectDetail>;
   uploadProjectGalleryImage: (id: string, file: File, caption?: string) => Promise<ProjectDetail>;
@@ -292,11 +299,14 @@ export interface AuthServiceOverrides {
     accessToken?: string | null,
   ) => Promise<ProjectDetail>;
   listBedrockVersions?: () => Promise<BedrockVersionOption[]>;
+  listCategories?: (projectType?: ProjectType) => Promise<CategoryInfo[]>;
   lookupProjects?: (
     query: string,
     excludeId?: string,
     accessToken?: string | null,
   ) => Promise<ProjectLookupItem[]>;
+  followProject?: (accessToken: string, id: string) => Promise<ProjectDetail>;
+  unfollowProject?: (accessToken: string, id: string) => Promise<ProjectDetail>;
   uploadProjectIcon?: (accessToken: string, id: string, file: File) => Promise<ProjectDetail>;
   removeProjectIcon?: (accessToken: string, id: string) => Promise<ProjectDetail>;
   uploadProjectGalleryImage?: (
@@ -479,10 +489,19 @@ export function AuthProvider({
           const res = await fetchBedrockVersions();
           return res.versions;
         }),
+      listCategories:
+        services?.listCategories ??
+        ((projectType?: ProjectType) => fetchCategories(projectType)),
       lookupProjects:
         services?.lookupProjects ??
         ((query: string, excludeId?: string, token?: string | null) =>
           lookupDependencyProjects(query, excludeId, token)),
+      followProject:
+        services?.followProject ??
+        ((token: string, id: string) => followMyProject(token, id)),
+      unfollowProject:
+        services?.unfollowProject ??
+        ((token: string, id: string) => unfollowMyProject(token, id)),
       uploadProjectIcon:
         services?.uploadProjectIcon ??
         ((token: string, id: string, file: File) => uploadMyProjectIcon(token, id, file)),
@@ -928,6 +947,21 @@ export function AuthProvider({
 
   const listBedrockVersions = useCallback(() => svc.listBedrockVersions(), [svc]);
 
+  const listCategories = useCallback(
+    (projectType?: ProjectType) => svc.listCategories(projectType),
+    [svc],
+  );
+
+  const followProject = useCallback(
+    (id: string) => withAutoRefresh((token) => svc.followProject(token, id)),
+    [svc, withAutoRefresh],
+  );
+
+  const unfollowProject = useCallback(
+    (id: string) => withAutoRefresh((token) => svc.unfollowProject(token, id)),
+    [svc, withAutoRefresh],
+  );
+
   const lookupProjects = useCallback(
     async (query: string, excludeId?: string) => {
       if (accessTokenRef.current || bridge.getRefreshToken()) {
@@ -1040,7 +1074,10 @@ export function AuthProvider({
       deleteProject,
       getProjectByRoute,
       listBedrockVersions,
+      listCategories,
       lookupProjects,
+      followProject,
+      unfollowProject,
       uploadProjectIcon,
       removeProjectIcon,
       uploadProjectGalleryImage,
@@ -1069,7 +1106,10 @@ export function AuthProvider({
       getProjectById,
       getProjectByRoute,
       listBedrockVersions,
+      listCategories,
       lookupProjects,
+      followProject,
+      unfollowProject,
       uploadProjectIcon,
       removeProjectIcon,
       uploadProjectGalleryImage,

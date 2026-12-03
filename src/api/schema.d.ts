@@ -148,6 +148,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_categories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discover/{project_type}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["discover_projects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -159,6 +191,38 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moderation/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create_category"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moderation/categories/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["delete_category"];
         options?: never;
         head?: never;
         patch?: never;
@@ -338,6 +402,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["patch_project"];
+        trace?: never;
+    };
+    "/api/v1/projects/by-id/{id}/follow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["follow_project"];
+        delete: operations["unfollow_project"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/projects/by-id/{id}/gallery": {
@@ -806,6 +886,18 @@ export interface components {
         CancelTwoFactorRequest: {
             challenge_token: string;
         };
+        CategoriesResponse: {
+            categories: components["schemas"]["CategoryInfo"][];
+        };
+        CategoryInfo: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            project_types: string[];
+            slug: string;
+        };
         ChangeEmailRequest: {
             current_password?: string | null;
             email: string;
@@ -823,12 +915,18 @@ export interface components {
             plain_text_token: string;
             token: components["schemas"]["ApiTokenInfo"];
         };
+        CreateCategoryRequest: {
+            name: string;
+            project_types?: components["schemas"]["ProjectType"][];
+            slug: string;
+        };
         CreateOrganizationRequest: {
             bio?: string | null;
             name: string;
             slug: string;
         };
         CreateProjectRequest: {
+            categories?: string[];
             environment?: null | components["schemas"]["ProjectEnvironment"];
             name: string;
             /** Format: uuid */
@@ -837,7 +935,6 @@ export interface components {
             project_type: components["schemas"]["ProjectType"];
             slug: string;
             summary: string;
-            tags?: string[];
             visibility: components["schemas"]["ProjectVisibility"];
         };
         DeleteAccountRequest: {
@@ -856,6 +953,42 @@ export interface components {
         DisableTwoFactorRequest: {
             current_password?: string | null;
         };
+        DiscoverProjectItem: {
+            categories: string[];
+            /** Format: date-time */
+            created_at: string;
+            environment: components["schemas"]["ProjectEnvironment"];
+            icon_url?: string | null;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            owner_avatar_url?: string | null;
+            owner_name: string;
+            owner_slug: string;
+            owner_type: components["schemas"]["ProjectOwnerType"];
+            project_type: components["schemas"]["ProjectType"];
+            slug: string;
+            summary: string;
+            /** Format: int64 */
+            total_downloads: number;
+            /** Format: int64 */
+            total_follows: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        DiscoverResponse: {
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            per_page: number;
+            projects: components["schemas"]["DiscoverProjectItem"][];
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            total_pages: number;
+        };
+        /** @enum {string} */
+        DiscoverSort: "relevance" | "downloads" | "follows" | "updated" | "newest";
         ExportedOAuthIdentity: {
             /** Format: date-time */
             linked_at: string;
@@ -941,6 +1074,7 @@ export interface components {
         };
         OrganizationManageProjectItem: {
             can_edit: boolean;
+            categories: string[];
             /** Format: uuid */
             id: string;
             name: string;
@@ -948,7 +1082,6 @@ export interface components {
             slug: string;
             status: string;
             summary: string;
-            tags: string[];
             /** Format: int64 */
             total_downloads: number;
             /** Format: date-time */
@@ -971,6 +1104,7 @@ export interface components {
         };
         ProjectDetail: {
             can_edit: boolean;
+            categories: string[];
             /** Format: date-time */
             created_at: string;
             custom_links: components["schemas"]["ProjectCustomLink"][];
@@ -981,6 +1115,7 @@ export interface components {
             icon_url?: string | null;
             /** Format: uuid */
             id: string;
+            is_following: boolean;
             issues_url?: string | null;
             license_id: string;
             license_url?: string | null;
@@ -991,9 +1126,10 @@ export interface components {
             source_url?: string | null;
             status: components["schemas"]["ProjectStatus"];
             summary: string;
-            tags: string[];
             /** Format: int64 */
             total_downloads: number;
+            /** Format: int64 */
+            total_follows: number;
             /** Format: date-time */
             updated_at: string;
             versions: components["schemas"]["ProjectVersionItem"][];
@@ -1151,6 +1287,7 @@ export interface components {
             username?: string | null;
         };
         UpdateProjectRequest: {
+            categories?: string[] | null;
             custom_links?: components["schemas"]["ProjectCustomLink"][] | null;
             description?: string | null;
             discord_url?: string | null;
@@ -1161,7 +1298,6 @@ export interface components {
             name?: string | null;
             source_url?: string | null;
             summary?: string | null;
-            tags?: string[] | null;
             visibility?: null | components["schemas"]["ProjectVisibility"];
             wiki_url?: string | null;
         };
@@ -1538,6 +1674,67 @@ export interface operations {
             };
         };
     };
+    list_categories: {
+        parameters: {
+            query?: {
+                /** @description Optional project category type filter */
+                project_type?: components["schemas"]["ProjectType"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Available project categories */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoriesResponse"];
+                };
+            };
+        };
+    };
+    discover_projects: {
+        parameters: {
+            query?: {
+                /** @description Search query */
+                q?: string;
+                /** @description Comma-separated environments */
+                environment?: string;
+                /** @description Comma-separated category slugs */
+                category?: string;
+                /** @description Comma-separated Bedrock versions */
+                version?: string;
+                /** @description Sort order */
+                sort?: components["schemas"]["DiscoverSort"];
+                /** @description 1-based page number */
+                page?: number;
+                /** @description Results per page (max 50) */
+                per_page?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Project content type */
+                project_type: components["schemas"]["ProjectType"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated discover search results */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverResponse"];
+                };
+            };
+        };
+    };
     get_health: {
         parameters: {
             query?: never;
@@ -1563,6 +1760,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthResponse"];
+                };
+            };
+        };
+    };
+    create_category: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCategoryRequest"];
+            };
+        };
+        responses: {
+            /** @description Category created by moderator */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryInfo"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Moderator role required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Category slug already exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    delete_category: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Category slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Category deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Moderator role required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Category not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
         };
@@ -2428,6 +2715,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Project not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    follow_project: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Followed project */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description Project not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    unfollow_project: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unfollowed project */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
                 };
             };
             /** @description Project not found */

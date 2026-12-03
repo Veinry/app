@@ -356,6 +356,133 @@
         }
       }
     },
+    "/api/v1/categories": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "list_categories",
+        "parameters": [
+          {
+            "name": "project_type",
+            "in": "query",
+            "description": "Optional project category type filter",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectType"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Available project categories",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoriesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/discover/{project_type}": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "discover_projects",
+        "parameters": [
+          {
+            "name": "project_type",
+            "in": "path",
+            "description": "Project content type",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectType"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Search query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "description": "Comma-separated environments",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "description": "Comma-separated category slugs",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "description": "Comma-separated Bedrock versions",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Sort order",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/DiscoverSort"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1-based page number",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "description": "Results per page (max 50)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated discover search results",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoverResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "tags": [
@@ -384,6 +511,120 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/moderation/categories": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "create_category",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCategoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Category created by moderator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Moderator role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Category slug already exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/moderation/categories/{slug}": {
+      "delete": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "delete_category",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Category slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Category deleted"
+          },
+          "403": {
+            "description": "Moderator role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Category not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
       }
     },
     "/api/v1/organizations": {
@@ -1522,6 +1763,98 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/projects/by-id/{id}/follow": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "follow_project",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Followed project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "unfollow_project",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Unfollowed project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDetail"
                 }
               }
             }
@@ -3452,6 +3785,52 @@
           }
         }
       },
+      "CategoriesResponse": {
+        "type": "object",
+        "required": [
+          "categories"
+        ],
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryInfo"
+            }
+          }
+        }
+      },
+      "CategoryInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "project_types",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "project_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
       "ChangeEmailRequest": {
         "type": "object",
         "required": [
@@ -3519,6 +3898,27 @@
           }
         }
       },
+      "CreateCategoryRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "slug"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "project_types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectType"
+            }
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
       "CreateOrganizationRequest": {
         "type": "object",
         "required": [
@@ -3551,6 +3951,12 @@
           "summary"
         ],
         "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "environment": {
             "oneOf": [
               {
@@ -3582,12 +3988,6 @@
           },
           "summary": {
             "type": "string"
-          },
-          "tags": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           },
           "visibility": {
             "$ref": "#/components/schemas/ProjectVisibility"
@@ -3661,6 +4061,133 @@
             ]
           }
         }
+      },
+      "DiscoverProjectItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "project_type",
+          "summary",
+          "categories",
+          "environment",
+          "owner_type",
+          "owner_slug",
+          "owner_name",
+          "total_downloads",
+          "total_follows",
+          "updated_at",
+          "created_at"
+        ],
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/ProjectEnvironment"
+          },
+          "icon_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner_avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner_name": {
+            "type": "string"
+          },
+          "owner_slug": {
+            "type": "string"
+          },
+          "owner_type": {
+            "$ref": "#/components/schemas/ProjectOwnerType"
+          },
+          "project_type": {
+            "$ref": "#/components/schemas/ProjectType"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "total_downloads": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_follows": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DiscoverResponse": {
+        "type": "object",
+        "required": [
+          "projects",
+          "total",
+          "page",
+          "per_page",
+          "total_pages"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "per_page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoverProjectItem"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_pages": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "DiscoverSort": {
+        "type": "string",
+        "enum": [
+          "relevance",
+          "downloads",
+          "follows",
+          "updated",
+          "newest"
+        ]
       },
       "ExportedOAuthIdentity": {
         "type": "object",
@@ -3976,7 +4503,7 @@
           "name",
           "project_type",
           "summary",
-          "tags",
+          "categories",
           "visibility",
           "status",
           "total_downloads",
@@ -3986,6 +4513,12 @@
         "properties": {
           "can_edit": {
             "type": "boolean"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "id": {
             "type": "string",
@@ -4005,12 +4538,6 @@
           },
           "summary": {
             "type": "string"
-          },
-          "tags": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           },
           "total_downloads": {
             "type": "integer",
@@ -4084,7 +4611,7 @@
           "project_type",
           "summary",
           "description",
-          "tags",
+          "categories",
           "license_id",
           "custom_links",
           "environment",
@@ -4092,6 +4619,8 @@
           "status",
           "owner",
           "total_downloads",
+          "total_follows",
+          "is_following",
           "can_edit",
           "gallery",
           "versions",
@@ -4101,6 +4630,12 @@
         "properties": {
           "can_edit": {
             "type": "boolean"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "created_at": {
             "type": "string",
@@ -4139,6 +4674,9 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_following": {
+            "type": "boolean"
           },
           "issues_url": {
             "type": [
@@ -4179,13 +4717,11 @@
           "summary": {
             "type": "string"
           },
-          "tags": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "total_downloads": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_follows": {
             "type": "integer",
             "format": "int64"
           },
@@ -4770,6 +5306,15 @@
       "UpdateProjectRequest": {
         "type": "object",
         "properties": {
+          "categories": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
           "custom_links": {
             "type": [
               "array",
@@ -4836,15 +5381,6 @@
               "string",
               "null"
             ]
-          },
-          "tags": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string"
-            }
           },
           "visibility": {
             "oneOf": [
