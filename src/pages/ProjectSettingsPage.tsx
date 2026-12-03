@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import type {
   BedrockVersionOption,
+  CategoryInfo,
   DependencyType,
   ProjectCustomLink,
   ProjectDetail,
@@ -39,7 +40,6 @@ import {
   MultiSelectInput,
   PrefixTextInput,
   SelectInput,
-  TagInput,
   type SelectOption,
 } from '../components/CustomInputs';
 import { FieldError, fieldInvalidClass, validateRequiredLength } from '../components/FormFieldError';
@@ -304,6 +304,7 @@ export function ProjectSettingsPage({
     updateProject,
     deleteProject,
     listBedrockVersions,
+    listCategories,
     lookupProjects,
     uploadProjectIcon,
     removeProjectIcon,
@@ -320,13 +321,14 @@ export function ProjectSettingsPage({
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [bedrockVersions, setBedrockVersions] = useState<BedrockVersionOption[]>([]);
+  const [availableCategories, setAvailableCategories] = useState<CategoryInfo[]>([]);
 
   // Settings tab state
   const [name, setName] = useState('');
   const [summary, setSummary] = useState('');
   const [environment, setEnvironment] = useState<ProjectEnvironment>('client_and_server');
   const [visibility, setVisibility] = useState<ProjectVisibility>('public');
-  const [tags, setTags] = useState<string[]>([]);
+  const [categories, setCategories] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [uploadingIcon, setUploadingIcon] = useState(false);
   const [submittingReview, setSubmittingReview] = useState(false);
@@ -390,7 +392,7 @@ export function ProjectSettingsPage({
     setSummary(data.summary);
     setEnvironment(data.environment);
     setVisibility(data.visibility);
-    setTags(data.tags);
+    setCategories(data.categories);
     setDescription(data.description);
     setLicenseId(data.license_id);
     setLicenseUrl(data.license_url ?? '');
@@ -446,10 +448,17 @@ export function ProjectSettingsPage({
       .catch(() => {
         // Non-blocking fallback
       });
+    listCategories(projectType)
+      .then((cats) => {
+        if (active) setAvailableCategories(cats);
+      })
+      .catch(() => {
+        if (active) setAvailableCategories([]);
+      });
     return () => {
       active = false;
     };
-  }, [listBedrockVersions]);
+  }, [listBedrockVersions, listCategories, projectType]);
 
   const runProjectLookup = (q: string) => {
     if (!project) return;
@@ -631,7 +640,7 @@ export function ProjectSettingsPage({
         summary: summary.trim(),
         environment,
         visibility,
-        tags,
+        categories,
       });
       syncFromProject(updated);
       setMessage('Project settings saved.');
@@ -1470,16 +1479,22 @@ export function ProjectSettingsPage({
               <div>
                 <label
                   className="block font-mono text-base font-bold text-muted"
-                  htmlFor="edit-proj-tags"
+                  htmlFor="edit-proj-categories"
                 >
-                  Tags
+                  Categories
                 </label>
                 <div className="mt-1">
-                  <TagInput
-                    id="edit-proj-tags"
-                    tags={tags}
-                    onChange={setTags}
-                    placeholder="Add tag and press Enter"
+                  <MultiSelectInput
+                    id="edit-proj-categories"
+                    ariaLabel="Categories"
+                    placeholder="Select up to 5 categories"
+                    searchPlaceholder="Search categories..."
+                    values={categories}
+                    options={availableCategories.map((c) => ({
+                      value: c.slug,
+                      label: c.name,
+                    }))}
+                    onChange={(next) => setCategories(next.slice(0, 5))}
                   />
                 </div>
               </div>

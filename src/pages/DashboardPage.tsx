@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  CategoryInfo,
   ProjectDetail,
   ProjectOwnerType,
   ProjectType,
@@ -22,9 +23,9 @@ import type {
 import { useAuth } from '../auth/AuthContext';
 import {
   AvatarChip,
+  MultiSelectInput,
   PrefixTextInput,
   SelectInput,
-  TagInput,
   type SelectOption,
 } from '../components/CustomInputs';
 import {
@@ -87,11 +88,12 @@ function slugifyName(raw: string): string {
 }
 
 function ProjectsPanel() {
-  const { user, listProjects, listOrganizations, createProject } = useAuth();
+  const { user, listProjects, listOrganizations, listCategories, createProject } = useAuth();
   const { navigate } = useRouter();
 
   const [projects, setProjects] = useState<ProjectDetail[]>([]);
   const [orgs, setOrgs] = useState<UserOrganizationSummary[]>([]);
+  const [availableCategories, setAvailableCategories] = useState<CategoryInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -103,7 +105,7 @@ function ProjectsPanel() {
   const [ownerValue, setOwnerValue] = useState('user');
   const [visibility, setVisibility] = useState<ProjectVisibility>('public');
   const [summary, setSummary] = useState('');
-  const [tags, setTags] = useState<string[]>([]);
+  const [categories, setCategories] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -126,6 +128,21 @@ function ProjectsPanel() {
     void loadData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!createOpen) return;
+    let active = true;
+    listCategories(projectType)
+      .then((cats) => {
+        if (active) setAvailableCategories(cats);
+      })
+      .catch(() => {
+        if (active) setAvailableCategories([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [createOpen, listCategories, projectType]);
 
   useEffect(() => {
     if (!createOpen) return;
@@ -153,7 +170,7 @@ function ProjectsPanel() {
     setOwnerValue('user');
     setVisibility('public');
     setSummary('');
-    setTags([]);
+    setCategories([]);
     setModalError(null);
     setFieldErrors({});
     setCreateOpen(true);
@@ -226,7 +243,7 @@ function ProjectsPanel() {
         owner_org_id: ownerOrgId,
         visibility,
         summary: summary.trim(),
-        tags,
+        categories,
       });
       setCreateOpen(false);
       navigate(`/${created.project_type}/${created.slug}/settings`);
@@ -432,6 +449,7 @@ function ProjectsPanel() {
                       options={TYPE_OPTIONS}
                       onChange={(val) => {
                         setProjectType(val);
+                        setCategories([]);
                         clearFieldError('projectType');
                       }}
                     />
@@ -539,16 +557,22 @@ function ProjectsPanel() {
               <div>
                 <label
                   className="block font-mono text-base font-bold text-muted"
-                  htmlFor="proj-tags"
+                  htmlFor="proj-categories"
                 >
-                  Tags
+                  Categories
                 </label>
                 <div className="mt-1">
-                  <TagInput
-                    id="proj-tags"
-                    tags={tags}
-                    onChange={setTags}
-                    placeholder="Add tag and press Enter"
+                  <MultiSelectInput
+                    id="proj-categories"
+                    ariaLabel="Categories"
+                    placeholder="Select up to 5 categories"
+                    searchPlaceholder="Search categories..."
+                    values={categories}
+                    options={availableCategories.map((c) => ({
+                      value: c.slug,
+                      label: c.name,
+                    }))}
+                    onChange={(next) => setCategories(next.slice(0, 5))}
                   />
                 </div>
               </div>

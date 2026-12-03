@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, ChevronDown, Search, Tag, X } from 'lucide-react';
-import { FieldError, fieldInvalidClass } from './FormFieldError';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Check, ChevronDown, Search, X } from 'lucide-react';
+import { fieldInvalidClass } from './FormFieldError';
 
 export function AvatarChip({
   name,
@@ -150,10 +150,10 @@ export function SelectInput<T extends string = string>({
         role="listbox"
         aria-label={ariaLabel ?? 'Options'}
         aria-hidden={!open}
-        className={`mc-panel absolute left-0 right-0 top-full z-50 mt-1.5 min-w-[220px] p-1.5 origin-top transition-all duration-150 ease-out ${
+        className={`mc-panel absolute left-0 right-0 top-full z-50 mt-1.5 min-w-full p-1.5 origin-top transition-all duration-150 ease-out ${
           open
-            ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
-            : 'pointer-events-none -translate-y-1.5 scale-95 opacity-0'
+            ? 'visible pointer-events-auto translate-y-0 scale-100 opacity-100'
+            : 'invisible pointer-events-none -translate-y-1.5 scale-95 opacity-0'
         }`}
       >
         {searchable && (
@@ -264,112 +264,6 @@ export function PrefixTextInput({
   );
 }
 
-export function TagInput({
-  id,
-  tags,
-  onChange,
-  maxTags = 8,
-  placeholder = 'Add tag and press Enter',
-}: {
-  id: string;
-  tags: string[];
-  onChange: (next: string[]) => void;
-  maxTags?: number;
-  placeholder?: string;
-}) {
-  const [draft, setDraft] = useState('');
-  const [tagError, setTagError] = useState<string | null>(null);
-
-  const commitTag = (raw: string) => {
-    const clean = raw
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, '-');
-    if (!clean) {
-      setDraft('');
-      return;
-    }
-    if (clean.length < 2 || clean.length > 24) {
-      setTagError('Each tag must be between 2 and 24 characters.');
-      return;
-    }
-    if (!/^[a-z0-9-]+$/.test(clean)) {
-      setTagError('Tags may only contain lowercase letters, numbers, and hyphens.');
-      return;
-    }
-    if (tags.includes(clean)) {
-      setTagError(null);
-      setDraft('');
-      return;
-    }
-    if (tags.length >= maxTags) {
-      setTagError(`You can add at most ${maxTags} tags.`);
-      return;
-    }
-    setTagError(null);
-    onChange([...tags, clean]);
-    setDraft('');
-  };
-
-  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' || e.key === ',') {
-      e.preventDefault();
-      commitTag(draft);
-    } else if (e.key === 'Backspace' && !draft && tags.length > 0) {
-      onChange(tags.slice(0, -1));
-    }
-  };
-
-  return (
-    <div>
-      <div
-        className={`mc-input flex flex-wrap items-center gap-1.5 px-2.5 py-2 focus-within:border-accent ${fieldInvalidClass(Boolean(tagError))}`}
-      >
-        <Tag className="h-4 w-4 shrink-0 text-muted mr-1" />
-        {tags.map((tag) => (
-          <span
-            key={tag}
-            className="mc-slot inline-flex items-center gap-1.5 px-2 py-0.5 font-mono text-xs font-bold text-accent"
-          >
-            <span>{tag}</span>
-            <button
-              type="button"
-              aria-label={`Remove tag ${tag}`}
-              onClick={() => onChange(tags.filter((t) => t !== tag))}
-              className="cursor-pointer text-muted hover:text-status-err"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          </span>
-        ))}
-        <input
-          id={id}
-          type="text"
-          value={draft}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            setTagError(null);
-          }}
-          onKeyDown={handleKeyDown}
-          onBlur={() => {
-            if (draft.trim()) commitTag(draft);
-          }}
-          placeholder={tags.length >= maxTags ? `Max ${maxTags} tags reached` : placeholder}
-          disabled={tags.length >= maxTags}
-          className="min-w-[140px] flex-1 bg-transparent px-1 py-0.5 font-mono text-sm text-main placeholder:text-muted/60 focus:outline-none disabled:cursor-not-allowed"
-        />
-      </div>
-      <div className="mt-1 flex items-center justify-between text-xs text-muted">
-        <span>Press Enter or comma to add tags</span>
-        <span className="font-mono">
-          {tags.length} / {maxTags}
-        </span>
-      </div>
-      <FieldError message={tagError} />
-    </div>
-  );
-}
-
 export function CheckboxInput({
   id,
   checked,
@@ -386,7 +280,7 @@ export function CheckboxInput({
   return (
     <label
       htmlFor={id}
-      className={`inline-flex items-center gap-2.5 text-base select-none ${
+      className={`relative inline-flex items-center gap-2.5 text-base select-none ${
         disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
       }`}
     >
@@ -533,8 +427,8 @@ export function MultiSelectInput({
         aria-hidden={!open}
         className={`mc-panel absolute left-0 right-0 top-[44px] z-50 min-w-[220px] p-1.5 origin-top transition-all duration-150 ease-out ${
           open
-            ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
-            : 'pointer-events-none -translate-y-1.5 scale-95 opacity-0'
+            ? 'visible pointer-events-auto translate-y-0 scale-100 opacity-100'
+            : 'invisible pointer-events-none -translate-y-1.5 scale-95 opacity-0'
         }`}
       >
         <div className="mb-1.5 flex items-center gap-2 rounded-xs border-2 border-border bg-icon-bg px-2.5 py-1.5">
