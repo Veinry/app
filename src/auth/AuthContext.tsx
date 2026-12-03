@@ -10,50 +10,100 @@ import {
 } from 'react';
 import {
   ApiRequestError,
+  cancelTwoFactorChallenge,
+  changeMyEmail,
+  changeMyPassword,
+  createMyToken,
+  deleteMyAccount,
+  deleteMyAvatar,
+  disableMyTwoFactor,
+  enableMyTwoFactor,
   exchangeOAuthCode,
+  exportMyAccountData,
   fetchMyProfile,
+  fetchMySessions,
+  fetchMyTokens,
   loginWithPassword,
   logoutSession,
   refreshSessionTokens,
   registerWithPassword,
+  revokeMySession,
+  revokeMyToken,
+  setupMyTwoFactor,
   startOAuthFlow,
   updateMyProfile,
+  uploadMyAvatar,
+  verifyTwoFactorChallenge,
+  type AccountDataExport,
+  type ApiTokenInfo,
+  type AuthStepResponse,
   type AuthTokensResponse,
+  type ChangeEmailRequest,
+  type ChangePasswordRequest,
+  type CreateApiTokenRequest,
+  type CreateApiTokenResponse,
+  type DeleteAccountRequest,
+  type DisableTwoFactorRequest,
   type LoginRequest,
   type OAuthProvider,
   type OAuthStartResponse,
   type RegisterRequest,
+  type TwoFactorEnableResponse,
+  type TwoFactorSetupResponse,
   type UpdateProfileRequest,
   type UserProfile,
+  type UserSessionInfo,
 } from '../api/client';
 import { usePlatform } from '../platform/context';
 
 export type AuthStatus = 'initializing' | 'authenticated' | 'unauthenticated';
 
+export type LoginStepResult =
+  | { step: 'authenticated'; user: UserProfile }
+  | { step: 'two_factor_required'; challengeToken: string };
+
 export interface AuthContextValue {
   status: AuthStatus;
   user: UserProfile | null;
   accessToken: string | null;
-  login: (payload: LoginRequest) => Promise<UserProfile>;
+  login: (payload: LoginRequest) => Promise<LoginStepResult>;
   register: (payload: RegisterRequest) => Promise<UserProfile>;
+  verifyTwoFactor: (challengeToken: string, code: string) => Promise<UserProfile>;
+  cancelTwoFactor: (challengeToken?: string | null) => Promise<void>;
   startOAuth: (provider: OAuthProvider, redirectUri?: string) => Promise<OAuthStartResponse>;
   completeOAuth: (
     provider: OAuthProvider,
     code: string,
     state: string,
     redirectUri?: string,
-  ) => Promise<UserProfile>;
+  ) => Promise<LoginStepResult>;
   logout: (logoutAll?: boolean) => Promise<void>;
   refreshProfile: () => Promise<UserProfile>;
   updateProfile: (payload: UpdateProfileRequest) => Promise<UserProfile>;
+  uploadAvatar: (file: File) => Promise<UserProfile>;
+  removeAvatar: () => Promise<UserProfile>;
+  changeEmail: (payload: ChangeEmailRequest) => Promise<UserProfile>;
+  changePassword: (payload: ChangePasswordRequest) => Promise<UserProfile>;
+  setupTwoFactor: () => Promise<TwoFactorSetupResponse>;
+  enableTwoFactor: (code: string) => Promise<TwoFactorEnableResponse>;
+  disableTwoFactor: (payload: DisableTwoFactorRequest) => Promise<UserProfile>;
+  exportAccountData: () => Promise<AccountDataExport>;
+  deleteAccount: (payload: DeleteAccountRequest) => Promise<void>;
+  listSessions: () => Promise<UserSessionInfo[]>;
+  revokeSession: (sessionId: string) => Promise<void>;
+  listTokens: () => Promise<ApiTokenInfo[]>;
+  createToken: (payload: CreateApiTokenRequest) => Promise<CreateApiTokenResponse>;
+  revokeToken: (tokenId: string) => Promise<void>;
   withAutoRefresh: <T>(operation: (token: string) => Promise<T>) => Promise<T>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export interface AuthServiceOverrides {
-  login?: (payload: LoginRequest) => Promise<AuthTokensResponse>;
+  login?: (payload: LoginRequest) => Promise<AuthStepResponse>;
   register?: (payload: RegisterRequest) => Promise<AuthTokensResponse>;
+  verifyTwoFactor?: (challengeToken: string, code: string) => Promise<AuthTokensResponse>;
+  cancelTwoFactor?: (challengeToken: string) => Promise<void>;
   refresh?: (refreshToken: string) => Promise<AuthTokensResponse>;
   logout?: (opts: {
     refreshToken?: string | null;
@@ -66,9 +116,29 @@ export interface AuthServiceOverrides {
     code: string,
     state: string,
     redirectUri?: string,
-  ) => Promise<AuthTokensResponse>;
+  ) => Promise<AuthStepResponse>;
   fetchMe?: (accessToken: string) => Promise<UserProfile>;
   updateMe?: (accessToken: string, payload: UpdateProfileRequest) => Promise<UserProfile>;
+  uploadAvatar?: (accessToken: string, file: File) => Promise<UserProfile>;
+  deleteAvatar?: (accessToken: string) => Promise<UserProfile>;
+  changeEmail?: (accessToken: string, payload: ChangeEmailRequest) => Promise<UserProfile>;
+  changePassword?: (accessToken: string, payload: ChangePasswordRequest) => Promise<UserProfile>;
+  setupTwoFactor?: (accessToken: string) => Promise<TwoFactorSetupResponse>;
+  enableTwoFactor?: (accessToken: string, code: string) => Promise<TwoFactorEnableResponse>;
+  disableTwoFactor?: (
+    accessToken: string,
+    payload: DisableTwoFactorRequest,
+  ) => Promise<UserProfile>;
+  exportAccountData?: (accessToken: string) => Promise<AccountDataExport>;
+  deleteAccount?: (accessToken: string, payload: DeleteAccountRequest) => Promise<void>;
+  listSessions?: (accessToken: string) => Promise<UserSessionInfo[]>;
+  revokeSession?: (accessToken: string, sessionId: string) => Promise<void>;
+  listTokens?: (accessToken: string) => Promise<ApiTokenInfo[]>;
+  createToken?: (
+    accessToken: string,
+    payload: CreateApiTokenRequest,
+  ) => Promise<CreateApiTokenResponse>;
+  revokeToken?: (accessToken: string, tokenId: string) => Promise<void>;
 }
 
 export function AuthProvider({
@@ -92,6 +162,13 @@ export function AuthProvider({
     () => ({
       login: services?.login ?? ((p: LoginRequest) => loginWithPassword(p)),
       register: services?.register ?? ((p: RegisterRequest) => registerWithPassword(p)),
+      verifyTwoFactor:
+        services?.verifyTwoFactor ??
+        ((challengeToken: string, code: string) =>
+          verifyTwoFactorChallenge({ challenge_token: challengeToken, code })),
+      cancelTwoFactor:
+        services?.cancelTwoFactor ??
+        ((challengeToken: string) => cancelTwoFactorChallenge(challengeToken)),
       refresh: services?.refresh ?? ((rt: string) => refreshSessionTokens(rt)),
       logout:
         services?.logout ??
@@ -108,6 +185,41 @@ export function AuthProvider({
       updateMe:
         services?.updateMe ??
         ((token: string, payload: UpdateProfileRequest) => updateMyProfile(token, payload)),
+      uploadAvatar:
+        services?.uploadAvatar ??
+        ((token: string, file: File) => uploadMyAvatar(token, file)),
+      deleteAvatar:
+        services?.deleteAvatar ?? ((token: string) => deleteMyAvatar(token)),
+      changeEmail:
+        services?.changeEmail ??
+        ((token: string, payload: ChangeEmailRequest) => changeMyEmail(token, payload)),
+      changePassword:
+        services?.changePassword ??
+        ((token: string, payload: ChangePasswordRequest) => changeMyPassword(token, payload)),
+      setupTwoFactor:
+        services?.setupTwoFactor ?? ((token: string) => setupMyTwoFactor(token)),
+      enableTwoFactor:
+        services?.enableTwoFactor ??
+        ((token: string, code: string) => enableMyTwoFactor(token, code)),
+      disableTwoFactor:
+        services?.disableTwoFactor ??
+        ((token: string, payload: DisableTwoFactorRequest) => disableMyTwoFactor(token, payload)),
+      exportAccountData:
+        services?.exportAccountData ?? ((token: string) => exportMyAccountData(token)),
+      deleteAccount:
+        services?.deleteAccount ??
+        ((token: string, payload: DeleteAccountRequest) => deleteMyAccount(token, payload)),
+      listSessions: services?.listSessions ?? ((token: string) => fetchMySessions(token)),
+      revokeSession:
+        services?.revokeSession ??
+        ((token: string, sessionId: string) => revokeMySession(token, sessionId)),
+      listTokens: services?.listTokens ?? ((token: string) => fetchMyTokens(token)),
+      createToken:
+        services?.createToken ??
+        ((token: string, payload: CreateApiTokenRequest) => createMyToken(token, payload)),
+      revokeToken:
+        services?.revokeToken ??
+        ((token: string, tokenId: string) => revokeMyToken(token, tokenId)),
     }),
     [services],
   );
@@ -161,7 +273,6 @@ export function AuthProvider({
     return job;
   }, [applyTokens, bridge, clearSession, svc]);
 
-  // Restore session seamlessly on page reload using persisted refresh_token
   useEffect(() => {
     let cancelled = false;
     const rt = bridge.getRefreshToken();
@@ -179,11 +290,9 @@ export function AuthProvider({
     return () => {
       cancelled = true;
     };
-    // Only run once on mount to restore initial session
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Proactive background JWT refresh 45s before expiration
   useEffect(() => {
     if (!expiresAtMs || status !== 'authenticated') return;
     const delayMs = Math.max(expiresAtMs - Date.now() - 45_000, 5_000);
@@ -215,17 +324,36 @@ export function AuthProvider({
     [performRefresh],
   );
 
+  const resolveAuthStep = useCallback(
+    (step: AuthStepResponse): LoginStepResult => {
+      if (step.step === 'two_factor_required') {
+        return { step: 'two_factor_required', challengeToken: step.challenge_token };
+      }
+      const authedUser = applyTokens(step);
+      return { step: 'authenticated', user: authedUser };
+    },
+    [applyTokens],
+  );
+
   const login = useCallback(
     async (payload: LoginRequest) => {
-      const tokens = await svc.login(payload);
-      return applyTokens(tokens);
+      const res = await svc.login(payload);
+      return resolveAuthStep(res);
     },
-    [applyTokens, svc],
+    [resolveAuthStep, svc],
   );
 
   const register = useCallback(
     async (payload: RegisterRequest) => {
       const tokens = await svc.register(payload);
+      return applyTokens(tokens);
+    },
+    [applyTokens, svc],
+  );
+
+  const verifyTwoFactor = useCallback(
+    async (challengeToken: string, code: string) => {
+      const tokens = await svc.verifyTwoFactor(challengeToken, code);
       return applyTokens(tokens);
     },
     [applyTokens, svc],
@@ -250,10 +378,10 @@ export function AuthProvider({
         (typeof window !== 'undefined'
           ? `${window.location.origin}/auth/callback/${provider}`
           : undefined);
-      const tokens = await svc.exchangeOAuth(provider, code, state, resolvedRedirect);
-      return applyTokens(tokens);
+      const res = await svc.exchangeOAuth(provider, code, state, resolvedRedirect);
+      return resolveAuthStep(res);
     },
-    [applyTokens, svc],
+    [resolveAuthStep, svc],
   );
 
   const logout = useCallback(
@@ -267,6 +395,19 @@ export function AuthProvider({
       }
     },
     [bridge, clearSession, svc],
+  );
+
+  const cancelTwoFactor = useCallback(
+    async (challengeToken?: string | null) => {
+      try {
+        if (challengeToken) {
+          await svc.cancelTwoFactor(challengeToken);
+        }
+      } finally {
+        await logout(false);
+      }
+    },
+    [logout, svc],
   );
 
   const refreshProfile = useCallback(async () => {
@@ -284,6 +425,101 @@ export function AuthProvider({
     [svc, withAutoRefresh],
   );
 
+  const uploadAvatar = useCallback(
+    async (file: File) => {
+      const updated = await withAutoRefresh((token) => svc.uploadAvatar(token, file));
+      setUser(updated);
+      return updated;
+    },
+    [svc, withAutoRefresh],
+  );
+
+  const removeAvatar = useCallback(async () => {
+    const updated = await withAutoRefresh((token) => svc.deleteAvatar(token));
+    setUser(updated);
+    return updated;
+  }, [svc, withAutoRefresh]);
+
+  const changeEmail = useCallback(
+    async (payload: ChangeEmailRequest) => {
+      const updated = await withAutoRefresh((token) => svc.changeEmail(token, payload));
+      setUser(updated);
+      return updated;
+    },
+    [svc, withAutoRefresh],
+  );
+
+  const changePassword = useCallback(
+    async (payload: ChangePasswordRequest) => {
+      const updated = await withAutoRefresh((token) => svc.changePassword(token, payload));
+      setUser(updated);
+      return updated;
+    },
+    [svc, withAutoRefresh],
+  );
+
+  const setupTwoFactor = useCallback(
+    () => withAutoRefresh((token) => svc.setupTwoFactor(token)),
+    [svc, withAutoRefresh],
+  );
+
+  const enableTwoFactor = useCallback(
+    async (code: string) => {
+      const res = await withAutoRefresh((token) => svc.enableTwoFactor(token, code));
+      setUser(res.user);
+      return res;
+    },
+    [svc, withAutoRefresh],
+  );
+
+  const disableTwoFactor = useCallback(
+    async (payload: DisableTwoFactorRequest) => {
+      const updated = await withAutoRefresh((token) => svc.disableTwoFactor(token, payload));
+      setUser(updated);
+      return updated;
+    },
+    [svc, withAutoRefresh],
+  );
+
+  const exportAccountData = useCallback(
+    () => withAutoRefresh((token) => svc.exportAccountData(token)),
+    [svc, withAutoRefresh],
+  );
+
+  const deleteAccount = useCallback(
+    async (payload: DeleteAccountRequest) => {
+      await withAutoRefresh((token) => svc.deleteAccount(token, payload));
+      clearSession();
+    },
+    [clearSession, svc, withAutoRefresh],
+  );
+
+  const listSessions = useCallback(
+    () => withAutoRefresh((token) => svc.listSessions(token)),
+    [svc, withAutoRefresh],
+  );
+
+  const revokeSession = useCallback(
+    (sessionId: string) => withAutoRefresh((token) => svc.revokeSession(token, sessionId)),
+    [svc, withAutoRefresh],
+  );
+
+  const listTokens = useCallback(
+    () => withAutoRefresh((token) => svc.listTokens(token)),
+    [svc, withAutoRefresh],
+  );
+
+  const createToken = useCallback(
+    (payload: CreateApiTokenRequest) =>
+      withAutoRefresh((token) => svc.createToken(token, payload)),
+    [svc, withAutoRefresh],
+  );
+
+  const revokeToken = useCallback(
+    (tokenId: string) => withAutoRefresh((token) => svc.revokeToken(token, tokenId)),
+    [svc, withAutoRefresh],
+  );
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
@@ -291,24 +527,56 @@ export function AuthProvider({
       accessToken,
       login,
       register,
+      verifyTwoFactor,
+      cancelTwoFactor,
       startOAuth,
       completeOAuth,
       logout,
       refreshProfile,
       updateProfile,
+      uploadAvatar,
+      removeAvatar,
+      changeEmail,
+      changePassword,
+      setupTwoFactor,
+      enableTwoFactor,
+      disableTwoFactor,
+      exportAccountData,
+      deleteAccount,
+      listSessions,
+      revokeSession,
+      listTokens,
+      createToken,
+      revokeToken,
       withAutoRefresh,
     }),
     [
       accessToken,
+      cancelTwoFactor,
+      changeEmail,
+      changePassword,
       completeOAuth,
+      createToken,
+      deleteAccount,
+      disableTwoFactor,
+      enableTwoFactor,
+      exportAccountData,
+      listSessions,
+      listTokens,
       login,
       logout,
       refreshProfile,
       register,
+      removeAvatar,
+      revokeSession,
+      revokeToken,
+      setupTwoFactor,
       startOAuth,
       status,
       updateProfile,
+      uploadAvatar,
       user,
+      verifyTwoFactor,
       withAutoRefresh,
     ],
   );
