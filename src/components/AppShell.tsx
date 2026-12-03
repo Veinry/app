@@ -107,7 +107,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const discoverActive = pathname.startsWith('/discover/');
 
   return (
-    <div className="mc-grid-backdrop flex min-h-screen flex-col text-main">
+    <div className="mc-grid-backdrop flex min-h-screen flex-col overflow-x-clip text-main">
       {/* Desktop / Tablet Top Navbar (Hidden completely on Mobile) */}
       <header className="sticky top-0 z-30 hidden border-b-2 border-border bg-sidebar/95 backdrop-blur-xs shadow-[0_4px_0_rgba(8,11,16,0.55)] md:block">
         <div className="mx-auto grid h-16 max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-4 px-6">
@@ -150,8 +150,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                 aria-hidden={!discoverOpen}
                 className={`mc-panel absolute left-1/2 top-full z-40 mt-2 w-60 -translate-x-1/2 p-2 origin-top transition-all duration-150 ease-out ${
                   discoverOpen
-                    ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
-                    : 'pointer-events-none -translate-y-1.5 scale-95 opacity-0'
+                    ? 'visible pointer-events-auto translate-y-0 scale-100 opacity-100'
+                    : 'invisible pointer-events-none -translate-y-1.5 scale-95 opacity-0'
                 }`}
               >
                 <div className="space-y-1">
@@ -261,8 +261,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                   aria-hidden={!userMenuOpen}
                   className={`mc-panel absolute right-0 top-full z-40 mt-2 w-56 p-2 origin-top-right transition-all duration-150 ease-out ${
                     userMenuOpen
-                      ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
-                      : 'pointer-events-none -translate-y-1.5 scale-95 opacity-0'
+                      ? 'visible pointer-events-auto translate-y-0 scale-100 opacity-100'
+                      : 'invisible pointer-events-none -translate-y-1.5 scale-95 opacity-0'
                   }`}
                 >
                   {/* Section 1: Profile & Settings */}
