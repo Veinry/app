@@ -95,6 +95,20 @@
     0 0 0 2px rgba(94, 178, 229, 0.25);
 }
 
+.mc-input-error {
+  border-color: var(--status-err) !important;
+  box-shadow:
+    inset 0 2px 0 rgba(8, 11, 16, 0.65),
+    0 0 0 2px rgba(248, 113, 113, 0.22);
+}
+
+.mc-input-error:focus {
+  border-color: var(--status-err) !important;
+  box-shadow:
+    inset 0 2px 0 rgba(8, 11, 16, 0.65),
+    0 0 0 2px rgba(248, 113, 113, 0.35);
+}
+
 /* Tactile Minecraft push-button: raised lip on top, thick dark lip on bottom, depresses on active */
 .mc-btn {
   display: inline-flex;

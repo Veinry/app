@@ -6,6 +6,13 @@ import {
   type OAuthProviderInfo,
 } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import {
+  FieldError,
+  fieldInvalidClass,
+  validateEmailField,
+  validatePasswordField,
+  validateUsernameField,
+} from '../components/FormFieldError';
 import { useRouter } from '../router/Router';
 
 const PROVIDER_META: Record<
@@ -55,6 +62,7 @@ export function LoginPage({
   const [submitting, setSubmitting] = useState(false);
   const [oauthBusy, setOauthBusy] = useState<OAuthProvider | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const nextParam = searchParams.get('next');
 
@@ -81,13 +89,42 @@ export function LoginPage({
     };
   }, [providersLoader]);
 
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    const nextErrors: Record<string, string> = {};
+    if (mode === 'login') {
+      if (!identifier.trim()) nextErrors.identifier = 'Username or email is required.';
+      if (!password) nextErrors.password = 'Password is required.';
+    } else {
+      const uErr = validateUsernameField(username);
+      if (uErr) nextErrors.username = uErr;
+      const eErr = validateEmailField(email);
+      if (eErr) nextErrors.email = eErr;
+      const pErr = validatePasswordField(password);
+      if (pErr) nextErrors.password = pErr;
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      return;
+    }
+
+    setFieldErrors({});
     setSubmitting(true);
     try {
       if (mode === 'login') {
-        const result = await login({ identifier, password });
+        const result = await login({ identifier: identifier.trim(), password });
         if (result.step === 'two_factor_required') {
           setChallengeToken(result.challengeToken);
           setTwoFactorCode('');
@@ -97,8 +134,8 @@ export function LoginPage({
         navigate(nextParam || `/user/${result.user.username}`, { replace: true });
       } else {
         const authedUser = await register({
-          username,
-          email,
+          username: username.trim(),
+          email: email.trim(),
           password,
         });
         navigate(nextParam || `/user/${authedUser.username}`, { replace: true });
@@ -114,9 +151,20 @@ export function LoginPage({
     e.preventDefault();
     if (!challengeToken) return;
     setError(null);
+
+    if (!twoFactorCode.trim()) {
+      setFieldErrors({
+        twoFactorCode: useBackupCode
+          ? 'Backup recovery code is required.'
+          : '6-digit verification code is required.',
+      });
+      return;
+    }
+
+    setFieldErrors({});
     setSubmitting(true);
     try {
-      const authedUser = await verifyTwoFactor(challengeToken, twoFactorCode);
+      const authedUser = await verifyTwoFactor(challengeToken, twoFactorCode.trim());
       navigate(nextParam || `/user/${authedUser.username}`, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid verification code');
@@ -132,6 +180,7 @@ export function LoginPage({
     setUseBackupCode(false);
     setPassword('');
     setError(null);
+    setFieldErrors({});
     try {
       await cancelTwoFactor(token);
     } catch {
@@ -193,7 +242,7 @@ export function LoginPage({
             </div>
           )}
 
-          <form onSubmit={(e) => void handleVerifyTwoFactor(e)} className="space-y-4">
+          <form noValidate onSubmit={(e) => void handleVerifyTwoFactor(e)} className="space-y-4">
             <div>
               <label
                 className="block font-mono text-base font-bold text-muted"
@@ -204,13 +253,17 @@ export function LoginPage({
               <input
                 id="login-2fa-code"
                 type="text"
-                required
                 autoFocus
+                aria-invalid={Boolean(fieldErrors.twoFactorCode)}
                 value={twoFactorCode}
-                onChange={(e) => setTwoFactorCode(e.target.value)}
+                onChange={(e) => {
+                  setTwoFactorCode(e.target.value);
+                  clearFieldError('twoFactorCode');
+                }}
                 placeholder={useBackupCode ? 'ABCD-EFGH' : '123456'}
-                className="mc-input mt-1 w-full px-3 py-2 font-mono text-base placeholder:text-muted/60"
+                className={`mc-input mt-1 w-full px-3 py-2 font-mono text-base placeholder:text-muted/60 ${fieldInvalidClass(Boolean(fieldErrors.twoFactorCode))}`}
               />
+              <FieldError message={fieldErrors.twoFactorCode} />
             </div>
 
             <button
@@ -231,6 +284,7 @@ export function LoginPage({
                 onClick={() => {
                   setUseBackupCode((prev) => !prev);
                   setTwoFactorCode('');
+                  setFieldErrors({});
                   setError(null);
                 }}
                 className="cursor-pointer text-center text-base font-medium text-accent hover:underline"
@@ -267,6 +321,7 @@ export function LoginPage({
             onClick={() => {
               setMode('login');
               setError(null);
+              setFieldErrors({});
             }}
             className={`cursor-pointer py-2 text-base transition ${
               mode === 'login' ? 'mc-btn text-main' : 'text-muted hover:text-main'
@@ -279,6 +334,7 @@ export function LoginPage({
             onClick={() => {
               setMode('register');
               setError(null);
+              setFieldErrors({});
             }}
             className={`cursor-pointer py-2 text-base transition ${
               mode === 'register' ? 'mc-btn text-main' : 'text-muted hover:text-main'
@@ -297,7 +353,7 @@ export function LoginPage({
           </div>
         )}
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
+        <form noValidate onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
           {mode === 'login' ? (
             <div>
               <label
@@ -309,12 +365,16 @@ export function LoginPage({
               <input
                 id="login-identifier"
                 type="text"
-                required
+                aria-invalid={Boolean(fieldErrors.identifier)}
                 value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="crafter_01 or you@example.com"
-                className="mc-input mt-1 w-full px-3 py-2 text-base placeholder:text-muted/60"
+                onChange={(e) => {
+                  setIdentifier(e.target.value);
+                  clearFieldError('identifier');
+                }}
+                placeholder="Username or email"
+                className={`mc-input mt-1 w-full px-3 py-2 text-base placeholder:text-muted/60 ${fieldInvalidClass(Boolean(fieldErrors.identifier))}`}
               />
+              <FieldError message={fieldErrors.identifier} />
             </div>
           ) : (
             <>
@@ -328,14 +388,16 @@ export function LoginPage({
                 <input
                   id="reg-username"
                   type="text"
-                  required
-                  minLength={3}
-                  maxLength={32}
+                  aria-invalid={Boolean(fieldErrors.username)}
                   value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="cobalt_crafter"
-                  className="mc-input mt-1 w-full px-3 py-2 font-mono text-base placeholder:text-muted/60"
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    clearFieldError('username');
+                  }}
+                  placeholder="Enter username"
+                  className={`mc-input mt-1 w-full px-3 py-2 font-mono text-base placeholder:text-muted/60 ${fieldInvalidClass(Boolean(fieldErrors.username))}`}
                 />
+                <FieldError message={fieldErrors.username} />
               </div>
               <div>
                 <label
@@ -347,12 +409,16 @@ export function LoginPage({
                 <input
                   id="reg-email"
                   type="email"
-                  required
+                  aria-invalid={Boolean(fieldErrors.email)}
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    clearFieldError('email');
+                  }}
                   placeholder="you@example.com"
-                  className="mc-input mt-1 w-full px-3 py-2 text-base placeholder:text-muted/60"
+                  className={`mc-input mt-1 w-full px-3 py-2 text-base placeholder:text-muted/60 ${fieldInvalidClass(Boolean(fieldErrors.email))}`}
                 />
+                <FieldError message={fieldErrors.email} />
               </div>
             </>
           )}
@@ -367,13 +433,16 @@ export function LoginPage({
             <input
               id="auth-password"
               type="password"
-              required
-              minLength={8}
+              aria-invalid={Boolean(fieldErrors.password)}
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                clearFieldError('password');
+              }}
               placeholder="Minimum 8 characters"
-              className="mc-input mt-1 w-full px-3 py-2 text-base placeholder:text-muted/60"
+              className={`mc-input mt-1 w-full px-3 py-2 text-base placeholder:text-muted/60 ${fieldInvalidClass(Boolean(fieldErrors.password))}`}
             />
+            <FieldError message={fieldErrors.password} />
           </div>
 
           <button

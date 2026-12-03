@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { KeyRound, ShieldCheck } from 'lucide-react';
 import type { OAuthProvider } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { FieldError, fieldInvalidClass } from '../components/FormFieldError';
 import { Link, useRouter } from '../router/Router';
 
 function isOAuthProvider(value: string): value is OAuthProvider {
@@ -12,6 +13,7 @@ export function OAuthCallbackPage({ providerSlug }: { providerSlug: string }) {
   const { completeOAuth, verifyTwoFactor, cancelTwoFactor } = useAuth();
   const { searchParams, navigate } = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [useBackupCode, setUseBackupCode] = useState(false);
@@ -70,9 +72,20 @@ export function OAuthCallbackPage({ providerSlug }: { providerSlug: string }) {
     e.preventDefault();
     if (!challengeToken) return;
     setError(null);
+
+    if (!twoFactorCode.trim()) {
+      setCodeError(
+        useBackupCode
+          ? 'Backup recovery code is required.'
+          : '6-digit verification code is required.',
+      );
+      return;
+    }
+
+    setCodeError(null);
     setSubmitting(true);
     try {
-      const authedUser = await verifyTwoFactor(challengeToken, twoFactorCode);
+      const authedUser = await verifyTwoFactor(challengeToken, twoFactorCode.trim());
       redirectAfterLogin(authedUser.username);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid verification code.');
@@ -86,6 +99,7 @@ export function OAuthCallbackPage({ providerSlug }: { providerSlug: string }) {
     setChallengeToken(null);
     setTwoFactorCode('');
     setUseBackupCode(false);
+    setCodeError(null);
     setError(null);
     try {
       await cancelTwoFactor(token);
@@ -122,7 +136,7 @@ export function OAuthCallbackPage({ providerSlug }: { providerSlug: string }) {
               {error}
             </div>
           )}
-          <form onSubmit={(e) => void handleVerifyTwoFactor(e)} className="space-y-4">
+          <form noValidate onSubmit={(e) => void handleVerifyTwoFactor(e)} className="space-y-4">
             <div>
               <label
                 className="block font-mono text-base font-bold text-muted"
@@ -133,13 +147,17 @@ export function OAuthCallbackPage({ providerSlug }: { providerSlug: string }) {
               <input
                 id="oauth-2fa-code"
                 type="text"
-                required
                 autoFocus
+                aria-invalid={Boolean(codeError)}
                 value={twoFactorCode}
-                onChange={(e) => setTwoFactorCode(e.target.value)}
+                onChange={(e) => {
+                  setTwoFactorCode(e.target.value);
+                  setCodeError(null);
+                }}
                 placeholder={useBackupCode ? 'ABCD-EFGH' : '123456'}
-                className="mc-input mt-1 w-full px-3 py-2 font-mono text-base"
+                className={`mc-input mt-1 w-full px-3 py-2 font-mono text-base ${fieldInvalidClass(Boolean(codeError))}`}
               />
+              <FieldError message={codeError} />
             </div>
             <button
               type="submit"
@@ -159,6 +177,7 @@ export function OAuthCallbackPage({ providerSlug }: { providerSlug: string }) {
                 onClick={() => {
                   setUseBackupCode((prev) => !prev);
                   setTwoFactorCode('');
+                  setCodeError(null);
                   setError(null);
                 }}
                 className="cursor-pointer text-center text-base font-medium text-accent hover:underline"

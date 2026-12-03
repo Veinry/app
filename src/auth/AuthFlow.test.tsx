@@ -78,6 +78,16 @@ describe('Public User Profile (/user/:username), Settings Sidebar, Security (Ema
     expect(screen.queryByLabelText(/Display Name/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText('Username').className).toContain('text-base');
     expect(screen.getByLabelText('Password').className).toContain('text-base');
+
+    // Custom inline validation instead of native HTML alerts
+    const regForm = screen.getByLabelText('Username').closest('form')!;
+    expect(regForm).toHaveAttribute('novalidate');
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'invalid-email' } });
+    fireEvent.submit(regForm);
+    expect(screen.getByText('Username is required.')).toBeInTheDocument();
+    expect(screen.getByText('Please enter a valid email address.')).toBeInTheDocument();
+    expect(screen.getByText('Password is required.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('supports backup code toggle and cancelling 2FA back to Sign In without looping', async () => {
@@ -466,7 +476,7 @@ describe('Public User Profile (/user/:username), Settings Sidebar, Security (Ema
     );
     expect(within(mobileAccMenu).getByRole('menuitem', { name: 'Revenue' })).toHaveAttribute(
       'href',
-      '/dashboard/revenue',
+      '/creator/revenue',
     );
     expect(within(mobileAccMenu).getByRole('menuitem', { name: 'Sign Out' })).toBeInTheDocument();
 

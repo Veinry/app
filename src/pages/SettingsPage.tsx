@@ -24,6 +24,15 @@ import type {
   UserSessionInfo,
 } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import {
+  FieldError,
+  fieldInvalidClass,
+  validateEmailField,
+  validatePasswordField,
+  validateRequiredLength,
+  validateUsernameField,
+} from '../components/FormFieldError';
+import { SelectInput } from '../components/CustomInputs';
 import { StatusBadge } from '../components/StatusBadge';
 import { Link, useRouter } from '../router/Router';
 
@@ -55,6 +64,7 @@ function ProfileSettingsPanel() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -65,6 +75,15 @@ function ProfileSettingsPanel() {
   }, [user]);
 
   if (!user) return null;
+
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
 
   const initials = user.username.slice(0, 2).toUpperCase();
   const nextUsernameChangeAt = user.next_username_change_at
@@ -79,13 +98,29 @@ function ProfileSettingsPanel() {
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    setSaving(true);
     setSavedMessage(null);
     setError(null);
+
+    const nextErrors: Record<string, string> = {};
+    if (!isUsernameLocked) {
+      const uErr = validateUsernameField(username);
+      if (uErr) nextErrors.username = uErr;
+    }
+    if (bio.trim().length > 500) {
+      nextErrors.bio = 'Bio cannot exceed 500 characters.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      return;
+    }
+
+    setFieldErrors({});
+    setSaving(true);
     try {
       await updateProfile({
-        username: isUsernameLocked ? undefined : username,
-        bio,
+        username: isUsernameLocked ? undefined : username.trim(),
+        bio: bio.trim(),
       });
       setSavedMessage('Profile saved.');
     } catch (err) {
@@ -213,7 +248,7 @@ function ProfileSettingsPanel() {
       </div>
 
       {/* Username & Bio Form */}
-      <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
+      <form noValidate onSubmit={(e) => void handleSave(e)} className="space-y-4">
         <div>
           <label
             className="block font-mono text-base font-bold text-muted"
@@ -224,14 +259,16 @@ function ProfileSettingsPanel() {
           <input
             id="settings-username"
             type="text"
-            required
-            minLength={3}
-            maxLength={32}
             disabled={isUsernameLocked}
+            aria-invalid={Boolean(fieldErrors.username)}
             value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            className="mc-input mt-1 w-full px-3 py-2 font-mono text-base disabled:cursor-not-allowed disabled:opacity-60"
+            onChange={(e) => {
+              setUsername(e.target.value);
+              clearFieldError('username');
+            }}
+            className={`mc-input mt-1 w-full px-3 py-2 font-mono text-base disabled:cursor-not-allowed disabled:opacity-60 ${fieldInvalidClass(Boolean(fieldErrors.username))}`}
           />
+          <FieldError message={fieldErrors.username} />
           <p className="mt-1.5 text-sm text-muted">
             {isUsernameLocked && nextUsernameChangeAt
               ? `Username can only be changed once every 90 days. Next change available on ${nextUsernameChangeAt.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })} (in ${remainingDays} day${remainingDays === 1 ? '' : 's'}).`
@@ -249,12 +286,16 @@ function ProfileSettingsPanel() {
           <textarea
             id="settings-bio"
             rows={4}
-            maxLength={500}
+            aria-invalid={Boolean(fieldErrors.bio)}
             value={bio}
-            onChange={(e) => setBio(e.target.value)}
+            onChange={(e) => {
+              setBio(e.target.value);
+              clearFieldError('bio');
+            }}
             placeholder="Tell Bedrock players about your shaders, resource packs, or add-ons..."
-            className="mc-input mt-1 w-full px-3 py-2 text-base placeholder:text-muted/60"
+            className={`mc-input mt-1 w-full px-3 py-2 text-base placeholder:text-muted/60 ${fieldInvalidClass(Boolean(fieldErrors.bio))}`}
           />
+          <FieldError message={fieldErrors.bio} />
         </div>
 
         <div className="flex justify-end">
@@ -320,6 +361,7 @@ function SecuritySettingsPanel() {
 
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (user?.email) {
@@ -364,14 +406,37 @@ function SecuritySettingsPanel() {
 
   if (!user) return null;
 
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
   const handleChangeEmail = async (e: FormEvent) => {
     e.preventDefault();
     setMessage(null);
     setError(null);
+
+    const nextErrors: Record<string, string> = {};
+    const emailErr = validateEmailField(newEmail);
+    if (emailErr) nextErrors.newEmail = emailErr;
+    if (user.has_password && !emailCurrentPassword) {
+      nextErrors.emailCurrentPassword = 'Current password is required.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      return;
+    }
+
+    setFieldErrors({});
     setSavingEmail(true);
     try {
       await changeEmail({
-        email: newEmail,
+        email: newEmail.trim(),
         current_password: user.has_password ? emailCurrentPassword : null,
       });
       setEmailCurrentPassword('');
@@ -388,11 +453,24 @@ function SecuritySettingsPanel() {
     setMessage(null);
     setError(null);
 
-    if (newPassword !== confirmPassword) {
-      setError('New password and confirmation do not match.');
+    const nextErrors: Record<string, string> = {};
+    if (user.has_password && !currentPassword) {
+      nextErrors.currentPassword = 'Current password is required.';
+    }
+    const newPwErr = validatePasswordField(newPassword, 'New password', 8);
+    if (newPwErr) nextErrors.newPassword = newPwErr;
+    if (!confirmPassword) {
+      nextErrors.confirmPassword = 'Please confirm your new password.';
+    } else if (newPassword !== confirmPassword) {
+      nextErrors.confirmPassword = 'New password and confirmation do not match.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
       return;
     }
 
+    setFieldErrors({});
     setSavingPassword(true);
     try {
       await changePassword({
@@ -413,6 +491,7 @@ function SecuritySettingsPanel() {
   const handleStartTwoFactorSetup = async () => {
     setMessage(null);
     setError(null);
+    setFieldErrors({});
     setBusyTwoFactor(true);
     try {
       const setup = await setupTwoFactor();
@@ -435,9 +514,17 @@ function SecuritySettingsPanel() {
     e.preventDefault();
     setMessage(null);
     setError(null);
+
+    const trimmedCode = twoFactorEnableCode.trim();
+    if (!/^\d{6}$/.test(trimmedCode)) {
+      setFieldErrors({ twoFactorEnableCode: 'Enter a valid 6-digit verification code.' });
+      return;
+    }
+
+    setFieldErrors({});
     setBusyTwoFactor(true);
     try {
-      const res = await enableTwoFactor(twoFactorEnableCode);
+      const res = await enableTwoFactor(trimmedCode);
       setTwoFactorSetup(null);
       setTwoFactorEnableCode('');
       setRecoveryCodes(res.recovery_codes);
@@ -469,6 +556,13 @@ function SecuritySettingsPanel() {
     e.preventDefault();
     setMessage(null);
     setError(null);
+
+    if (!disablePassword) {
+      setFieldErrors({ disablePassword: 'Current password is required to disable 2FA.' });
+      return;
+    }
+
+    setFieldErrors({});
     setBusyTwoFactor(true);
     try {
       await disableTwoFactor({
@@ -515,12 +609,32 @@ function SecuritySettingsPanel() {
     e.preventDefault();
     setMessage(null);
     setError(null);
+
+    const nextErrors: Record<string, string> = {};
+    if (!deleteUsername.trim()) {
+      nextErrors.deleteUsername = 'Please enter your username to confirm.';
+    } else if (deleteUsername.trim() !== user.username) {
+      nextErrors.deleteUsername = 'Username does not match your account username.';
+    }
+    if (user.has_password && !deletePassword) {
+      nextErrors.deletePassword = 'Current password is required.';
+    }
+    if (user.totp_enabled && !deleteTotpCode.trim()) {
+      nextErrors.deleteTotpCode = 'Two-factor verification or recovery code is required.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      return;
+    }
+
+    setFieldErrors({});
     setDeletingAccount(true);
     try {
       await deleteAccount({
-        confirm_username: deleteUsername,
+        confirm_username: deleteUsername.trim(),
         current_password: user.has_password ? deletePassword : null,
-        totp_code: user.totp_enabled ? deleteTotpCode : null,
+        totp_code: user.totp_enabled ? deleteTotpCode.trim() : null,
       });
       navigate('/login', { replace: true });
     } catch (err) {
@@ -581,7 +695,7 @@ function SecuritySettingsPanel() {
           }`}
         >
           <div className="overflow-hidden">
-            <form onSubmit={(e) => void handleChangeEmail(e)}>
+            <form noValidate onSubmit={(e) => void handleChangeEmail(e)}>
               <fieldset disabled={!emailOpen} className="space-y-4 border-t-2 border-border pt-4">
                 <div>
                   <label className="block font-mono text-base font-bold text-muted" htmlFor="sec-new-email">
@@ -590,12 +704,16 @@ function SecuritySettingsPanel() {
                   <input
                     id="sec-new-email"
                     type="email"
-                    required
+                    aria-invalid={Boolean(fieldErrors.newEmail)}
                     value={newEmail}
-                    onChange={(e) => setNewEmail(e.target.value)}
+                    onChange={(e) => {
+                      setNewEmail(e.target.value);
+                      clearFieldError('newEmail');
+                    }}
                     placeholder="you@example.com"
-                    className="mc-input mt-1 w-full px-3 py-2 text-base"
+                    className={`mc-input mt-1 w-full px-3 py-2 text-base ${fieldInvalidClass(Boolean(fieldErrors.newEmail))}`}
                   />
+                  <FieldError message={fieldErrors.newEmail} />
                 </div>
 
                 {user.has_password && (
@@ -609,11 +727,15 @@ function SecuritySettingsPanel() {
                     <input
                       id="sec-email-pw"
                       type="password"
-                      required
+                      aria-invalid={Boolean(fieldErrors.emailCurrentPassword)}
                       value={emailCurrentPassword}
-                      onChange={(e) => setEmailCurrentPassword(e.target.value)}
-                      className="mc-input mt-1 w-full px-3 py-2 text-base"
+                      onChange={(e) => {
+                        setEmailCurrentPassword(e.target.value);
+                        clearFieldError('emailCurrentPassword');
+                      }}
+                      className={`mc-input mt-1 w-full px-3 py-2 text-base ${fieldInvalidClass(Boolean(fieldErrors.emailCurrentPassword))}`}
                     />
+                    <FieldError message={fieldErrors.emailCurrentPassword} />
                   </div>
                 )}
 
@@ -661,7 +783,7 @@ function SecuritySettingsPanel() {
           }`}
         >
           <div className="overflow-hidden">
-            <form onSubmit={(e) => void handleChangePassword(e)}>
+            <form noValidate onSubmit={(e) => void handleChangePassword(e)}>
               <fieldset disabled={!passwordOpen} className="space-y-4 border-t-2 border-border pt-4">
                 {user.has_password && (
                   <div>
@@ -674,11 +796,15 @@ function SecuritySettingsPanel() {
                     <input
                       id="sec-current-pw"
                       type="password"
-                      required
+                      aria-invalid={Boolean(fieldErrors.currentPassword)}
                       value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                      className="mc-input mt-1 w-full px-3 py-2 text-base"
+                      onChange={(e) => {
+                        setCurrentPassword(e.target.value);
+                        clearFieldError('currentPassword');
+                      }}
+                      className={`mc-input mt-1 w-full px-3 py-2 text-base ${fieldInvalidClass(Boolean(fieldErrors.currentPassword))}`}
                     />
+                    <FieldError message={fieldErrors.currentPassword} />
                   </div>
                 )}
 
@@ -692,13 +818,16 @@ function SecuritySettingsPanel() {
                   <input
                     id="sec-new-pw"
                     type="password"
-                    required
-                    minLength={8}
+                    aria-invalid={Boolean(fieldErrors.newPassword)}
                     value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
+                    onChange={(e) => {
+                      setNewPassword(e.target.value);
+                      clearFieldError('newPassword');
+                    }}
                     placeholder="Minimum 8 characters"
-                    className="mc-input mt-1 w-full px-3 py-2 text-base"
+                    className={`mc-input mt-1 w-full px-3 py-2 text-base ${fieldInvalidClass(Boolean(fieldErrors.newPassword))}`}
                   />
+                  <FieldError message={fieldErrors.newPassword} />
                 </div>
 
                 <div>
@@ -711,12 +840,15 @@ function SecuritySettingsPanel() {
                   <input
                     id="sec-confirm-pw"
                     type="password"
-                    required
-                    minLength={8}
+                    aria-invalid={Boolean(fieldErrors.confirmPassword)}
                     value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="mc-input mt-1 w-full px-3 py-2 text-base"
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      clearFieldError('confirmPassword');
+                    }}
+                    className={`mc-input mt-1 w-full px-3 py-2 text-base ${fieldInvalidClass(Boolean(fieldErrors.confirmPassword))}`}
                   />
+                  <FieldError message={fieldErrors.confirmPassword} />
                 </div>
 
                 <div className="flex justify-end">
@@ -809,6 +941,7 @@ function SecuritySettingsPanel() {
           </div>
         ) : user.has_password ? (
           <form
+            noValidate
             onSubmit={(e) => void handleDisableTwoFactor(e)}
             className="mc-slot space-y-3 p-4"
           >
@@ -823,12 +956,16 @@ function SecuritySettingsPanel() {
               <input
                 id="sec-disable-2fa-pw"
                 type="password"
-                required
+                aria-invalid={Boolean(fieldErrors.disablePassword)}
                 value={disablePassword}
-                onChange={(e) => setDisablePassword(e.target.value)}
+                onChange={(e) => {
+                  setDisablePassword(e.target.value);
+                  clearFieldError('disablePassword');
+                }}
                 placeholder="Enter your password to disable 2FA"
-                className="mc-input mt-1 w-full px-3 py-2 text-base"
+                className={`mc-input mt-1 w-full px-3 py-2 text-base ${fieldInvalidClass(Boolean(fieldErrors.disablePassword))}`}
               />
+              <FieldError message={fieldErrors.disablePassword} />
             </div>
             <div className="flex justify-end">
               <button
@@ -910,7 +1047,7 @@ function SecuritySettingsPanel() {
             </button>
           </div>
         ) : (
-          <form onSubmit={(e) => void handleDeleteAccount(e)} className="space-y-4 pt-2">
+          <form noValidate onSubmit={(e) => void handleDeleteAccount(e)} className="space-y-4 pt-2">
             <div>
               <label
                 className="block font-mono text-base font-bold text-muted"
@@ -921,12 +1058,16 @@ function SecuritySettingsPanel() {
               <input
                 id="sec-delete-username"
                 type="text"
-                required
+                aria-invalid={Boolean(fieldErrors.deleteUsername)}
                 value={deleteUsername}
-                onChange={(e) => setDeleteUsername(e.target.value)}
+                onChange={(e) => {
+                  setDeleteUsername(e.target.value);
+                  clearFieldError('deleteUsername');
+                }}
                 placeholder={user.username}
-                className="mc-input mt-1 w-full px-3 py-2 font-mono text-base"
+                className={`mc-input mt-1 w-full px-3 py-2 font-mono text-base ${fieldInvalidClass(Boolean(fieldErrors.deleteUsername))}`}
               />
+              <FieldError message={fieldErrors.deleteUsername} />
             </div>
 
             {user.has_password && (
@@ -940,11 +1081,15 @@ function SecuritySettingsPanel() {
                 <input
                   id="sec-delete-pw"
                   type="password"
-                  required
+                  aria-invalid={Boolean(fieldErrors.deletePassword)}
                   value={deletePassword}
-                  onChange={(e) => setDeletePassword(e.target.value)}
-                  className="mc-input mt-1 w-full px-3 py-2 text-base"
+                  onChange={(e) => {
+                    setDeletePassword(e.target.value);
+                    clearFieldError('deletePassword');
+                  }}
+                  className={`mc-input mt-1 w-full px-3 py-2 text-base ${fieldInvalidClass(Boolean(fieldErrors.deletePassword))}`}
                 />
+                <FieldError message={fieldErrors.deletePassword} />
               </div>
             )}
 
@@ -959,12 +1104,16 @@ function SecuritySettingsPanel() {
                 <input
                   id="sec-delete-2fa"
                   type="text"
-                  required
+                  aria-invalid={Boolean(fieldErrors.deleteTotpCode)}
                   value={deleteTotpCode}
-                  onChange={(e) => setDeleteTotpCode(e.target.value)}
+                  onChange={(e) => {
+                    setDeleteTotpCode(e.target.value);
+                    clearFieldError('deleteTotpCode');
+                  }}
                   placeholder="123456 or recovery code"
-                  className="mc-input mt-1 w-full px-3 py-2 font-mono text-base"
+                  className={`mc-input mt-1 w-full px-3 py-2 font-mono text-base ${fieldInvalidClass(Boolean(fieldErrors.deleteTotpCode))}`}
                 />
+                <FieldError message={fieldErrors.deleteTotpCode} />
               </div>
             )}
 
@@ -1039,7 +1188,7 @@ function SecuritySettingsPanel() {
               </div>
             )}
 
-            <form onSubmit={(e) => void handleEnableTwoFactor(e)} className="space-y-4">
+            <form noValidate onSubmit={(e) => void handleEnableTwoFactor(e)} className="space-y-4">
               <div className="flex flex-col items-center gap-3 text-center">
                 <img
                   src={`data:image/svg+xml;utf8,${encodeURIComponent(twoFactorSetup.qr_svg)}`}
@@ -1067,13 +1216,17 @@ function SecuritySettingsPanel() {
                 <input
                   id="sec-2fa-enable-code"
                   type="text"
-                  required
                   autoFocus
+                  aria-invalid={Boolean(fieldErrors.twoFactorEnableCode)}
                   value={twoFactorEnableCode}
-                  onChange={(e) => setTwoFactorEnableCode(e.target.value)}
+                  onChange={(e) => {
+                    setTwoFactorEnableCode(e.target.value);
+                    clearFieldError('twoFactorEnableCode');
+                  }}
                   placeholder="123456"
-                  className="mc-input mt-1 w-full px-3 py-2 font-mono text-base"
+                  className={`mc-input mt-1 w-full px-3 py-2 font-mono text-base ${fieldInvalidClass(Boolean(fieldErrors.twoFactorEnableCode))}`}
                 />
+                <FieldError message={fieldErrors.twoFactorEnableCode} />
               </div>
 
               <div className="flex flex-wrap justify-end gap-2.5 pt-2">
@@ -1233,6 +1386,7 @@ function TokensSettingsPanel() {
   const [creating, setCreating] = useState(false);
   const [newTokenPlain, setNewTokenPlain] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [nameError, setNameError] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -1254,13 +1408,21 @@ function TokensSettingsPanel() {
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
-    setCreating(true);
     setError(null);
     setNewTokenPlain(null);
+
+    const trimmedErr = validateRequiredLength(name, 'Token name', 1, 64);
+    if (trimmedErr) {
+      setNameError(trimmedErr);
+      return;
+    }
+
+    setNameError(null);
+    setCreating(true);
     try {
       const parsedDays = expiresInDays.trim() ? Number(expiresInDays) : null;
       const res = await createToken({
-        name,
+        name: name.trim(),
         expires_in_days: Number.isFinite(parsedDays) ? parsedDays : null,
       });
       setTokens((prev) => [res.token, ...prev]);
@@ -1317,8 +1479,9 @@ function TokensSettingsPanel() {
       )}
 
       <form
+        noValidate
         onSubmit={(e) => void handleCreate(e)}
-        className="mc-panel-muted grid gap-4 p-4 sm:grid-cols-[1fr_180px_auto] sm:items-end"
+        className="mc-panel-muted grid gap-4 p-4 sm:grid-cols-[1fr_180px_auto] sm:items-start"
       >
         <div>
           <label className="block font-mono text-sm font-bold text-muted" htmlFor="token-name">
@@ -1327,34 +1490,40 @@ function TokensSettingsPanel() {
           <input
             id="token-name"
             type="text"
-            required
-            maxLength={64}
+            aria-invalid={Boolean(nameError)}
             value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Veinry CLI Laptop"
-            className="mc-input mt-1 w-full px-3 py-2 text-base"
+            onChange={(e) => {
+              setName(e.target.value);
+              setNameError(null);
+            }}
+            placeholder="Enter token name"
+            className={`mc-input mt-1 w-full px-3 py-2 text-base ${fieldInvalidClass(Boolean(nameError))}`}
           />
+          <FieldError message={nameError} />
         </div>
         <div>
           <label className="block font-mono text-sm font-bold text-muted" htmlFor="token-expiry">
             Expires (Days)
           </label>
-          <select
-            id="token-expiry"
-            value={expiresInDays}
-            onChange={(e) => setExpiresInDays(e.target.value)}
-            className="mc-input mt-1 w-full px-3 py-2 font-mono text-base"
-          >
-            <option value="30">30 days</option>
-            <option value="90">90 days</option>
-            <option value="365">1 year</option>
-            <option value="">No expiration</option>
-          </select>
+          <div className="mt-1">
+            <SelectInput
+              id="token-expiry"
+              ariaLabel="Expires (Days)"
+              value={expiresInDays}
+              onChange={(val) => setExpiresInDays(val)}
+              options={[
+                { value: '30', label: '30 days' },
+                { value: '90', label: '90 days' },
+                { value: '365', label: '1 year' },
+                { value: '', label: 'No expiration' },
+              ]}
+            />
+          </div>
         </div>
         <button
           type="submit"
           disabled={creating}
-          className="mc-btn-accent cursor-pointer px-4 py-2.5 text-sm font-extrabold uppercase disabled:opacity-60"
+          className="mc-btn-accent sm:mt-6 cursor-pointer px-4 py-2.5 text-sm font-extrabold uppercase disabled:opacity-60"
         >
           {creating ? 'Generating...' : 'Generate Token'}
         </button>

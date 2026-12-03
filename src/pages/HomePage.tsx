@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { fetchSystemHealth, type HealthResponse } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { SelectInput } from '../components/CustomInputs';
 import { StatusBadge } from '../components/StatusBadge';
 import { VeinryLogo } from '../components/VeinryLogo';
 import { DISCOVER_CATEGORIES, type DiscoverCategory } from '../constants/discover';
@@ -82,19 +83,18 @@ export function HomePage({
             </p>
 
             {/* Quick Search Bar */}
-            <form onSubmit={handleSearch} className="flex flex-col gap-2.5 pt-1 sm:flex-row">
-              <select
-                aria-label="Content category"
-                value={selectedType}
-                onChange={(e) => setSelectedType(e.target.value as DiscoverCategory['slug'])}
-                className="mc-input px-3 py-2.5 font-mono text-xs font-bold text-main"
-              >
-                {DISCOVER_CATEGORIES.map((cat) => (
-                  <option key={cat.slug} value={cat.slug}>
-                    {cat.label}
-                  </option>
-                ))}
-              </select>
+            <form noValidate onSubmit={handleSearch} className="flex flex-col gap-2.5 pt-1 sm:flex-row">
+              <div className="sm:w-48 shrink-0">
+                <SelectInput
+                  ariaLabel="Content category"
+                  value={selectedType}
+                  options={DISCOVER_CATEGORIES.map((cat) => ({
+                    value: cat.slug,
+                    label: cat.label,
+                  }))}
+                  onChange={(val) => setSelectedType(val)}
+                />
+              </div>
               <input
                 type="search"
                 value={query}
