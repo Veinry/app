@@ -22,10 +22,14 @@ import {
   deleteMyOrganization,
   deleteMyOrganizationAvatar,
   deleteMyProject,
+  deleteMyProjectGalleryImage,
+  deleteMyProjectIcon,
+  deleteMyProjectVersion,
   disableMyTwoFactor,
   enableMyTwoFactor,
   exchangeOAuthCode,
   exportMyAccountData,
+  fetchBedrockVersions,
   fetchMyOrganizations,
   fetchMyProfile,
   fetchMyProjects,
@@ -37,6 +41,7 @@ import {
   leaveMyOrganization,
   loginWithPassword,
   logoutSession,
+  lookupDependencyProjects,
   refreshSessionTokens,
   registerWithPassword,
   removeMyOrganizationMember,
@@ -44,19 +49,26 @@ import {
   revokeMyToken,
   setupMyTwoFactor,
   startOAuthFlow,
+  submitMyProjectForReview,
   transferMyOrganizationOwnership,
   updateMyOrganization,
   updateMyOrganizationMember,
   updateMyProfile,
   updateMyProject,
+  updateMyProjectVersion,
   uploadMyAvatar,
   uploadMyOrganizationAvatar,
+  uploadMyProjectGalleryImage,
+  uploadMyProjectIcon,
+  uploadMyProjectVersion,
   verifyTwoFactorChallenge,
+  withdrawMyProjectSubmission,
   type AccountDataExport,
   type AddOrganizationMemberRequest,
   type ApiTokenInfo,
   type AuthStepResponse,
   type AuthTokensResponse,
+  type BedrockVersionOption,
   type ChangeEmailRequest,
   type ChangePasswordRequest,
   type CreateApiTokenRequest,
@@ -70,6 +82,7 @@ import {
   type OAuthStartResponse,
   type OrganizationManageDetail,
   type ProjectDetail,
+  type ProjectLookupItem,
   type ProjectType,
   type RegisterRequest,
   type TwoFactorEnableResponse,
@@ -78,6 +91,8 @@ import {
   type UpdateOrganizationRequest,
   type UpdateProfileRequest,
   type UpdateProjectRequest,
+  type UpdateProjectVersionRequest,
+  type UploadProjectVersionInput,
   type UserOrganizationSummary,
   type UserProfile,
   type UserSessionInfo,
@@ -156,6 +171,21 @@ export interface AuthContextValue {
   updateProject: (id: string, payload: UpdateProjectRequest) => Promise<ProjectDetail>;
   deleteProject: (id: string) => Promise<void>;
   getProjectByRoute: (projectType: ProjectType, slug: string) => Promise<ProjectDetail>;
+  listBedrockVersions: () => Promise<BedrockVersionOption[]>;
+  lookupProjects: (query: string, excludeId?: string) => Promise<ProjectLookupItem[]>;
+  uploadProjectIcon: (id: string, file: File) => Promise<ProjectDetail>;
+  removeProjectIcon: (id: string) => Promise<ProjectDetail>;
+  uploadProjectGalleryImage: (id: string, file: File, caption?: string) => Promise<ProjectDetail>;
+  deleteProjectGalleryImage: (id: string, imageId: string) => Promise<ProjectDetail>;
+  uploadProjectVersion: (id: string, payload: UploadProjectVersionInput) => Promise<ProjectDetail>;
+  updateProjectVersion: (
+    id: string,
+    versionId: string,
+    payload: UpdateProjectVersionRequest,
+  ) => Promise<ProjectDetail>;
+  deleteProjectVersion: (id: string, versionId: string) => Promise<ProjectDetail>;
+  submitProjectForReview: (id: string) => Promise<ProjectDetail>;
+  withdrawProjectSubmission: (id: string) => Promise<ProjectDetail>;
   withAutoRefresh: <T>(operation: (token: string) => Promise<T>) => Promise<T>;
 }
 
@@ -261,6 +291,43 @@ export interface AuthServiceOverrides {
     slug: string,
     accessToken?: string | null,
   ) => Promise<ProjectDetail>;
+  listBedrockVersions?: () => Promise<BedrockVersionOption[]>;
+  lookupProjects?: (
+    query: string,
+    excludeId?: string,
+    accessToken?: string | null,
+  ) => Promise<ProjectLookupItem[]>;
+  uploadProjectIcon?: (accessToken: string, id: string, file: File) => Promise<ProjectDetail>;
+  removeProjectIcon?: (accessToken: string, id: string) => Promise<ProjectDetail>;
+  uploadProjectGalleryImage?: (
+    accessToken: string,
+    id: string,
+    file: File,
+    caption?: string,
+  ) => Promise<ProjectDetail>;
+  deleteProjectGalleryImage?: (
+    accessToken: string,
+    id: string,
+    imageId: string,
+  ) => Promise<ProjectDetail>;
+  uploadProjectVersion?: (
+    accessToken: string,
+    id: string,
+    payload: UploadProjectVersionInput,
+  ) => Promise<ProjectDetail>;
+  updateProjectVersion?: (
+    accessToken: string,
+    id: string,
+    versionId: string,
+    payload: UpdateProjectVersionRequest,
+  ) => Promise<ProjectDetail>;
+  deleteProjectVersion?: (
+    accessToken: string,
+    id: string,
+    versionId: string,
+  ) => Promise<ProjectDetail>;
+  submitProjectForReview?: (accessToken: string, id: string) => Promise<ProjectDetail>;
+  withdrawProjectSubmission?: (accessToken: string, id: string) => Promise<ProjectDetail>;
 }
 
 export function AuthProvider({
@@ -406,6 +473,48 @@ export function AuthProvider({
         services?.getProjectByRoute ??
         ((projectType: ProjectType, slug: string, token?: string | null) =>
           fetchProjectByRoute(projectType, slug, token)),
+      listBedrockVersions:
+        services?.listBedrockVersions ??
+        (async () => {
+          const res = await fetchBedrockVersions();
+          return res.versions;
+        }),
+      lookupProjects:
+        services?.lookupProjects ??
+        ((query: string, excludeId?: string, token?: string | null) =>
+          lookupDependencyProjects(query, excludeId, token)),
+      uploadProjectIcon:
+        services?.uploadProjectIcon ??
+        ((token: string, id: string, file: File) => uploadMyProjectIcon(token, id, file)),
+      removeProjectIcon:
+        services?.removeProjectIcon ??
+        ((token: string, id: string) => deleteMyProjectIcon(token, id)),
+      uploadProjectGalleryImage:
+        services?.uploadProjectGalleryImage ??
+        ((token: string, id: string, file: File, caption?: string) =>
+          uploadMyProjectGalleryImage(token, id, file, caption)),
+      deleteProjectGalleryImage:
+        services?.deleteProjectGalleryImage ??
+        ((token: string, id: string, imageId: string) =>
+          deleteMyProjectGalleryImage(token, id, imageId)),
+      uploadProjectVersion:
+        services?.uploadProjectVersion ??
+        ((token: string, id: string, payload: UploadProjectVersionInput) =>
+          uploadMyProjectVersion(token, id, payload)),
+      updateProjectVersion:
+        services?.updateProjectVersion ??
+        ((token: string, id: string, versionId: string, payload: UpdateProjectVersionRequest) =>
+          updateMyProjectVersion(token, id, versionId, payload)),
+      deleteProjectVersion:
+        services?.deleteProjectVersion ??
+        ((token: string, id: string, versionId: string) =>
+          deleteMyProjectVersion(token, id, versionId)),
+      submitProjectForReview:
+        services?.submitProjectForReview ??
+        ((token: string, id: string) => submitMyProjectForReview(token, id)),
+      withdrawProjectSubmission:
+        services?.withdrawProjectSubmission ??
+        ((token: string, id: string) => withdrawMyProjectSubmission(token, id)),
     }),
     [services],
   );
@@ -817,6 +926,73 @@ export function AuthProvider({
     [bridge, svc, withAutoRefresh],
   );
 
+  const listBedrockVersions = useCallback(() => svc.listBedrockVersions(), [svc]);
+
+  const lookupProjects = useCallback(
+    async (query: string, excludeId?: string) => {
+      if (accessTokenRef.current || bridge.getRefreshToken()) {
+        try {
+          return await withAutoRefresh((token) => svc.lookupProjects(query, excludeId, token));
+        } catch {
+          return svc.lookupProjects(query, excludeId, null);
+        }
+      }
+      return svc.lookupProjects(query, excludeId, null);
+    },
+    [bridge, svc, withAutoRefresh],
+  );
+
+  const uploadProjectIcon = useCallback(
+    (id: string, file: File) =>
+      withAutoRefresh((token) => svc.uploadProjectIcon(token, id, file)),
+    [svc, withAutoRefresh],
+  );
+
+  const removeProjectIcon = useCallback(
+    (id: string) => withAutoRefresh((token) => svc.removeProjectIcon(token, id)),
+    [svc, withAutoRefresh],
+  );
+
+  const uploadProjectGalleryImage = useCallback(
+    (id: string, file: File, caption?: string) =>
+      withAutoRefresh((token) => svc.uploadProjectGalleryImage(token, id, file, caption)),
+    [svc, withAutoRefresh],
+  );
+
+  const deleteProjectGalleryImage = useCallback(
+    (id: string, imageId: string) =>
+      withAutoRefresh((token) => svc.deleteProjectGalleryImage(token, id, imageId)),
+    [svc, withAutoRefresh],
+  );
+
+  const uploadProjectVersion = useCallback(
+    (id: string, payload: UploadProjectVersionInput) =>
+      withAutoRefresh((token) => svc.uploadProjectVersion(token, id, payload)),
+    [svc, withAutoRefresh],
+  );
+
+  const updateProjectVersion = useCallback(
+    (id: string, versionId: string, payload: UpdateProjectVersionRequest) =>
+      withAutoRefresh((token) => svc.updateProjectVersion(token, id, versionId, payload)),
+    [svc, withAutoRefresh],
+  );
+
+  const deleteProjectVersion = useCallback(
+    (id: string, versionId: string) =>
+      withAutoRefresh((token) => svc.deleteProjectVersion(token, id, versionId)),
+    [svc, withAutoRefresh],
+  );
+
+  const submitProjectForReview = useCallback(
+    (id: string) => withAutoRefresh((token) => svc.submitProjectForReview(token, id)),
+    [svc, withAutoRefresh],
+  );
+
+  const withdrawProjectSubmission = useCallback(
+    (id: string) => withAutoRefresh((token) => svc.withdrawProjectSubmission(token, id)),
+    [svc, withAutoRefresh],
+  );
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
@@ -863,6 +1039,17 @@ export function AuthProvider({
       updateProject,
       deleteProject,
       getProjectByRoute,
+      listBedrockVersions,
+      lookupProjects,
+      uploadProjectIcon,
+      removeProjectIcon,
+      uploadProjectGalleryImage,
+      deleteProjectGalleryImage,
+      uploadProjectVersion,
+      updateProjectVersion,
+      deleteProjectVersion,
+      submitProjectForReview,
+      withdrawProjectSubmission,
       withAutoRefresh,
     }),
     [
@@ -881,6 +1068,17 @@ export function AuthProvider({
       exportAccountData,
       getProjectById,
       getProjectByRoute,
+      listBedrockVersions,
+      lookupProjects,
+      uploadProjectIcon,
+      removeProjectIcon,
+      uploadProjectGalleryImage,
+      deleteProjectGalleryImage,
+      uploadProjectVersion,
+      updateProjectVersion,
+      deleteProjectVersion,
+      submitProjectForReview,
+      withdrawProjectSubmission,
       listOrganizations,
       getOrganizationManage,
       deleteOrganization,

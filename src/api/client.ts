@@ -49,13 +49,26 @@ export type TransferOrganizationOwnershipRequest =
   components['schemas']['TransferOrganizationOwnershipRequest'];
 
 export type ProjectType = components['schemas']['ProjectType'];
+export type ProjectEnvironment = components['schemas']['ProjectEnvironment'];
 export type ProjectVisibility = components['schemas']['ProjectVisibility'];
 export type ProjectStatus = components['schemas']['ProjectStatus'];
 export type ProjectOwnerType = components['schemas']['ProjectOwnerType'];
+export type VersionChannel = components['schemas']['VersionChannel'];
+export type DependencyType = components['schemas']['DependencyType'];
+export type VersionDependencyInput = components['schemas']['VersionDependencyInput'];
+export type VersionDependencyInfo = components['schemas']['VersionDependencyInfo'];
+export type ProjectLookupItem = components['schemas']['ProjectLookupItem'];
+export type ProjectLookupResponse = components['schemas']['ProjectLookupResponse'];
 export type ProjectOwnerInfo = components['schemas']['ProjectOwnerInfo'];
+export type ProjectCustomLink = components['schemas']['ProjectCustomLink'];
+export type ProjectGalleryItem = components['schemas']['ProjectGalleryItem'];
+export type ProjectVersionItem = components['schemas']['ProjectVersionItem'];
 export type ProjectDetail = components['schemas']['ProjectDetail'];
 export type CreateProjectRequest = components['schemas']['CreateProjectRequest'];
 export type UpdateProjectRequest = components['schemas']['UpdateProjectRequest'];
+export type UpdateProjectVersionRequest = components['schemas']['UpdateProjectVersionRequest'];
+export type BedrockVersionOption = components['schemas']['BedrockVersionOption'];
+export type BedrockVersionsResponse = components['schemas']['BedrockVersionsResponse'];
 
 export type ApiErrorBody = components['schemas']['ApiErrorBody'];
 
@@ -811,4 +824,246 @@ export async function fetchProjectByRoute(
   }
   const status = (result.response as Response).status;
   throw toApiError(status, result.error, 'Project not found');
+}
+
+export async function fetchBedrockVersions(
+  client = apiClient,
+): Promise<BedrockVersionsResponse> {
+  const result = await client.GET('/api/v1/projects/bedrock-versions');
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to load Bedrock versions');
+}
+
+export async function uploadMyProjectIcon(
+  accessToken: string,
+  id: string,
+  file: File,
+  baseUrl = getApiBaseUrl(),
+): Promise<ProjectDetail> {
+  const form = new FormData();
+  form.append('icon', file);
+
+  const response = await fetch(`${baseUrl}/api/v1/projects/by-id/${encodeURIComponent(id)}/icon`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: form,
+  });
+
+  if (response.ok) {
+    return (await response.json()) as ProjectDetail;
+  }
+
+  let errorBody: unknown = null;
+  try {
+    errorBody = await response.json();
+  } catch {
+    errorBody = null;
+  }
+  throw toApiError(response.status, errorBody, 'Failed to upload project icon');
+}
+
+export async function deleteMyProjectIcon(
+  accessToken: string,
+  id: string,
+  client = apiClient,
+): Promise<ProjectDetail> {
+  const result = await client.DELETE('/api/v1/projects/by-id/{id}/icon', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id } },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to remove project icon');
+}
+
+export async function uploadMyProjectGalleryImage(
+  accessToken: string,
+  id: string,
+  file: File,
+  caption = '',
+  baseUrl = getApiBaseUrl(),
+): Promise<ProjectDetail> {
+  const form = new FormData();
+  form.append('image', file);
+  form.append('caption', caption);
+
+  const response = await fetch(
+    `${baseUrl}/api/v1/projects/by-id/${encodeURIComponent(id)}/gallery`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      body: form,
+    },
+  );
+
+  if (response.ok) {
+    return (await response.json()) as ProjectDetail;
+  }
+
+  let errorBody: unknown = null;
+  try {
+    errorBody = await response.json();
+  } catch {
+    errorBody = null;
+  }
+  throw toApiError(response.status, errorBody, 'Failed to upload gallery image');
+}
+
+export async function deleteMyProjectGalleryImage(
+  accessToken: string,
+  id: string,
+  imageId: string,
+  client = apiClient,
+): Promise<ProjectDetail> {
+  const result = await client.DELETE('/api/v1/projects/by-id/{id}/gallery/{image_id}', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id, image_id: imageId } },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to delete gallery image');
+}
+
+export interface UploadProjectVersionInput {
+  file: File;
+  version_number: string;
+  channel: VersionChannel;
+  changelog: string;
+  game_versions: string[];
+  dependencies?: VersionDependencyInput[];
+}
+
+export async function lookupDependencyProjects(
+  query: string,
+  excludeId?: string,
+  accessToken?: string | null,
+  client = apiClient,
+): Promise<ProjectLookupItem[]> {
+  const result = await client.GET('/api/v1/projects/lookup', {
+    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+    params: {
+      query: {
+        q: query || undefined,
+        exclude_id: excludeId || undefined,
+      },
+    },
+  });
+  if (result.data) {
+    return result.data.projects;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to search projects');
+}
+
+export async function uploadMyProjectVersion(
+  accessToken: string,
+  id: string,
+  payload: UploadProjectVersionInput,
+  baseUrl = getApiBaseUrl(),
+): Promise<ProjectDetail> {
+  const form = new FormData();
+  form.append('file', payload.file);
+  form.append('version_number', payload.version_number);
+  form.append('channel', payload.channel);
+  form.append('changelog', payload.changelog);
+  form.append('game_versions', JSON.stringify(payload.game_versions));
+  if (payload.dependencies && payload.dependencies.length > 0) {
+    form.append('dependencies', JSON.stringify(payload.dependencies));
+  }
+
+  const response = await fetch(
+    `${baseUrl}/api/v1/projects/by-id/${encodeURIComponent(id)}/versions`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      body: form,
+    },
+  );
+
+  if (response.ok) {
+    return (await response.json()) as ProjectDetail;
+  }
+
+  let errorBody: unknown = null;
+  try {
+    errorBody = await response.json();
+  } catch {
+    errorBody = null;
+  }
+  throw toApiError(response.status, errorBody, 'Failed to upload project version');
+}
+
+export async function updateMyProjectVersion(
+  accessToken: string,
+  id: string,
+  versionId: string,
+  payload: UpdateProjectVersionRequest,
+  client = apiClient,
+): Promise<ProjectDetail> {
+  const result = await client.PATCH('/api/v1/projects/by-id/{id}/versions/{version_id}', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id, version_id: versionId } },
+    body: payload,
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to update version');
+}
+
+export async function deleteMyProjectVersion(
+  accessToken: string,
+  id: string,
+  versionId: string,
+  client = apiClient,
+): Promise<ProjectDetail> {
+  const result = await client.DELETE('/api/v1/projects/by-id/{id}/versions/{version_id}', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id, version_id: versionId } },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to delete version');
+}
+
+export async function submitMyProjectForReview(
+  accessToken: string,
+  id: string,
+  client = apiClient,
+): Promise<ProjectDetail> {
+  const result = await client.POST('/api/v1/projects/by-id/{id}/submit', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id } },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to submit project for review');
+}
+
+export async function withdrawMyProjectSubmission(
+  accessToken: string,
+  id: string,
+  client = apiClient,
+): Promise<ProjectDetail> {
+  const result = await client.POST('/api/v1/projects/by-id/{id}/withdraw', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id } },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to withdraw submission');
 }

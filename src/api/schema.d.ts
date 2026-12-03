@@ -308,6 +308,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/bedrock-versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_bedrock_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/by-id/{id}": {
         parameters: {
             query?: never;
@@ -324,6 +340,118 @@ export interface paths {
         patch: operations["patch_project"];
         trace?: never;
     };
+    "/api/v1/projects/by-id/{id}/gallery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["upload_project_gallery_image"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/by-id/{id}/gallery/{image_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["delete_project_gallery_image"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/by-id/{id}/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["upload_project_icon"];
+        delete: operations["delete_project_icon"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/by-id/{id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["submit_project_for_review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/by-id/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["upload_project_version"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/by-id/{id}/versions/{version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["delete_project_version"];
+        options?: never;
+        head?: never;
+        patch: operations["patch_project_version"];
+        trace?: never;
+    };
+    "/api/v1/projects/by-id/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["withdraw_project_submission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/by-route/{project_type}/{slug}": {
         parameters: {
             query?: never;
@@ -332,6 +460,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["get_project_by_route"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lookup_projects"];
         put?: never;
         post?: never;
         delete?: never;
@@ -651,6 +795,14 @@ export interface components {
             token_type: string;
             user: components["schemas"]["UserProfile"];
         };
+        BedrockVersionOption: {
+            label: string;
+            value: string;
+        };
+        BedrockVersionsResponse: {
+            source: string;
+            versions: components["schemas"]["BedrockVersionOption"][];
+        };
         CancelTwoFactorRequest: {
             challenge_token: string;
         };
@@ -677,6 +829,7 @@ export interface components {
             slug: string;
         };
         CreateProjectRequest: {
+            environment?: null | components["schemas"]["ProjectEnvironment"];
             name: string;
             /** Format: uuid */
             owner_org_id?: string | null;
@@ -698,6 +851,8 @@ export interface components {
             latency_ms?: number | null;
             status: components["schemas"]["ServiceStatus"];
         };
+        /** @enum {string} */
+        DependencyType: "required" | "optional" | "incompatible" | "embedded";
         DisableTwoFactorRequest: {
             current_password?: string | null;
         };
@@ -810,16 +965,30 @@ export interface components {
             user_id: string;
             username: string;
         };
+        ProjectCustomLink: {
+            label: string;
+            url: string;
+        };
         ProjectDetail: {
             can_edit: boolean;
             /** Format: date-time */
             created_at: string;
+            custom_links: components["schemas"]["ProjectCustomLink"][];
+            description: string;
+            discord_url?: string | null;
+            environment: components["schemas"]["ProjectEnvironment"];
+            gallery: components["schemas"]["ProjectGalleryItem"][];
+            icon_url?: string | null;
             /** Format: uuid */
             id: string;
+            issues_url?: string | null;
+            license_id: string;
+            license_url?: string | null;
             name: string;
             owner: components["schemas"]["ProjectOwnerInfo"];
             project_type: components["schemas"]["ProjectType"];
             slug: string;
+            source_url?: string | null;
             status: components["schemas"]["ProjectStatus"];
             summary: string;
             tags: string[];
@@ -827,7 +996,35 @@ export interface components {
             total_downloads: number;
             /** Format: date-time */
             updated_at: string;
+            versions: components["schemas"]["ProjectVersionItem"][];
             visibility: components["schemas"]["ProjectVisibility"];
+            wiki_url?: string | null;
+        };
+        /** @enum {string} */
+        ProjectEnvironment: "client_and_server" | "client_or_server" | "client_only" | "server_only";
+        ProjectGalleryItem: {
+            caption: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            image_url: string;
+            /** Format: int32 */
+            sort_order: number;
+        };
+        ProjectLookupItem: {
+            icon_url?: string | null;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            owner_name: string;
+            project_type: components["schemas"]["ProjectType"];
+            slug: string;
+            status: components["schemas"]["ProjectStatus"];
+            visibility: components["schemas"]["ProjectVisibility"];
+        };
+        ProjectLookupResponse: {
+            projects: components["schemas"]["ProjectLookupItem"][];
         };
         ProjectOwnerInfo: {
             avatar_url?: string | null;
@@ -843,6 +1040,25 @@ export interface components {
         ProjectStatus: "draft" | "under_review" | "published" | "rejected";
         /** @enum {string} */
         ProjectType: "addons" | "resource-packs" | "behavior-packs" | "shaders" | "worlds" | "schematics" | "skins";
+        ProjectVersionItem: {
+            changelog: string;
+            channel: components["schemas"]["VersionChannel"];
+            /** Format: date-time */
+            created_at: string;
+            dependencies: components["schemas"]["VersionDependencyInfo"][];
+            /** Format: int64 */
+            downloads: number;
+            file_name: string;
+            /** Format: int64 */
+            file_size: number;
+            file_url: string;
+            game_versions: string[];
+            /** Format: uuid */
+            id: string;
+            manifest_json?: unknown;
+            sha256: string;
+            version_number: string;
+        };
         /** @enum {string} */
         ProjectVisibility: "public" | "unlisted" | "private";
         PublicOrganizationProfile: {
@@ -935,10 +1151,24 @@ export interface components {
             username?: string | null;
         };
         UpdateProjectRequest: {
+            custom_links?: components["schemas"]["ProjectCustomLink"][] | null;
+            description?: string | null;
+            discord_url?: string | null;
+            environment?: null | components["schemas"]["ProjectEnvironment"];
+            issues_url?: string | null;
+            license_id?: string | null;
+            license_url?: string | null;
             name?: string | null;
+            source_url?: string | null;
             summary?: string | null;
             tags?: string[] | null;
             visibility?: null | components["schemas"]["ProjectVisibility"];
+            wiki_url?: string | null;
+        };
+        UpdateProjectVersionRequest: {
+            changelog?: string | null;
+            dependencies?: components["schemas"]["VersionDependencyInput"][] | null;
+            game_versions?: string[] | null;
         };
         UserOrganizationSummary: {
             avatar_url?: string | null;
@@ -995,6 +1225,24 @@ export interface components {
         VerifyTwoFactorLoginRequest: {
             challenge_token: string;
             code: string;
+        };
+        /** @enum {string} */
+        VersionChannel: "release" | "beta" | "alpha";
+        VersionDependencyInfo: {
+            dependency_type: components["schemas"]["DependencyType"];
+            icon_url?: string | null;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: uuid */
+            project_id: string;
+            project_type: components["schemas"]["ProjectType"];
+            slug: string;
+        };
+        VersionDependencyInput: {
+            dependency_type: components["schemas"]["DependencyType"];
+            /** Format: uuid */
+            project_id: string;
         };
     };
     responses: never;
@@ -2012,6 +2260,26 @@ export interface operations {
             };
         };
     };
+    list_bedrock_versions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Supported Minecraft Bedrock versions list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BedrockVersionsResponse"];
+                };
+            };
+        };
+    };
     get_project_by_id: {
         parameters: {
             query?: never;
@@ -2126,7 +2394,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Project metadata updated (type and slug remain immutable) */
+            /** @description Project metadata and publishing details updated */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2173,6 +2441,439 @@ export interface operations {
             };
         };
     };
+    upload_project_gallery_image: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    caption?: string | null;
+                    /** Format: binary */
+                    image: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Gallery image uploaded as WebP */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description Invalid image or gallery limit reached */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    delete_project_gallery_image: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                id: string;
+                /** @description Gallery image UUID */
+                image_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gallery image removed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Gallery image not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    upload_project_icon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    icon: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Project icon uploaded as WebP */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description Invalid image */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    delete_project_icon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Project icon removed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    submit_project_for_review: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Project submitted for review */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description Publishing checklist incomplete */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    upload_project_version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    changelog?: string | null;
+                    channel?: string | null;
+                    dependencies?: string | null;
+                    /** Format: binary */
+                    file: string;
+                    game_versions?: string | null;
+                    version_number: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Version uploaded and validated */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description Invalid pack archive, manifest.json, or metadata */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Version number already exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    delete_project_version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                id: string;
+                /** @description Version UUID */
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Version deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Cannot delete while project is under review */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    patch_project_version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                id: string;
+                /** @description Version UUID */
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProjectVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Version metadata and dependencies updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Cannot edit while project is under review */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    withdraw_project_submission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Submission withdrawn back to draft */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description Project is not under review */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     get_project_by_route: {
         parameters: {
             query?: never;
@@ -2203,6 +2904,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    lookup_projects: {
+        parameters: {
+            query?: {
+                /** @description Search query */
+                q?: string;
+                /** @description Project ID to exclude */
+                exclude_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projects available as version dependencies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectLookupResponse"];
                 };
             };
         };

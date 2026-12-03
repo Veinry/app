@@ -1314,6 +1314,26 @@
         ]
       }
     },
+    "/api/v1/projects/bedrock-versions": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "list_bedrock_versions",
+        "responses": {
+          "200": {
+            "description": "Supported Minecraft Bedrock versions list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BedrockVersionsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/by-id/{id}": {
       "get": {
         "tags": [
@@ -1467,7 +1487,7 @@
         },
         "responses": {
           "200": {
-            "description": "Project metadata updated (type and slug remain immutable)",
+            "description": "Project metadata and publishing details updated",
             "content": {
               "application/json": {
                 "schema": {
@@ -1508,6 +1528,676 @@
           },
           "404": {
             "description": "Project not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/projects/by-id/{id}/gallery": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "upload_project_gallery_image",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "image"
+                ],
+                "properties": {
+                  "caption": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "image": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Gallery image uploaded as WebP",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid image or gallery limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/projects/by-id/{id}/gallery/{image_id}": {
+      "delete": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "delete_project_gallery_image",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "image_id",
+            "in": "path",
+            "description": "Gallery image UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Gallery image removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Gallery image not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/projects/by-id/{id}/icon": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "upload_project_icon",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "icon"
+                ],
+                "properties": {
+                  "icon": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Project icon uploaded as WebP",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid image",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "delete_project_icon",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project icon removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/projects/by-id/{id}/submit": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "submit_project_for_review",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project submitted for review",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Publishing checklist incomplete",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/projects/by-id/{id}/versions": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "upload_project_version",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "version_number"
+                ],
+                "properties": {
+                  "changelog": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "channel": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "dependencies": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "game_versions": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "version_number": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Version uploaded and validated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid pack archive, manifest.json, or metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version number already exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/projects/by-id/{id}/versions/{version_id}": {
+      "delete": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "delete_project_version",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "Version UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Version deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Cannot delete while project is under review",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "patch_project_version",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "Version UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProjectVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Version metadata and dependencies updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Cannot edit while project is under review",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/projects/by-id/{id}/withdraw": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "withdraw_project_submission",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Submission withdrawn back to draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Project is not under review",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/json": {
                 "schema": {
@@ -1567,6 +2257,47 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/lookup": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "lookup_projects",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Search query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "exclude_id",
+            "in": "query",
+            "description": "Project ID to exclude",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Projects available as version dependencies",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectLookupResponse"
                 }
               }
             }
@@ -2677,6 +3408,39 @@
           }
         }
       },
+      "BedrockVersionOption": {
+        "type": "object",
+        "required": [
+          "value",
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "BedrockVersionsResponse": {
+        "type": "object",
+        "required": [
+          "versions",
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BedrockVersionOption"
+            }
+          }
+        }
+      },
       "CancelTwoFactorRequest": {
         "type": "object",
         "required": [
@@ -2787,6 +3551,16 @@
           "summary"
         ],
         "properties": {
+          "environment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProjectEnvironment"
+              }
+            ]
+          },
           "name": {
             "type": "string"
           },
@@ -2867,6 +3641,15 @@
             "$ref": "#/components/schemas/ServiceStatus"
           }
         }
+      },
+      "DependencyType": {
+        "type": "string",
+        "enum": [
+          "required",
+          "optional",
+          "incompatible",
+          "embedded"
+        ]
       },
       "DisableTwoFactorRequest": {
         "type": "object",
@@ -3277,6 +4060,21 @@
           }
         }
       },
+      "ProjectCustomLink": {
+        "type": "object",
+        "required": [
+          "label",
+          "url"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
       "ProjectDetail": {
         "type": "object",
         "required": [
@@ -3285,12 +4083,18 @@
           "name",
           "project_type",
           "summary",
+          "description",
           "tags",
+          "license_id",
+          "custom_links",
+          "environment",
           "visibility",
           "status",
           "owner",
           "total_downloads",
           "can_edit",
+          "gallery",
+          "versions",
           "created_at",
           "updated_at"
         ],
@@ -3302,9 +4106,54 @@
             "type": "string",
             "format": "date-time"
           },
+          "custom_links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectCustomLink"
+            }
+          },
+          "description": {
+            "type": "string"
+          },
+          "discord_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "environment": {
+            "$ref": "#/components/schemas/ProjectEnvironment"
+          },
+          "gallery": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectGalleryItem"
+            }
+          },
+          "icon_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "issues_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "license_id": {
+            "type": "string"
+          },
+          "license_url": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "name": {
             "type": "string"
@@ -3317,6 +4166,12 @@
           },
           "slug": {
             "type": "string"
+          },
+          "source_url": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/ProjectStatus"
@@ -3338,8 +4193,115 @@
             "type": "string",
             "format": "date-time"
           },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectVersionItem"
+            }
+          },
           "visibility": {
             "$ref": "#/components/schemas/ProjectVisibility"
+          },
+          "wiki_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ProjectEnvironment": {
+        "type": "string",
+        "enum": [
+          "client_and_server",
+          "client_or_server",
+          "client_only",
+          "server_only"
+        ]
+      },
+      "ProjectGalleryItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "image_url",
+          "caption",
+          "sort_order",
+          "created_at"
+        ],
+        "properties": {
+          "caption": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "image_url": {
+            "type": "string"
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ProjectLookupItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "project_type",
+          "owner_name",
+          "status",
+          "visibility"
+        ],
+        "properties": {
+          "icon_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner_name": {
+            "type": "string"
+          },
+          "project_type": {
+            "$ref": "#/components/schemas/ProjectType"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProjectStatus"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/ProjectVisibility"
+          }
+        }
+      },
+      "ProjectLookupResponse": {
+        "type": "object",
+        "required": [
+          "projects"
+        ],
+        "properties": {
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectLookupItem"
+            }
           }
         }
       },
@@ -3400,6 +4362,72 @@
           "schematics",
           "skins"
         ]
+      },
+      "ProjectVersionItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "version_number",
+          "channel",
+          "changelog",
+          "game_versions",
+          "file_name",
+          "file_url",
+          "file_size",
+          "sha256",
+          "dependencies",
+          "downloads",
+          "created_at"
+        ],
+        "properties": {
+          "changelog": {
+            "type": "string"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/VersionChannel"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dependencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VersionDependencyInfo"
+            }
+          },
+          "downloads": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "file_size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "file_url": {
+            "type": "string"
+          },
+          "game_versions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "manifest_json": {},
+          "sha256": {
+            "type": "string"
+          },
+          "version_number": {
+            "type": "string"
+          }
+        }
       },
       "ProjectVisibility": {
         "type": "string",
@@ -3742,7 +4770,62 @@
       "UpdateProjectRequest": {
         "type": "object",
         "properties": {
+          "custom_links": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ProjectCustomLink"
+            }
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "discord_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "environment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProjectEnvironment"
+              }
+            ]
+          },
+          "issues_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "license_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "license_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_url": {
             "type": [
               "string",
               "null"
@@ -3772,6 +4855,41 @@
                 "$ref": "#/components/schemas/ProjectVisibility"
               }
             ]
+          },
+          "wiki_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "UpdateProjectVersionRequest": {
+        "type": "object",
+        "properties": {
+          "changelog": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dependencies": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/VersionDependencyInput"
+            }
+          },
+          "game_versions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -3985,6 +5103,69 @@
           },
           "code": {
             "type": "string"
+          }
+        }
+      },
+      "VersionChannel": {
+        "type": "string",
+        "enum": [
+          "release",
+          "beta",
+          "alpha"
+        ]
+      },
+      "VersionDependencyInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "slug",
+          "name",
+          "project_type",
+          "dependency_type"
+        ],
+        "properties": {
+          "dependency_type": {
+            "$ref": "#/components/schemas/DependencyType"
+          },
+          "icon_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project_type": {
+            "$ref": "#/components/schemas/ProjectType"
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
+      "VersionDependencyInput": {
+        "type": "object",
+        "required": [
+          "project_id",
+          "dependency_type"
+        ],
+        "properties": {
+          "dependency_type": {
+            "$ref": "#/components/schemas/DependencyType"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       }
