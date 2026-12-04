@@ -123,6 +123,18 @@ export function AppShell({ children }: { children: ReactNode }) {
             className="flex items-center gap-1.5 justify-self-center"
             aria-label="Primary Navigation"
           >
+            <Link
+              to="/"
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold tracking-wide uppercase transition ${
+                isActive('/')
+                  ? 'mc-slot text-accent border-accent/60'
+                  : 'rounded-xs border-2 border-transparent text-muted hover:border-border hover:bg-surface/60 hover:text-main'
+              }`}
+            >
+              <Home className="h-4 w-4 shrink-0" />
+              <span>Home</span>
+            </Link>
+
             {/* Discover with Smooth Dropdown */}
             <div className="relative" ref={dropdownRef}>
               <button
@@ -440,7 +452,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </li>
                 <li>
                   <Link to="/tooling" className="transition hover:text-accent">
-                    Tooling &amp; Docs
+                    Bedrock Tools
                   </Link>
                 </li>
                 {status === 'authenticated' && user ? (
