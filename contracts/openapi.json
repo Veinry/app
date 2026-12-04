@@ -9,6 +9,199 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/analytics/creator": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "operationId": "get_creator_analytics",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "description": "Time range in days (7, 30, or 90)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "description": "Optional project UUID filter",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Creator analytics overview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsOverviewResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/analytics/organizations/{slug}": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "operationId": "get_organization_analytics",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Organization slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "description": "Time range in days (7, 30, or 90)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Organization analytics overview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsOverviewResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Organization membership required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Organization not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/analytics/projects/{id}/download": {
+      "post": {
+        "tags": [
+          "analytics"
+        ],
+        "operationId": "track_project_download",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackProjectDownloadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Download recorded (deduplicated per visitor per day)"
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/projects/{id}/view": {
+      "post": {
+        "tags": [
+          "analytics"
+        ],
+        "operationId": "track_project_view",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackProjectViewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "View recorded (deduplicated per visitor per day)"
+          }
+        }
+      }
+    },
     "/api/v1/auth/2fa/cancel": {
       "post": {
         "tags": [
@@ -4629,6 +4822,226 @@
           }
         }
       },
+      "AnalyticsBedrockVersionStat": {
+        "type": "object",
+        "required": [
+          "version",
+          "downloads",
+          "project_count"
+        ],
+        "properties": {
+          "downloads": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "project_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "AnalyticsDailyPoint": {
+        "type": "object",
+        "required": [
+          "date",
+          "views",
+          "unique_views",
+          "downloads",
+          "unique_downloads"
+        ],
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "downloads": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unique_downloads": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unique_views": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "views": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AnalyticsOverviewResponse": {
+        "type": "object",
+        "required": [
+          "days",
+          "total_views",
+          "total_downloads",
+          "total_follows",
+          "period_views",
+          "period_unique_views",
+          "period_downloads",
+          "period_unique_downloads",
+          "platform_breakdown",
+          "daily_series",
+          "top_projects",
+          "top_bedrock_versions"
+        ],
+        "properties": {
+          "daily_series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsDailyPoint"
+            }
+          },
+          "days": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "period_downloads": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "period_unique_downloads": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "period_unique_views": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "period_views": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "platform_breakdown": {
+            "$ref": "#/components/schemas/AnalyticsPlatformBreakdown"
+          },
+          "top_bedrock_versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsBedrockVersionStat"
+            }
+          },
+          "top_projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsProjectSummary"
+            }
+          },
+          "total_downloads": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_follows": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_views": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AnalyticsPlatform": {
+        "type": "string",
+        "enum": [
+          "web",
+          "windows",
+          "linux",
+          "android"
+        ]
+      },
+      "AnalyticsPlatformBreakdown": {
+        "type": "object",
+        "required": [
+          "web",
+          "windows",
+          "linux",
+          "android"
+        ],
+        "properties": {
+          "android": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "linux": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "web": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "windows": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AnalyticsProjectSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "project_type",
+          "period_views",
+          "period_unique_views",
+          "period_downloads",
+          "period_unique_downloads",
+          "total_downloads",
+          "total_follows"
+        ],
+        "properties": {
+          "icon_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "period_downloads": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "period_unique_downloads": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "period_unique_views": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "period_views": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "project_type": {
+            "$ref": "#/components/schemas/ProjectType"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "total_downloads": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_follows": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ApiErrorBody": {
         "type": "object",
         "required": [
@@ -6747,6 +7160,43 @@
           }
         }
       },
+      "TrackProjectDownloadRequest": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AnalyticsPlatform"
+              }
+            ]
+          },
+          "version_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "TrackProjectViewRequest": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AnalyticsPlatform"
+              }
+            ]
+          }
+        }
+      },
       "TransferOrganizationOwnershipRequest": {
         "type": "object",
         "required": [
@@ -7334,6 +7784,10 @@
     {
       "name": "moderation",
       "description": "Moderator dashboard, project review queue, category management, user moderation, and audit logs"
+    },
+    {
+      "name": "analytics",
+      "description": "Deduplicated project views, download telemetry, and creator/organization analytics"
     }
   ]
 }

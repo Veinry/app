@@ -33,6 +33,7 @@ import {
   exportMyAccountData,
   fetchBedrockVersions,
   fetchCategories,
+  fetchCreatorAnalytics,
   fetchModerationLogs,
   fetchModerationOverview,
   fetchModerationProjectDetail,
@@ -43,6 +44,7 @@ import {
   fetchMyProjects,
   fetchMySessions,
   fetchMyTokens,
+  fetchOrganizationAnalytics,
   fetchOrganizationManage,
   fetchProjectById,
   fetchProjectByRoute,
@@ -84,6 +86,7 @@ import {
   deleteModerationProject,
   type AccountDataExport,
   type AddOrganizationMemberRequest,
+  type AnalyticsOverviewResponse,
   type ApiTokenInfo,
   type AuthStepResponse,
   type AuthTokensResponse,
@@ -256,6 +259,8 @@ export interface AuthContextValue {
     payload: UpdateUserRoleRequest,
   ) => Promise<ModerationUserItem>;
   listModerationLogs: (query?: ModerationLogsQueryInput) => Promise<ModerationLogsResponse>;
+  getCreatorAnalytics: (days?: number, projectId?: string) => Promise<AnalyticsOverviewResponse>;
+  getOrganizationAnalytics: (slug: string, days?: number) => Promise<AnalyticsOverviewResponse>;
   withAutoRefresh: <T>(operation: (token: string) => Promise<T>) => Promise<T>;
 }
 
@@ -463,6 +468,16 @@ export interface AuthServiceOverrides {
     accessToken: string,
     query?: ModerationLogsQueryInput,
   ) => Promise<ModerationLogsResponse>;
+  getCreatorAnalytics?: (
+    accessToken: string,
+    days?: number,
+    projectId?: string,
+  ) => Promise<AnalyticsOverviewResponse>;
+  getOrganizationAnalytics?: (
+    accessToken: string,
+    slug: string,
+    days?: number,
+  ) => Promise<AnalyticsOverviewResponse>;
 }
 
 export function AuthProvider({
@@ -717,6 +732,14 @@ export function AuthProvider({
       listModerationLogs:
         services?.listModerationLogs ??
         ((token: string, query?: ModerationLogsQueryInput) => fetchModerationLogs(token, query)),
+      getCreatorAnalytics:
+        services?.getCreatorAnalytics ??
+        ((token: string, days?: number, projectId?: string) =>
+          fetchCreatorAnalytics(token, days, projectId)),
+      getOrganizationAnalytics:
+        services?.getOrganizationAnalytics ??
+        ((token: string, slug: string, days?: number) =>
+          fetchOrganizationAnalytics(token, slug, days)),
     }),
     [services],
   );
@@ -1304,6 +1327,18 @@ export function AuthProvider({
     [svc, withAutoRefresh],
   );
 
+  const getCreatorAnalytics = useCallback(
+    (days?: number, projectId?: string) =>
+      withAutoRefresh((token) => svc.getCreatorAnalytics(token, days, projectId)),
+    [svc, withAutoRefresh],
+  );
+
+  const getOrganizationAnalytics = useCallback(
+    (slug: string, days?: number) =>
+      withAutoRefresh((token) => svc.getOrganizationAnalytics(token, slug, days)),
+    [svc, withAutoRefresh],
+  );
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
@@ -1380,6 +1415,8 @@ export function AuthProvider({
       unsuspendModerationUser: unsuspendModerationUserMethod,
       updateModerationUserRole: updateModerationUserRoleMethod,
       listModerationLogs,
+      getCreatorAnalytics,
+      getOrganizationAnalytics,
       withAutoRefresh,
     }),
     [
@@ -1399,8 +1436,10 @@ export function AuthProvider({
       disableTwoFactor,
       enableTwoFactor,
       exportAccountData,
+      getCreatorAnalytics,
       getModerationOverview,
       getModerationProjectDetail,
+      getOrganizationAnalytics,
       getProjectById,
       getProjectByRoute,
       listBedrockVersions,

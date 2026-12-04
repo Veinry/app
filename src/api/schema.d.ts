@@ -4,6 +4,70 @@
  */
 
 export interface paths {
+    "/api/v1/analytics/creator": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_creator_analytics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/organizations/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_organization_analytics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/projects/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["track_project_download"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/projects/{id}/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["track_project_view"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/2fa/cancel": {
         parameters: {
             query?: never;
@@ -1048,6 +1112,78 @@ export interface components {
             role_title?: string | null;
             username: string;
         };
+        AnalyticsBedrockVersionStat: {
+            /** Format: int64 */
+            downloads: number;
+            /** Format: int64 */
+            project_count: number;
+            version: string;
+        };
+        AnalyticsDailyPoint: {
+            date: string;
+            /** Format: int64 */
+            downloads: number;
+            /** Format: int64 */
+            unique_downloads: number;
+            /** Format: int64 */
+            unique_views: number;
+            /** Format: int64 */
+            views: number;
+        };
+        AnalyticsOverviewResponse: {
+            daily_series: components["schemas"]["AnalyticsDailyPoint"][];
+            /** Format: int64 */
+            days: number;
+            /** Format: int64 */
+            period_downloads: number;
+            /** Format: int64 */
+            period_unique_downloads: number;
+            /** Format: int64 */
+            period_unique_views: number;
+            /** Format: int64 */
+            period_views: number;
+            platform_breakdown: components["schemas"]["AnalyticsPlatformBreakdown"];
+            top_bedrock_versions: components["schemas"]["AnalyticsBedrockVersionStat"][];
+            top_projects: components["schemas"]["AnalyticsProjectSummary"][];
+            /** Format: int64 */
+            total_downloads: number;
+            /** Format: int64 */
+            total_follows: number;
+            /** Format: int64 */
+            total_views: number;
+        };
+        /** @enum {string} */
+        AnalyticsPlatform: "web" | "windows" | "linux" | "android";
+        AnalyticsPlatformBreakdown: {
+            /** Format: int64 */
+            android: number;
+            /** Format: int64 */
+            linux: number;
+            /** Format: int64 */
+            web: number;
+            /** Format: int64 */
+            windows: number;
+        };
+        AnalyticsProjectSummary: {
+            icon_url?: string | null;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int64 */
+            period_downloads: number;
+            /** Format: int64 */
+            period_unique_downloads: number;
+            /** Format: int64 */
+            period_unique_views: number;
+            /** Format: int64 */
+            period_views: number;
+            project_type: components["schemas"]["ProjectType"];
+            slug: string;
+            /** Format: int64 */
+            total_downloads: number;
+            /** Format: int64 */
+            total_follows: number;
+        };
         ApiErrorBody: {
             code: string;
             message: string;
@@ -1611,6 +1747,14 @@ export interface components {
         SuspendUserRequest: {
             reason: string;
         };
+        TrackProjectDownloadRequest: {
+            platform?: null | components["schemas"]["AnalyticsPlatform"];
+            /** Format: uuid */
+            version_id?: string | null;
+        };
+        TrackProjectViewRequest: {
+            platform?: null | components["schemas"]["AnalyticsPlatform"];
+        };
         TransferOrganizationOwnershipRequest: {
             /** Format: uuid */
             target_user_id: string;
@@ -1752,6 +1896,134 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_creator_analytics: {
+        parameters: {
+            query?: {
+                /** @description Time range in days (7, 30, or 90) */
+                days?: number;
+                /** @description Optional project UUID filter */
+                project_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Creator analytics overview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsOverviewResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    get_organization_analytics: {
+        parameters: {
+            query?: {
+                /** @description Time range in days (7, 30, or 90) */
+                days?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Organization slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Organization analytics overview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsOverviewResponse"];
+                };
+            };
+            /** @description Organization membership required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Organization not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    track_project_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackProjectDownloadRequest"];
+            };
+        };
+        responses: {
+            /** @description Download recorded (deduplicated per visitor per day) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    track_project_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackProjectViewRequest"];
+            };
+        };
+        responses: {
+            /** @description View recorded (deduplicated per visitor per day) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     cancel_two_factor_login: {
         parameters: {
             query?: never;

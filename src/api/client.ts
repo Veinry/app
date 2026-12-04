@@ -90,6 +90,12 @@ export type ModerationLogItem = components['schemas']['ModerationLogItem'];
 export type ModerationLogsResponse = components['schemas']['ModerationLogsResponse'];
 export type ModerationOverviewResponse = components['schemas']['ModerationOverviewResponse'];
 export type ModerationProjectDetailResponse = components['schemas']['ModerationProjectDetailResponse'];
+export type AnalyticsPlatform = components['schemas']['AnalyticsPlatform'];
+export type AnalyticsPlatformBreakdown = components['schemas']['AnalyticsPlatformBreakdown'];
+export type AnalyticsDailyPoint = components['schemas']['AnalyticsDailyPoint'];
+export type AnalyticsProjectSummary = components['schemas']['AnalyticsProjectSummary'];
+export type AnalyticsBedrockVersionStat = components['schemas']['AnalyticsBedrockVersionStat'];
+export type AnalyticsOverviewResponse = components['schemas']['AnalyticsOverviewResponse'];
 
 export type ApiErrorBody = components['schemas']['ApiErrorBody'];
 
@@ -1494,4 +1500,86 @@ export async function fetchModerationLogs(
   }
   const status = (result.response as Response).status;
   throw toApiError(status, result.error, 'Failed to load moderation logs');
+}
+
+export function normalizeAnalyticsPlatform(platform?: string): AnalyticsPlatform {
+  if (platform === 'windows' || platform === 'linux' || platform === 'android') {
+    return platform;
+  }
+  return 'web';
+}
+
+export function trackProjectView(projectId: string, platform?: string): void {
+  if (typeof fetch !== 'function') return;
+  const url = `${getApiBaseUrl()}/api/v1/analytics/projects/${encodeURIComponent(projectId)}/view`;
+  void fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ platform: normalizeAnalyticsPlatform(platform) }),
+    keepalive: true,
+  }).catch(() => {
+    // Non-blocking analytics beacon
+  });
+}
+
+export function trackProjectDownload(
+  projectId: string,
+  versionId?: string | null,
+  platform?: string,
+): void {
+  if (typeof fetch !== 'function') return;
+  const url = `${getApiBaseUrl()}/api/v1/analytics/projects/${encodeURIComponent(projectId)}/download`;
+  void fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      version_id: versionId ?? null,
+      platform: normalizeAnalyticsPlatform(platform),
+    }),
+    keepalive: true,
+  }).catch(() => {
+    // Non-blocking analytics beacon
+  });
+}
+
+export async function fetchCreatorAnalytics(
+  accessToken: string,
+  days = 30,
+  projectId?: string,
+  client = apiClient,
+): Promise<AnalyticsOverviewResponse> {
+  const result = await client.GET('/api/v1/analytics/creator', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: {
+      query: {
+        days,
+        project_id: projectId || undefined,
+      },
+    },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to load creator analytics');
+}
+
+export async function fetchOrganizationAnalytics(
+  accessToken: string,
+  slug: string,
+  days = 30,
+  client = apiClient,
+): Promise<AnalyticsOverviewResponse> {
+  const result = await client.GET('/api/v1/analytics/organizations/{slug}', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: {
+      path: { slug },
+      query: { days },
+    },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to load organization analytics');
 }
