@@ -16,6 +16,7 @@ import {
   Palette,
   Puzzle,
   Settings,
+  ShieldCheck,
   Shirt,
   Sparkles,
   User,
@@ -343,6 +344,22 @@ export function AppShell({ children }: { children: ReactNode }) {
                     </Link>
                   </div>
 
+                  {/* Section 2B: Moderation (Moderator role only) */}
+                  {user.role === 'moderator' && (
+                    <div className="mt-1.5 border-t-2 border-border pt-1.5 space-y-0.5">
+                      <Link
+                        role="menuitem"
+                        tabIndex={userMenuOpen ? 0 : -1}
+                        to="/moderation"
+                        onClick={() => setUserMenuOpen(false)}
+                        className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-accent transition hover:border-accent/40 hover:bg-icon-bg"
+                      >
+                        <ShieldCheck className="h-4 w-4 shrink-0" />
+                        <span>Moderation</span>
+                      </Link>
+                    </div>
+                  )}
+
                   {/* Section 3: Sign Out */}
                   <div className="mt-1.5 border-t-2 border-border pt-1.5">
                     <button
@@ -629,6 +646,22 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <span>Revenue</span>
               </Link>
             </div>
+
+            {/* Section 2B: Moderation (Moderator role only) */}
+            {user.role === 'moderator' && (
+              <div className="mt-1.5 border-t-2 border-border pt-1.5 space-y-0.5">
+                <Link
+                  role="menuitem"
+                  tabIndex={mobileUserMenuOpen ? 0 : -1}
+                  to="/moderation"
+                  onClick={() => setMobileUserMenuOpen(false)}
+                  className="flex items-center gap-2.5 rounded-xs border-2 border-transparent px-3 py-1.5 text-base font-bold text-accent transition hover:border-accent/40 hover:bg-icon-bg"
+                >
+                  <ShieldCheck className="h-4 w-4 shrink-0" />
+                  <span>Moderation</span>
+                </Link>
+              </div>
+            )}
 
             {/* Section 3: Sign Out */}
             <div className="mt-1.5 border-t-2 border-border pt-1.5">

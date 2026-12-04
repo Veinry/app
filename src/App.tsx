@@ -11,6 +11,7 @@ import type {
 } from './api/client';
 import { AppShell } from './components/AppShell';
 import { RequireAuth } from './components/RequireAuth';
+import { RequireModerator } from './components/RequireModerator';
 import { SystemHealthPanel } from './components/SystemHealthPanel';
 import { getDiscoverCategory, isValidDiscoverType } from './constants/discover';
 import { DashboardPage, type DashboardSection } from './pages/DashboardPage';
@@ -18,6 +19,7 @@ import { DiscoverPage } from './pages/DiscoverPage';
 import { DownloadPage } from './pages/DownloadPage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
+import { ModerationPage, type ModerationSection } from './pages/ModerationPage';
 import { OAuthCallbackPage } from './pages/OAuthCallbackPage';
 import {
   OrganizationPublicPage,
@@ -82,6 +84,15 @@ function resolveCreatorRoute(pathname: string): DashboardSection | null {
   if (pathname === '/creator/orgs') return 'organizations';
   if (pathname === '/creator/analytics') return 'analytics';
   if (pathname === '/creator/revenue') return 'revenue';
+  return null;
+}
+
+function resolveModerationRoute(pathname: string): ModerationSection | null {
+  if (pathname === '/moderation' || pathname === '/moderation/') return 'overview';
+  if (pathname === '/moderation/projects') return 'projects';
+  if (pathname === '/moderation/categories') return 'categories';
+  if (pathname === '/moderation/users') return 'users';
+  if (pathname === '/moderation/logs') return 'logs';
   return null;
 }
 
@@ -201,6 +212,18 @@ function AppRoutes({
       <RequireAuth>
         <DashboardPage section={section} />
       </RequireAuth>
+    );
+  }
+
+  if (pathname === '/moderation' || pathname.startsWith('/moderation/')) {
+    const section = resolveModerationRoute(pathname);
+    if (!section) {
+      return <NotFoundView pathname={fullPath} />;
+    }
+    return (
+      <RequireModerator>
+        <ModerationPage section={section} />
+      </RequireModerator>
     );
   }
 

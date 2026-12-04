@@ -272,3 +272,33 @@
 .mc-modal-panel-out {
   animation: mcModalOut 150ms ease-in forwards;
 }
+
+@keyframes mcDrawerIn {
+  from {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes mcDrawerOut {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+
+.mc-drawer-panel-in {
+  animation: mcDrawerIn 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.mc-drawer-panel-out {
+  animation: mcDrawerOut 150ms ease-in forwards;
+}

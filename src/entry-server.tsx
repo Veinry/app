@@ -29,6 +29,12 @@ function resolveHttpStatus(rawUrl: string): number {
     p === '/creator/orgs' ||
     p === '/creator/analytics' ||
     p === '/creator/revenue' ||
+    p === '/moderation' ||
+    p === '/moderation/' ||
+    p === '/moderation/projects' ||
+    p === '/moderation/categories' ||
+    p === '/moderation/users' ||
+    p === '/moderation/logs' ||
     p === '/download' ||
     p === '/tooling' ||
     p === '/status' ||
