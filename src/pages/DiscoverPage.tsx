@@ -27,7 +27,12 @@ import {
 } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { CheckboxInput, SelectInput, type SelectOption } from '../components/CustomInputs';
-import { DISCOVER_CATEGORIES, getDiscoverCategory } from '../constants/discover';
+import { Skin3DViewer } from '../components/Skin3DViewer';
+import {
+  DISCOVER_CATEGORIES,
+  getDiscoverCategory,
+  getProjectTypeCapabilities,
+} from '../constants/discover';
 import { Link, useRouter } from '../router/Router';
 
 const ENVIRONMENT_FILTER_OPTIONS: ReadonlyArray<{ value: ProjectEnvironment; label: string }> = [
@@ -107,6 +112,8 @@ export function DiscoverPage({
   const { listCategories, listBedrockVersions } = useAuth();
   const { searchParams, navigate } = useRouter();
   const categoryMeta = getDiscoverCategory(projectType);
+  const typeCaps = getProjectTypeCapabilities(projectType);
+  const isSkinsDiscover = projectType === 'skins';
 
   const initialQ = searchParams.get('q') ?? '';
   const initialCategories = (searchParams.get('category') ?? '')
@@ -161,17 +168,21 @@ export function DiscoverPage({
       .catch(() => {
         if (active) setCategories([]);
       });
-    listBedrockVersions()
-      .then((vers) => {
-        if (active) setBedrockVersions(vers);
-      })
-      .catch(() => {
-        if (active) setBedrockVersions([]);
-      });
+    if (typeCaps.supportsGameVersions) {
+      listBedrockVersions()
+        .then((vers) => {
+          if (active) setBedrockVersions(vers);
+        })
+        .catch(() => {
+          if (active) setBedrockVersions([]);
+        });
+    } else {
+      setBedrockVersions([]);
+    }
     return () => {
       active = false;
     };
-  }, [listBedrockVersions, listCategories, projectType]);
+  }, [listBedrockVersions, listCategories, projectType, typeCaps.supportsGameVersions]);
 
   // Fetch discover results
   useEffect(() => {
@@ -344,97 +355,101 @@ export function DiscoverPage({
           )}
 
           {/* Bedrock Version Card */}
-          <section className="mc-panel p-3.5 space-y-2">
-            <button
-              type="button"
-              aria-expanded={openFilterCards.version}
-              onClick={() =>
-                setOpenFilterCards((prev) => ({ ...prev, version: !prev.version }))
-              }
-              className="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
-            >
-              <span className="font-mono text-xs font-extrabold uppercase tracking-wider text-muted">
-                Bedrock Version
-              </span>
-              <ChevronDown
-                className={`h-3.5 w-3.5 text-muted transition-transform ${
-                  openFilterCards.version ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-            {openFilterCards.version && (
-              <>
-                <div className="flex items-center gap-2 rounded-xs border-2 border-border bg-input px-2.5 py-1.5">
-                  <Search className="h-3.5 w-3.5 shrink-0 text-muted" />
-                  <input
-                    type="text"
-                    aria-label="Filter Bedrock versions"
-                    value={versionFilterQuery}
-                    onChange={(e) => setVersionFilterQuery(e.target.value)}
-                    placeholder="Search versions..."
-                    className="w-full bg-transparent text-xs text-main placeholder:text-muted/60 focus:outline-none"
-                  />
-                </div>
-                <div className="max-h-[168px] overflow-y-auto space-y-1 pr-1">
-                  {filteredVersions.length === 0 ? (
-                    <p className="text-xs text-muted">No matching versions.</p>
-                  ) : (
-                    filteredVersions.map((ver) => (
-                      <div key={ver.value} className="text-sm">
-                        <CheckboxInput
-                          id={`filter-ver-${ver.value}`}
-                          checked={selectedVersions.includes(ver.value)}
-                          onChange={() => {
-                            setSelectedVersions((prev) => toggleListItem(prev, ver.value));
-                            setPage(1);
-                          }}
-                          label={ver.label}
-                        />
-                      </div>
-                    ))
-                  )}
-                </div>
-              </>
-            )}
-          </section>
-
-          {/* Environment Card */}
-          <section className="mc-panel p-3.5 space-y-2">
-            <button
-              type="button"
-              aria-expanded={openFilterCards.environment}
-              onClick={() =>
-                setOpenFilterCards((prev) => ({ ...prev, environment: !prev.environment }))
-              }
-              className="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
-            >
-              <span className="font-mono text-xs font-extrabold uppercase tracking-wider text-muted">
-                Environment
-              </span>
-              <ChevronDown
-                className={`h-3.5 w-3.5 text-muted transition-transform ${
-                  openFilterCards.environment ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-            {openFilterCards.environment && (
-              <div className="space-y-1">
-                {ENVIRONMENT_FILTER_OPTIONS.map((env) => (
-                  <div key={env.value} className="text-sm">
-                    <CheckboxInput
-                      id={`filter-env-${env.value}`}
-                      checked={selectedEnvs.includes(env.value)}
-                      onChange={() => {
-                        setSelectedEnvs((prev) => toggleListItem(prev, env.value));
-                        setPage(1);
-                      }}
-                      label={env.label}
+          {typeCaps.supportsGameVersions && (
+            <section className="mc-panel p-3.5 space-y-2">
+              <button
+                type="button"
+                aria-expanded={openFilterCards.version}
+                onClick={() =>
+                  setOpenFilterCards((prev) => ({ ...prev, version: !prev.version }))
+                }
+                className="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
+              >
+                <span className="font-mono text-xs font-extrabold uppercase tracking-wider text-muted">
+                  Bedrock Version
+                </span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-muted transition-transform ${
+                    openFilterCards.version ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+              {openFilterCards.version && (
+                <>
+                  <div className="flex items-center gap-2 rounded-xs border-2 border-border bg-input px-2.5 py-1.5">
+                    <Search className="h-3.5 w-3.5 shrink-0 text-muted" />
+                    <input
+                      type="text"
+                      aria-label="Filter Bedrock versions"
+                      value={versionFilterQuery}
+                      onChange={(e) => setVersionFilterQuery(e.target.value)}
+                      placeholder="Search versions..."
+                      className="w-full bg-transparent text-xs text-main placeholder:text-muted/60 focus:outline-none"
                     />
                   </div>
-                ))}
-              </div>
-            )}
-          </section>
+                  <div className="max-h-[168px] overflow-y-auto space-y-1 pr-1">
+                    {filteredVersions.length === 0 ? (
+                      <p className="text-xs text-muted">No matching versions.</p>
+                    ) : (
+                      filteredVersions.map((ver) => (
+                        <div key={ver.value} className="text-sm">
+                          <CheckboxInput
+                            id={`filter-ver-${ver.value}`}
+                            checked={selectedVersions.includes(ver.value)}
+                            onChange={() => {
+                              setSelectedVersions((prev) => toggleListItem(prev, ver.value));
+                              setPage(1);
+                            }}
+                            label={ver.label}
+                          />
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </>
+              )}
+            </section>
+          )}
+
+          {/* Environment Card */}
+          {typeCaps.supportsEnvironment && (
+            <section className="mc-panel p-3.5 space-y-2">
+              <button
+                type="button"
+                aria-expanded={openFilterCards.environment}
+                onClick={() =>
+                  setOpenFilterCards((prev) => ({ ...prev, environment: !prev.environment }))
+                }
+                className="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
+              >
+                <span className="font-mono text-xs font-extrabold uppercase tracking-wider text-muted">
+                  Environment
+                </span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-muted transition-transform ${
+                    openFilterCards.environment ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+              {openFilterCards.environment && (
+                <div className="space-y-1">
+                  {ENVIRONMENT_FILTER_OPTIONS.map((env) => (
+                    <div key={env.value} className="text-sm">
+                      <CheckboxInput
+                        id={`filter-env-${env.value}`}
+                        checked={selectedEnvs.includes(env.value)}
+                        onChange={() => {
+                          setSelectedEnvs((prev) => toggleListItem(prev, env.value));
+                          setPage(1);
+                        }}
+                        label={env.label}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
 
           {/* Category Card */}
           <section className="mc-panel p-3.5 space-y-2">
@@ -523,38 +538,40 @@ export function DiscoverPage({
                   />
                 </div>
 
-                <div
-                  role="group"
-                  aria-label="View mode"
-                  className="inline-flex rounded-xs border-2 border-border bg-icon-bg p-0.5"
-                >
-                  <button
-                    type="button"
-                    aria-label="List view"
-                    aria-pressed={viewMode === 'list'}
-                    onClick={() => setViewMode('list')}
-                    className={`cursor-pointer rounded-xs p-2 transition ${
-                      viewMode === 'list'
-                        ? 'bg-surface text-accent'
-                        : 'text-muted hover:text-main'
-                    }`}
+                {!isSkinsDiscover && (
+                  <div
+                    role="group"
+                    aria-label="View mode"
+                    className="inline-flex rounded-xs border-2 border-border bg-icon-bg p-0.5"
                   >
-                    <LayoutList className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Grid view"
-                    aria-pressed={viewMode === 'grid'}
-                    onClick={() => setViewMode('grid')}
-                    className={`cursor-pointer rounded-xs p-2 transition ${
-                      viewMode === 'grid'
-                        ? 'bg-surface text-accent'
-                        : 'text-muted hover:text-main'
-                    }`}
-                  >
-                    <LayoutGrid className="h-4 w-4" />
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      aria-label="List view"
+                      aria-pressed={viewMode === 'list'}
+                      onClick={() => setViewMode('list')}
+                      className={`cursor-pointer rounded-xs p-2 transition ${
+                        viewMode === 'list'
+                          ? 'bg-surface text-accent'
+                          : 'text-muted hover:text-main'
+                      }`}
+                    >
+                      <LayoutList className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Grid view"
+                      aria-pressed={viewMode === 'grid'}
+                      onClick={() => setViewMode('grid')}
+                      className={`cursor-pointer rounded-xs p-2 transition ${
+                        viewMode === 'grid'
+                          ? 'bg-surface text-accent'
+                          : 'text-muted hover:text-main'
+                      }`}
+                    >
+                      <LayoutGrid className="h-4 w-4" />
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -658,6 +675,89 @@ export function DiscoverPage({
               </button>
             )}
           </div>
+        ) : isSkinsDiscover ? (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {projects.map((proj) => (
+              <Link
+                key={proj.id}
+                to={`/${proj.project_type}/${proj.slug}`}
+                className="mc-panel group flex flex-col justify-between overflow-hidden transition hover:border-accent/70"
+              >
+                {/* Full-width Large 3D Skin Showcase Stage */}
+                <div className="flex h-72 w-full items-center justify-center border-b-2 border-border bg-icon-bg px-3 py-4 transition group-hover:bg-icon-bg/80">
+                  {proj.skin_url ? (
+                    <Skin3DViewer
+                      skinUrl={proj.skin_url}
+                      alt={proj.name}
+                      width={210}
+                      height={264}
+                    />
+                  ) : proj.icon_url ? (
+                    <img
+                      src={proj.icon_url}
+                      alt={proj.name}
+                      style={{ imageRendering: 'pixelated' }}
+                      className="h-40 w-40 object-contain"
+                    />
+                  ) : (
+                    <div className="flex h-40 items-center justify-center font-mono text-3xl font-black text-accent uppercase">
+                      {proj.name.slice(0, 2)}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-1 flex-col justify-between gap-3 p-4">
+                  <div className="space-y-2">
+                    <div className="min-w-0">
+                      <h2 className="truncate text-base font-extrabold text-main group-hover:text-accent">
+                        {proj.name}
+                      </h2>
+                      <p className="truncate text-xs text-muted">by {proj.owner_name}</p>
+                    </div>
+
+                    {proj.categories.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {proj.categories.map((catSlug) => (
+                          <span
+                            key={catSlug}
+                            className="mc-slot inline-flex items-center px-2 py-0.5 text-[11px] font-semibold text-logo-secondary"
+                          >
+                            {categoryNameMap[catSlug] ?? catSlug}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5 text-xs text-muted">
+                    <div className="flex items-center gap-3 font-mono font-bold text-main">
+                      <span
+                        className="inline-flex items-center gap-1"
+                        title={`${proj.total_downloads.toLocaleString()} downloads`}
+                      >
+                        <Download className="h-3.5 w-3.5 text-muted" />
+                        <span>{formatCompactCount(proj.total_downloads)}</span>
+                      </span>
+                      <span
+                        className="inline-flex items-center gap-1"
+                        title={`${proj.total_follows.toLocaleString()} followers`}
+                      >
+                        <Heart className="h-3.5 w-3.5 text-muted" />
+                        <span>{formatCompactCount(proj.total_follows)}</span>
+                      </span>
+                    </div>
+                    <span
+                      className="inline-flex items-center gap-1"
+                      title={`Updated ${formatUpdatedDate(proj.updated_at)}`}
+                    >
+                      <History className="h-3.5 w-3.5 shrink-0" />
+                      <span>{formatRelativeTime(proj.updated_at)}</span>
+                    </span>
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
         ) : (
           <div
             className={
@@ -672,7 +772,16 @@ export function DiscoverPage({
                   className="mc-panel flex flex-col gap-3 p-4 transition hover:border-accent/70 sm:flex-row sm:items-stretch sm:justify-between sm:gap-5"
                 >
                   <div className="flex min-w-0 flex-1 items-start gap-4">
-                    {proj.icon_url ? (
+                    {proj.project_type === 'skins' && proj.skin_url ? (
+                      <div className="mc-slot flex h-24 w-20 shrink-0 items-center justify-center p-1 sm:h-24 sm:w-[88px]">
+                        <Skin3DViewer
+                          skinUrl={proj.skin_url}
+                          alt={proj.name}
+                          width={72}
+                          height={86}
+                        />
+                      </div>
+                    ) : proj.icon_url ? (
                       <img
                         src={proj.icon_url}
                         alt={proj.name}
@@ -696,10 +805,12 @@ export function DiscoverPage({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                        <span className="mc-slot inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-semibold text-muted">
-                          <EnvironmentIcon env={proj.environment} />
-                          <span>{formatEnvironmentLabel(proj.environment)}</span>
-                        </span>
+                        {typeCaps.supportsEnvironment && (
+                          <span className="mc-slot inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-semibold text-muted">
+                            <EnvironmentIcon env={proj.environment} />
+                            <span>{formatEnvironmentLabel(proj.environment)}</span>
+                          </span>
+                        )}
                         {proj.categories.map((catSlug) => (
                           <span
                             key={catSlug}
@@ -746,7 +857,16 @@ export function DiscoverPage({
                 >
                   <div className="space-y-3">
                     <div className="flex items-start gap-3.5 min-w-0">
-                      {proj.icon_url ? (
+                      {proj.project_type === 'skins' && proj.skin_url ? (
+                        <div className="mc-slot flex h-20 w-16 shrink-0 items-center justify-center p-1">
+                          <Skin3DViewer
+                            skinUrl={proj.skin_url}
+                            alt={proj.name}
+                            width={54}
+                            height={68}
+                          />
+                        </div>
+                      ) : proj.icon_url ? (
                         <img
                           src={proj.icon_url}
                           alt={proj.name}
@@ -768,10 +888,12 @@ export function DiscoverPage({
                     </p>
 
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="mc-slot inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-semibold text-muted">
-                        <EnvironmentIcon env={proj.environment} />
-                        <span>{formatEnvironmentLabel(proj.environment)}</span>
-                      </span>
+                      {typeCaps.supportsEnvironment && (
+                        <span className="mc-slot inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-semibold text-muted">
+                          <EnvironmentIcon env={proj.environment} />
+                          <span>{formatEnvironmentLabel(proj.environment)}</span>
+                        </span>
+                      )}
                       {proj.categories.map((catSlug) => (
                         <span
                           key={catSlug}
