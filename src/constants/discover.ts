@@ -52,10 +52,39 @@ export const DISCOVER_CATEGORIES: readonly DiscoverCategory[] = [
   {
     slug: 'skins',
     label: 'Skins',
-    ext: '.mcpack',
-    desc: 'Curated character skins and Bedrock skin packs ready for import.',
+    ext: '.png',
+    desc: 'Curated character skins in standard 64x64 or 128x128 PNG format ready for Bedrock.',
   },
 ] as const;
+
+export interface ProjectTypeCapabilities {
+  isSingleAsset: boolean;
+  isWorld: boolean;
+  isPack: boolean;
+  supportsVersions: boolean;
+  supportsGameVersions: boolean;
+  supportsChannels: boolean;
+  supportsDependencies: boolean;
+  supportsEnvironment: boolean;
+}
+
+export function getProjectTypeCapabilities(
+  projectType: DiscoverCategory['slug'],
+): ProjectTypeCapabilities {
+  const isSingleAsset = projectType === 'schematics' || projectType === 'skins';
+  const isWorld = projectType === 'worlds';
+  const isPack = !isSingleAsset && !isWorld;
+  return {
+    isSingleAsset,
+    isWorld,
+    isPack,
+    supportsVersions: !isSingleAsset,
+    supportsGameVersions: projectType !== 'skins',
+    supportsChannels: isPack,
+    supportsDependencies: isPack,
+    supportsEnvironment: isPack,
+  };
+}
 
 export function isValidDiscoverType(
   value: string | null | undefined,

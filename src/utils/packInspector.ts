@@ -14,7 +14,20 @@ export interface PackInspectionResult {
   suggestedVersion: string | null;
   suggestedBedrockVersions: string[];
   suggestedEnvironment: ProjectEnvironment | null;
+  skinDimensions: { width: number; height: number } | null;
   warning: string | null;
+}
+
+function readPngDimensions(buf: Uint8Array): { width: number; height: number } | null {
+  if (buf.length < 24) return null;
+  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  for (let i = 0; i < sig.length; i += 1) {
+    if (buf[i] !== sig[i]) return null;
+  }
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const width = view.getUint32(16, false);
+  const height = view.getUint32(20, false);
+  return { width, height };
 }
 
 function formatManifestVersionTuple(raw: unknown): string | null {
@@ -106,12 +119,53 @@ export async function inspectPackFile(
 ): Promise<PackInspectionResult> {
   const lower = file.name.toLowerCase();
 
+  if (projectType === 'skins') {
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const dims = readPngDimensions(buf);
+      if (!dims) {
+        return {
+          manifests: [],
+          suggestedVersion: null,
+          suggestedBedrockVersions: [],
+          suggestedEnvironment: null,
+          skinDimensions: null,
+          warning: 'Selected file does not appear to be a valid PNG image.',
+        };
+      }
+      const valid =
+        (dims.width === 64 && dims.height === 64) ||
+        (dims.width === 64 && dims.height === 32) ||
+        (dims.width === 128 && dims.height === 128);
+      return {
+        manifests: [],
+        suggestedVersion: null,
+        suggestedBedrockVersions: [],
+        suggestedEnvironment: null,
+        skinDimensions: dims,
+        warning: valid
+          ? null
+          : `Skin PNG is ${dims.width}×${dims.height}. Expected 64×64, 64×32, or 128×128.`,
+      };
+    } catch {
+      return {
+        manifests: [],
+        suggestedVersion: null,
+        suggestedBedrockVersions: [],
+        suggestedEnvironment: null,
+        skinDimensions: null,
+        warning: 'Could not inspect PNG image locally.',
+      };
+    }
+  }
+
   if (projectType === 'worlds' || projectType === 'schematics') {
     return {
       manifests: [],
       suggestedVersion: inferVersionFromFileName(file.name),
       suggestedBedrockVersions: [],
       suggestedEnvironment: null,
+      skinDimensions: null,
       warning: null,
     };
   }
@@ -183,6 +237,7 @@ export async function inspectPackFile(
         suggestedVersion: inferVersionFromFileName(file.name),
         suggestedBedrockVersions: [],
         suggestedEnvironment: null,
+        skinDimensions: null,
         warning: lower.endsWith('.mcpack') || lower.endsWith('.mcaddon')
           ? 'No manifest.json was found inside this archive.'
           : null,
@@ -210,6 +265,7 @@ export async function inspectPackFile(
       suggestedVersion,
       suggestedBedrockVersions: Array.from(matchedBedrock),
       suggestedEnvironment,
+      skinDimensions: null,
       warning: null,
     };
   } catch {
@@ -218,6 +274,7 @@ export async function inspectPackFile(
       suggestedVersion: inferVersionFromFileName(file.name),
       suggestedBedrockVersions: [],
       suggestedEnvironment: null,
+      skinDimensions: null,
       warning: 'Could not read ZIP manifest locally; the server will validate on upload.',
     };
   }
