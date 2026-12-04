@@ -36,7 +36,7 @@ describe('Veinry Hub UI, Brand Assets, Header Dropdown & Real Footer', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Core v0.1.0')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /Bedrock add-ons/i })).toBeInTheDocument();
     });
 
     const header = screen.getByRole('banner');
@@ -46,6 +46,7 @@ describe('Veinry Hub UI, Brand Assets, Header Dropdown & Real Footer', () => {
     expect(within(header).queryByText('Launcher & Add-on Registry')).not.toBeInTheDocument();
 
     const primaryNav = screen.getByRole('navigation', { name: 'Primary Navigation' });
+    expect(within(primaryNav).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/');
     const discoverBtn = within(primaryNav).getByRole('button', { name: /Discover/i });
     expect(within(primaryNav).getByRole('link', { name: 'Get App' })).toBeInTheDocument();
     expect(within(primaryNav).getByRole('link', { name: 'Tooling' })).toBeInTheDocument();
@@ -165,7 +166,7 @@ describe('Veinry Hub UI, Brand Assets, Header Dropdown & Real Footer', () => {
     expect(screen.getByText('Get the Veinry App')).toBeInTheDocument();
 
     fireEvent.click(within(primaryNav).getByRole('link', { name: 'Tooling' }));
-    expect(screen.getByText('Veinry Tooling & Docs')).toBeInTheDocument();
+    expect(screen.getByText('Bedrock Pack Tools')).toBeInTheDocument();
   });
 
   it('renders full core diagnostics on /status and exposes desktop profiles on Tauri bridge', async () => {
@@ -202,6 +203,64 @@ describe('Veinry Hub UI, Brand Assets, Header Dropdown & Real Footer', () => {
     const bareDiscover = renderSsr('/discover');
     expect(bareDiscover.status).toBe(404);
     expect(bareDiscover.html).toContain('404 • Not Found');
+    expect(bareDiscover.head).toContain('<title>404 Not Found - Veinry</title>');
+    expect(bareDiscover.head).toContain('noindex, nofollow');
+
+    const methodNotAllowed = renderSsr('/discover/addons', {
+      statusOverride: 405,
+      method: 'POST',
+    });
+    expect(methodNotAllowed.status).toBe(405);
+    expect(methodNotAllowed.html).toContain('405 • Method Not Allowed');
+    expect(methodNotAllowed.head).toContain('<title>405 Method Not Allowed - Veinry</title>');
+
+    const serverErr = renderSsr('/', { statusOverride: 500 });
+    expect(serverErr.status).toBe(500);
+    expect(serverErr.html).toContain('500 • Server Error');
+    expect(serverErr.head).toContain('<title>500 Server Error - Veinry</title>');
+
+    // Verify SEO titles never contain em-dashes and private routes use noindex
+    expect(home.head).toContain('<title>Veinry - Minecraft Bedrock Launcher &amp; Add-on Hub</title>');
+    expect(home.head).not.toContain('—');
+    expect(validDiscover.head).toContain('<title>Addons - Veinry</title>');
+    expect(validDiscover.head).not.toContain('—');
+    const projectPageSsr = renderSsr('/addons/clean-hud');
+    expect(projectPageSsr.head).toContain('<title>Clean Hud - Minecraft Addon</title>');
+    expect(projectPageSsr.head).toContain('property="og:site_name" content="Veinry"');
+    expect(projectPageSsr.head).toContain('application/ld+json');
+
+    // Single-category Discover is indexable with dedicated canonical & BreadcrumbList JSON-LD
+    const singleCatDiscover = renderSsr('/discover/addons?category=ui-hud', {
+      seoData: {
+        categories: [
+          {
+            id: 'c1',
+            slug: 'ui-hud',
+            name: 'UI & HUD',
+            project_types: ['addons'],
+            created_at: '2026-12-01T00:00:00Z',
+          },
+        ],
+      },
+    });
+    expect(singleCatDiscover.status).toBe(200);
+    expect(singleCatDiscover.head).toContain('<title>UI &amp; HUD - Minecraft Addons</title>');
+    expect(singleCatDiscover.head).toContain('index, follow');
+    expect(singleCatDiscover.head).toContain(
+      '<link rel="canonical" href="https://veinry.com/discover/addons?category=ui-hud" />',
+    );
+    expect(singleCatDiscover.head).toContain('BreadcrumbList');
+
+    // Multi-filter / search queries use noindex + base canonical to avoid crawl traps
+    const multiFilterDiscover = renderSsr('/discover/addons?category=ui-hud,magic&q=clean');
+    expect(multiFilterDiscover.status).toBe(200);
+    expect(multiFilterDiscover.head).toContain('noindex, follow');
+    expect(multiFilterDiscover.head).toContain(
+      '<link rel="canonical" href="https://veinry.com/discover/addons" />',
+    );
+
+    expect(renderSsr('/settings/profile').head).toContain('noindex, nofollow');
+    expect(renderSsr('/moderation').head).toContain('noindex, nofollow');
 
     for (const path of [
       '/user/nord_builder',
