@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -329,8 +329,9 @@ export function ProjectPage({
 
   const downloadMatchedVersions = useMemo(() => {
     if (!project) return [];
+    const supportsChannels = getProjectTypeCapabilities(project.project_type).supportsChannels;
     return project.versions.filter((ver) => {
-      if (downloadChannel !== "all" && ver.channel !== downloadChannel)
+      if (supportsChannels && downloadChannel !== "all" && ver.channel !== downloadChannel)
         return false;
       if (
         downloadBedrockVersion !== "all" &&
@@ -356,6 +357,30 @@ export function ProjectPage({
       setDownloadModalOpen(false);
       setDownloadModalClosing(false);
     }, 150);
+  };
+
+  const handleDirectFileDownload = async (
+    e: MouseEvent<HTMLAnchorElement>,
+    fileUrl: string,
+    fileName: string,
+  ) => {
+    if (!fileName.toLowerCase().endsWith(".png")) return;
+    e.preventDefault();
+    try {
+      const res = await fetch(fileUrl);
+      if (!res.ok) throw new Error("Failed to fetch asset");
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch {
+      window.location.assign(fileUrl);
+    }
   };
 
   const openGalleryImage = (index: number) => {
@@ -695,7 +720,7 @@ export function ProjectPage({
               </button>
             )}
             {latestVersion &&
-              (typeCaps.isPack ? (
+              (typeCaps.supportsVersions ? (
                 <button
                   type="button"
                   onClick={openDownloadModal}
@@ -707,9 +732,10 @@ export function ProjectPage({
               ) : (
                 <a
                   href={latestVersion.file_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
                   download={latestVersion.file_name}
+                  onClick={(e) =>
+                    void handleDirectFileDownload(e, latestVersion.file_url, latestVersion.file_name)
+                  }
                   className="mc-btn-accent px-3.5 py-1.5 text-sm font-extrabold md:px-4"
                 >
                   <Download className="h-4 w-4 shrink-0" />
@@ -800,7 +826,7 @@ export function ProjectPage({
           {/* Primary Actions: Download + Follow */}
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             {latestVersion &&
-              (typeCaps.isPack ? (
+              (typeCaps.supportsVersions ? (
                 <button
                   type="button"
                   onClick={openDownloadModal}
@@ -812,9 +838,10 @@ export function ProjectPage({
               ) : (
                 <a
                   href={latestVersion.file_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
                   download={latestVersion.file_name}
+                  onClick={(e) =>
+                    void handleDirectFileDownload(e, latestVersion.file_url, latestVersion.file_name)
+                  }
                   className="mc-btn-accent px-5 py-2.5 text-sm font-extrabold"
                 >
                   <Download className="h-4 w-4 shrink-0" />
@@ -1099,8 +1126,7 @@ export function ProjectPage({
 
                             <a
                               href={ver.file_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
+                              download={ver.file_name}
                               className="inline-flex shrink-0 items-center gap-1.5 font-mono text-sm font-bold text-accent hover:underline"
                             >
                               <Download className="h-4 w-4 shrink-0" />
@@ -1293,8 +1319,7 @@ export function ProjectPage({
                                   </button>
                                   <a
                                     href={ver.file_url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
+                                    download={ver.file_name}
                                     title={`Download ${ver.file_name} (${formatBytes(ver.file_size)})`}
                                     aria-label={`Download ${ver.version_number}`}
                                     className="inline-flex items-center justify-center font-mono text-xs font-bold text-accent hover:underline"
@@ -1605,7 +1630,9 @@ export function ProjectPage({
             </div>
 
             <div className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div
+                className={`grid gap-3 ${typeCaps.supportsChannels ? "sm:grid-cols-2" : ""}`}
+              >
                 <div>
                   <SelectInput
                     ariaLabel="Bedrock version"
@@ -1623,17 +1650,19 @@ export function ProjectPage({
                     }}
                   />
                 </div>
-                <div>
-                  <SelectInput
-                    ariaLabel="Release channel"
-                    value={downloadChannel}
-                    options={channelOptions}
-                    onChange={(val) => {
-                      setDownloadChannel(val);
-                      setSelectedMatchedVersionId("");
-                    }}
-                  />
-                </div>
+                {typeCaps.supportsChannels && (
+                  <div>
+                    <SelectInput
+                      ariaLabel="Release channel"
+                      value={downloadChannel}
+                      options={channelOptions}
+                      onChange={(val) => {
+                        setDownloadChannel(val);
+                        setSelectedMatchedVersionId("");
+                      }}
+                    />
+                  </div>
+                )}
               </div>
 
               {downloadMatchedVersions.length > 1 && (
@@ -1643,7 +1672,9 @@ export function ProjectPage({
                     value={activeMatchedVersion?.id ?? ""}
                     options={downloadMatchedVersions.map((ver) => ({
                       value: ver.id,
-                      label: `${ver.version_number} (${ver.channel})`,
+                      label: typeCaps.supportsChannels
+                        ? `${ver.version_number} (${ver.channel})`
+                        : ver.version_number,
                     }))}
                     onChange={(val) => setSelectedMatchedVersionId(val)}
                   />
@@ -1658,14 +1689,16 @@ export function ProjectPage({
                         <span className="font-mono text-base font-black text-main">
                           {activeMatchedVersion.version_number}
                         </span>
-                        <span
-                          className={`rounded-xs border px-2 py-0.5 font-mono text-[11px] font-bold uppercase ${
-                            channelBadgeMeta(activeMatchedVersion.channel)
-                              .badgeClass
-                          }`}
-                        >
-                          {activeMatchedVersion.channel}
-                        </span>
+                        {typeCaps.supportsChannels && (
+                          <span
+                            className={`rounded-xs border px-2 py-0.5 font-mono text-[11px] font-bold uppercase ${
+                              channelBadgeMeta(activeMatchedVersion.channel)
+                                .badgeClass
+                            }`}
+                          >
+                            {activeMatchedVersion.channel}
+                          </span>
+                        )}
                       </div>
                       <div className="font-mono text-xs text-muted">
                         {formatRelativeShort(activeMatchedVersion.created_at)} •{" "}
@@ -1675,8 +1708,7 @@ export function ProjectPage({
 
                     <a
                       href={activeMatchedVersion.file_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      download={activeMatchedVersion.file_name}
                       aria-label={`Download file ${activeMatchedVersion.version_number}`}
                       title={activeMatchedVersion.file_name}
                       className="mc-btn p-2.5 text-accent shrink-0"
@@ -1744,8 +1776,7 @@ export function ProjectPage({
                 {activeMatchedVersion && (
                   <a
                     href={activeMatchedVersion.file_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    download={activeMatchedVersion.file_name}
                     aria-label={`Download ${activeMatchedVersion.version_number}`}
                     className="mc-btn-accent px-5 py-2 text-base font-extrabold"
                   >
