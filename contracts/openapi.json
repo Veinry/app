@@ -4125,6 +4125,12 @@
           "project_type": {
             "$ref": "#/components/schemas/ProjectType"
           },
+          "skin_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "slug": {
             "type": "string"
           },

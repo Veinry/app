@@ -967,6 +967,7 @@ export interface components {
             owner_slug: string;
             owner_type: components["schemas"]["ProjectOwnerType"];
             project_type: components["schemas"]["ProjectType"];
+            skin_url?: string | null;
             slug: string;
             summary: string;
             /** Format: int64 */
