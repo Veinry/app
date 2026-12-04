@@ -210,6 +210,34 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
         user: makeUser(),
       })),
       listOrganizations: vi.fn(async () => [...orgsStore]),
+      getOrganizationAnalytics: vi.fn(async (_t, _slug, days = 30) => ({
+        days,
+        total_views: 0,
+        total_downloads: 0,
+        total_follows: 0,
+        period_views: 0,
+        period_unique_views: 0,
+        period_downloads: 0,
+        period_unique_downloads: 0,
+        platform_breakdown: { web: 0, windows: 0, linux: 0, android: 0 },
+        daily_series: [],
+        top_projects: [],
+        top_bedrock_versions: [],
+      })),
+      getCreatorAnalytics: vi.fn(async (_t, days = 30) => ({
+        days,
+        total_views: 0,
+        total_downloads: 0,
+        total_follows: 0,
+        period_views: 0,
+        period_unique_views: 0,
+        period_downloads: 0,
+        period_unique_downloads: 0,
+        platform_breakdown: { web: 0, windows: 0, linux: 0, android: 0 },
+        daily_series: [],
+        top_projects: [],
+        top_bedrock_versions: [],
+      })),
       createOrganization: vi.fn(async (_t, payload) => {
         const created = makeOrg({
           name: payload.name,
@@ -500,7 +528,7 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
       expect(window.location.pathname).toBe('/org/frost-studio/settings/analytics');
       expect(screen.getByText('Monetization Split Weights')).toBeInTheDocument();
     });
-    expect(screen.getByText('150')).toBeInTheDocument();
+    expect(screen.getByText(/Total Weight:\s*150/i)).toBeInTheDocument();
 
     // 4. Go to Creator Hub (/creator) -> /creator/projects -> Create Project -> lands on /addons/clean-hud/settings
     const header = screen.getByRole('banner');
@@ -615,12 +643,12 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
       expect(screen.getByText('No organizations yet')).toBeInTheDocument();
     });
 
-    // 7. Check Analytics & Revenue Beta placeholders
+    // 7. Check live Analytics & Revenue Beta placeholder
     const creatorNavFinal = screen.getByRole('complementary', { name: 'Dashboard Navigation' });
     fireEvent.click(within(creatorNavFinal).getByRole('link', { name: 'Analytics' }));
     await waitFor(() => {
       expect(window.location.pathname).toBe('/creator/analytics');
-      expect(screen.getByText(/Analytics opens progressively after Beta release/i)).toBeInTheDocument();
+      expect(screen.getByText('30d Views')).toBeInTheDocument();
     });
     expect(screen.queryByText(/^Metrics$/i)).not.toBeInTheDocument();
 
@@ -1545,5 +1573,79 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
     const versionDownload = within(dialog).getByRole('link', { name: 'Download 1.0.0' });
     expect(versionDownload).toHaveAttribute('download', 'frost-valley-1.0.0.mcworld');
     expect(versionDownload).not.toHaveAttribute('target', '_blank');
+  });
+
+  it('renders live Creator Analytics (/creator/analytics) with KPIs, daily chart, platform breakdown, and time range switcher', async () => {
+    const user = makeUser();
+    const bridge = new WebPlatformBridge();
+    bridge.setRefreshToken('refresh-ana');
+
+    const getCreatorAnalytics = vi.fn(async (_token: string, days = 30) => ({
+      days,
+      total_views: 420,
+      total_downloads: 185,
+      total_follows: 32,
+      period_views: days === 7 ? 95 : 310,
+      period_unique_views: days === 7 ? 70 : 215,
+      period_downloads: days === 7 ? 48 : 140,
+      period_unique_downloads: days === 7 ? 38 : 105,
+      platform_breakdown: { web: 90, windows: 30, linux: 12, android: 8 },
+      daily_series: Array.from({ length: days }).map((_, idx) => ({
+        date: `2026-12-${String(idx + 1).padStart(2, '0')}`,
+        views: 10 + idx,
+        unique_views: 8 + idx,
+        downloads: 4 + idx,
+        unique_downloads: 3 + idx,
+      })),
+      top_projects: [
+        {
+          id: 'p-1',
+          slug: 'clean-hud',
+          name: 'Clean HUD',
+          project_type: 'addons' as const,
+          icon_url: null,
+          period_views: 310,
+          period_unique_views: 215,
+          period_downloads: 140,
+          period_unique_downloads: 105,
+          total_downloads: 185,
+          total_follows: 32,
+        },
+      ],
+      top_bedrock_versions: [{ version: '1.21.50', downloads: 140, project_count: 1 }],
+    }));
+
+    window.history.replaceState(null, '', '/creator/analytics');
+    render(
+      <App
+        bridge={bridge}
+        authServices={{
+          refresh: async () => ({
+            access_token: 'ana-token',
+            refresh_token: 'refresh-ana-next',
+            token_type: 'Bearer',
+            expires_in: 900,
+            user,
+          }),
+          listProjects: async () => [makeProject({ status: 'published' })],
+          getCreatorAnalytics,
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('30d Views')).toBeInTheDocument();
+      expect(screen.getByText('310')).toBeInTheDocument();
+      expect(screen.getByText('140')).toBeInTheDocument();
+      expect(screen.getAllByText('1.21.50').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByRole('link', { name: 'Clean HUD' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '7d' }));
+    await waitFor(() => {
+      expect(getCreatorAnalytics).toHaveBeenCalledWith('ana-token', 7, undefined);
+      expect(screen.getByText('7d Views')).toBeInTheDocument();
+      expect(screen.getByText('95')).toBeInTheDocument();
+    });
   });
 });
