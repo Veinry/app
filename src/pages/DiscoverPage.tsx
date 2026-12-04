@@ -34,6 +34,7 @@ import {
   getProjectTypeCapabilities,
 } from '../constants/discover';
 import { Link, useRouter } from '../router/Router';
+import { resolveRouteSeo } from '../seo/routeMeta';
 
 const ENVIRONMENT_FILTER_OPTIONS: ReadonlyArray<{ value: ProjectEnvironment; label: string }> = [
   { value: 'client_and_server', label: 'Client & server' },
@@ -240,6 +241,41 @@ export function DiscoverPage({
     for (const c of categories) map[c.slug] = c.name;
     return map;
   }, [categories]);
+
+  const singleSelectedCategoryName =
+    selectedCategories.length === 1 &&
+    !appliedQuery.trim() &&
+    selectedEnvs.length === 0 &&
+    selectedVersions.length === 0
+      ? (categoryNameMap[selectedCategories[0]] ?? null)
+      : null;
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const params = new URLSearchParams();
+    if (appliedQuery.trim()) params.set('q', appliedQuery.trim());
+    if (selectedCategories.length > 0) params.set('category', selectedCategories.join(','));
+    if (selectedEnvs.length > 0) params.set('environment', selectedEnvs.join(','));
+    if (selectedVersions.length > 0) params.set('version', selectedVersions.join(','));
+    if (page > 1) params.set('page', String(page));
+    const qs = params.toString();
+    const seo = resolveRouteSeo(`/discover/${projectType}${qs ? `?${qs}` : ''}`, undefined, {
+      categories,
+    });
+    document.title = seo.title;
+    const descEl = document.querySelector('meta[name="description"]');
+    if (descEl) {
+      descEl.setAttribute('content', seo.description);
+    }
+  }, [
+    appliedQuery,
+    categories,
+    page,
+    projectType,
+    selectedCategories,
+    selectedEnvs,
+    selectedVersions,
+  ]);
 
   const activeFilterCount =
     (appliedQuery.trim().length > 0 ? 1 : 0) +
@@ -498,7 +534,9 @@ export function DiscoverPage({
           <section className="mc-panel p-6 space-y-4">
             <div>
               <h1 className="text-2xl font-black text-main">
-                {categoryMeta?.label ?? projectType}
+                {singleSelectedCategoryName
+                  ? `${singleSelectedCategoryName} - ${categoryMeta?.label ?? projectType}`
+                  : (categoryMeta?.label ?? projectType)}
               </h1>
               <p className="mt-1 text-base text-muted">{categoryMeta?.desc}</p>
             </div>

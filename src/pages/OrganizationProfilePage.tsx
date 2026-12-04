@@ -105,6 +105,15 @@ export function OrganizationPublicPage({
   }, [publicOrgFetcher, slug]);
 
   useEffect(() => {
+    if (!org || typeof document === 'undefined') return;
+    document.title = `${org.name} - Veinry`;
+    const descEl = document.querySelector('meta[name="description"]');
+    if (descEl && org.bio.trim()) {
+      descEl.setAttribute('content', org.bio.trim());
+    }
+  }, [org]);
+
+  useEffect(() => {
     if (authStatus !== 'authenticated') {
       setCanManage(false);
       return;

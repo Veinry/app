@@ -1,3 +1,4 @@
+import { Component, useEffect, type ErrorInfo, type ReactNode } from 'react';
 import { AuthProvider, type AuthServiceOverrides } from './auth/AuthContext';
 import type {
   DiscoverQueryInput,
@@ -10,6 +11,7 @@ import type {
   PublicUserProfile,
 } from './api/client';
 import { AppShell } from './components/AppShell';
+import { ErrorPage } from './components/ErrorPage';
 import { RequireAuth } from './components/RequireAuth';
 import { RequireModerator } from './components/RequireModerator';
 import { SystemHealthPanel } from './components/SystemHealthPanel';
@@ -33,11 +35,14 @@ import { ToolingPage } from './pages/ToolingPage';
 import { UserProfilePage } from './pages/UserProfilePage';
 import { PlatformProvider } from './platform/context';
 import type { PlatformBridge } from './platform/types';
-import { Link, RouterProvider, useRouter } from './router/Router';
+import { RouterProvider, useRouter } from './router/Router';
+import { resolveRouteSeo, type ErrorHttpStatus } from './seo/routeMeta';
 
 export interface AppProps {
   bridge?: PlatformBridge;
   initialPath?: string;
+  errorStatus?: ErrorHttpStatus;
+  errorMethod?: string;
   healthFetcher?: () => Promise<HealthResponse>;
   publicUserFetcher?: (username: string) => Promise<PublicUserProfile>;
   publicOrgFetcher?: (slug: string) => Promise<PublicOrganizationProfile>;
@@ -48,24 +53,29 @@ export interface AppProps {
   onOAuthNavigate?: (authorizeUrl: string) => void;
 }
 
-function NotFoundView({ pathname }: { pathname: string }) {
-  return (
-    <section className="mc-panel p-6">
-      <span className="mc-slot px-2.5 py-1 font-mono text-[10px] font-bold text-status-err uppercase">
-        404 • Not Found
-      </span>
-      <h1 className="mt-3 text-lg font-black text-main">Page Not Found</h1>
-      <p className="mt-2 text-sm text-muted">
-        No Veinry route matches <code className="text-main">{pathname}</code>.
-      </p>
-      <Link
-        to="/"
-        className="mc-btn-accent mt-4 px-4 py-2 text-xs font-extrabold uppercase"
-      >
-        Back to Home
-      </Link>
-    </section>
-  );
+class AppErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo) {
+    // Handled gracefully by ErrorPage
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return <ErrorPage status={500} />;
+    }
+    return this.props.children;
+  }
 }
 
 function resolveSettingsSection(pathname: string): SettingsSection | null {
@@ -122,6 +132,8 @@ function resolveOrgRoute(
 }
 
 function AppRoutes({
+  errorStatus,
+  errorMethod,
   healthFetcher,
   publicUserFetcher,
   publicOrgFetcher,
@@ -130,6 +142,8 @@ function AppRoutes({
   providersLoader,
   onOAuthNavigate,
 }: {
+  errorStatus?: ErrorHttpStatus;
+  errorMethod?: string;
   healthFetcher?: () => Promise<HealthResponse>;
   publicUserFetcher?: (username: string) => Promise<PublicUserProfile>;
   publicOrgFetcher?: (slug: string) => Promise<PublicOrganizationProfile>;
@@ -139,6 +153,20 @@ function AppRoutes({
   onOAuthNavigate?: (authorizeUrl: string) => void;
 }) {
   const { pathname, fullPath } = useRouter();
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const seo = resolveRouteSeo(fullPath, errorStatus);
+    document.title = seo.title;
+    const descEl = document.querySelector('meta[name="description"]');
+    if (descEl) {
+      descEl.setAttribute('content', seo.description);
+    }
+  }, [errorStatus, fullPath]);
+
+  if (errorStatus) {
+    return <ErrorPage status={errorStatus} pathname={fullPath} method={errorMethod} />;
+  }
 
   if (pathname.startsWith('/auth/callback/')) {
     const providerSlug = pathname.slice('/auth/callback/'.length).split('/')[0] ?? '';
@@ -155,13 +183,13 @@ function AppRoutes({
   }
 
   if (pathname === '/user/' || pathname === '/user') {
-    return <NotFoundView pathname={fullPath} />;
+    return <ErrorPage status={404} pathname={fullPath} />;
   }
 
   if (pathname.startsWith('/user/')) {
     const rawUsername = pathname.slice('/user/'.length);
     if (!rawUsername || rawUsername.includes('/')) {
-      return <NotFoundView pathname={fullPath} />;
+      return <ErrorPage status={404} pathname={fullPath} />;
     }
     return (
       <UserProfilePage
@@ -174,7 +202,7 @@ function AppRoutes({
   if (pathname === '/org' || pathname.startsWith('/org/')) {
     const resolvedOrg = resolveOrgRoute(pathname);
     if (!resolvedOrg) {
-      return <NotFoundView pathname={fullPath} />;
+      return <ErrorPage status={404} pathname={fullPath} />;
     }
     if (resolvedOrg.kind === 'public') {
       return (
@@ -194,7 +222,7 @@ function AppRoutes({
   if (pathname === '/settings' || pathname.startsWith('/settings/')) {
     const section = resolveSettingsSection(pathname);
     if (!section) {
-      return <NotFoundView pathname={fullPath} />;
+      return <ErrorPage status={404} pathname={fullPath} />;
     }
     return (
       <RequireAuth>
@@ -206,7 +234,7 @@ function AppRoutes({
   if (pathname === '/creator' || pathname.startsWith('/creator/')) {
     const section = resolveCreatorRoute(pathname);
     if (!section) {
-      return <NotFoundView pathname={fullPath} />;
+      return <ErrorPage status={404} pathname={fullPath} />;
     }
     return (
       <RequireAuth>
@@ -218,7 +246,7 @@ function AppRoutes({
   if (pathname === '/moderation' || pathname.startsWith('/moderation/')) {
     const section = resolveModerationRoute(pathname);
     if (!section) {
-      return <NotFoundView pathname={fullPath} />;
+      return <ErrorPage status={404} pathname={fullPath} />;
     }
     return (
       <RequireModerator>
@@ -243,7 +271,7 @@ function AppRoutes({
     const slug = pathname.slice('/discover/'.length);
     const category = slug.includes('/') ? undefined : getDiscoverCategory(slug);
     if (!category) {
-      return <NotFoundView pathname={fullPath} />;
+      return <ErrorPage status={404} pathname={fullPath} />;
     }
 
     return <DiscoverPage projectType={category.slug} discoverFetcher={discoverFetcher} />;
@@ -303,15 +331,17 @@ function AppRoutes({
   }
 
   if (pathname !== '/') {
-    return <NotFoundView pathname={fullPath} />;
+    return <ErrorPage status={404} pathname={fullPath} />;
   }
 
-  return <HomePage healthFetcher={healthFetcher} />;
+  return <HomePage skipInitialFetch={Boolean(healthFetcher)} />;
 }
 
 export function App({
   bridge,
   initialPath,
+  errorStatus,
+  errorMethod,
   healthFetcher,
   publicUserFetcher,
   publicOrgFetcher,
@@ -326,15 +356,19 @@ export function App({
       <RouterProvider initialPath={initialPath}>
         <AuthProvider services={authServices}>
           <AppShell>
-            <AppRoutes
-              healthFetcher={healthFetcher}
-              publicUserFetcher={publicUserFetcher}
-              publicOrgFetcher={publicOrgFetcher}
-              projectRouteFetcher={projectRouteFetcher}
-              discoverFetcher={discoverFetcher}
-              providersLoader={providersLoader}
-              onOAuthNavigate={onOAuthNavigate}
-            />
+            <AppErrorBoundary>
+              <AppRoutes
+                errorStatus={errorStatus}
+                errorMethod={errorMethod}
+                healthFetcher={healthFetcher}
+                publicUserFetcher={publicUserFetcher}
+                publicOrgFetcher={publicOrgFetcher}
+                projectRouteFetcher={projectRouteFetcher}
+                discoverFetcher={discoverFetcher}
+                providersLoader={providersLoader}
+                onOAuthNavigate={onOAuthNavigate}
+              />
+            </AppErrorBoundary>
           </AppShell>
         </AuthProvider>
       </RouterProvider>

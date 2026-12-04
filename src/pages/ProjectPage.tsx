@@ -45,6 +45,7 @@ import { Skin3DViewer } from "../components/Skin3DViewer";
 import { StatusBadge } from "../components/StatusBadge";
 import { getDiscoverCategory, getProjectTypeCapabilities } from "../constants/discover";
 import { Link } from "../router/Router";
+import { formatProjectSeoTitle } from "../seo/routeMeta";
 
 const VERSIONS_PER_PAGE = 15;
 const CHANGELOG_PER_PAGE = 10;
@@ -286,6 +287,15 @@ export function ProjectPage({
       active = false;
     };
   }, [getProjectByRoute, projectRouteFetcher, projectType, slug]);
+
+  useEffect(() => {
+    if (!project || typeof document === "undefined") return;
+    document.title = formatProjectSeoTitle(project.name, project.project_type);
+    const descEl = document.querySelector('meta[name="description"]');
+    if (descEl && project.summary.trim()) {
+      descEl.setAttribute("content", project.summary.trim());
+    }
+  }, [project]);
 
   const allGameVersions = useMemo(() => {
     if (!project) return [];
