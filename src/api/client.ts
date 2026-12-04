@@ -73,6 +73,22 @@ export type DiscoverProjectItem = components['schemas']['DiscoverProjectItem'];
 export type DiscoverResponse = components['schemas']['DiscoverResponse'];
 export type BedrockVersionOption = components['schemas']['BedrockVersionOption'];
 export type BedrockVersionsResponse = components['schemas']['BedrockVersionsResponse'];
+export type ReviewDecision = components['schemas']['ReviewDecision'];
+export type ReviewProjectRequest = components['schemas']['ReviewProjectRequest'];
+export type ModerationUpdateProjectRequest = components['schemas']['ModerationUpdateProjectRequest'];
+export type ModerationReasonRequest = components['schemas']['ModerationReasonRequest'];
+export type CreateCategoryRequest = components['schemas']['CreateCategoryRequest'];
+export type UpdateCategoryRequest = components['schemas']['UpdateCategoryRequest'];
+export type SuspendUserRequest = components['schemas']['SuspendUserRequest'];
+export type UpdateUserRoleRequest = components['schemas']['UpdateUserRoleRequest'];
+export type ModerationProjectItem = components['schemas']['ModerationProjectItem'];
+export type ModerationProjectsResponse = components['schemas']['ModerationProjectsResponse'];
+export type ModerationUserItem = components['schemas']['ModerationUserItem'];
+export type ModerationUsersResponse = components['schemas']['ModerationUsersResponse'];
+export type ModerationLogItem = components['schemas']['ModerationLogItem'];
+export type ModerationLogsResponse = components['schemas']['ModerationLogsResponse'];
+export type ModerationOverviewResponse = components['schemas']['ModerationOverviewResponse'];
+export type ModerationProjectDetailResponse = components['schemas']['ModerationProjectDetailResponse'];
 
 export type ApiErrorBody = components['schemas']['ApiErrorBody'];
 
@@ -1161,4 +1177,320 @@ export async function unfollowMyProject(
   }
   const status = (result.response as Response).status;
   throw toApiError(status, result.error, 'Failed to unfollow project');
+}
+
+export async function fetchModerationOverview(
+  accessToken: string,
+  client = apiClient,
+): Promise<ModerationOverviewResponse> {
+  const result = await client.GET('/api/v1/moderation/overview', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to load moderation overview');
+}
+
+export interface ModerationProjectsQueryInput {
+  status?: string;
+  projectType?: ProjectType;
+  q?: string;
+  page?: number;
+  perPage?: number;
+}
+
+export async function fetchModerationProjects(
+  accessToken: string,
+  query: ModerationProjectsQueryInput = {},
+  client = apiClient,
+): Promise<ModerationProjectsResponse> {
+  const result = await client.GET('/api/v1/moderation/projects', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: {
+      query: {
+        status: query.status || undefined,
+        project_type: query.projectType || undefined,
+        q: query.q || undefined,
+        page: query.page ?? 1,
+        per_page: query.perPage ?? 20,
+      },
+    },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to load moderation projects');
+}
+
+export async function fetchModerationProjectDetail(
+  accessToken: string,
+  id: string,
+  client = apiClient,
+): Promise<ProjectDetail> {
+  const result = await client.GET('/api/v1/moderation/projects/{id}', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id } },
+  });
+  if (result.data) {
+    return result.data.project;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to load project for review');
+}
+
+export async function reviewModerationProject(
+  accessToken: string,
+  id: string,
+  payload: ReviewProjectRequest,
+  client = apiClient,
+): Promise<ProjectDetail> {
+  const result = await client.POST('/api/v1/moderation/projects/{id}/review', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id } },
+    body: payload,
+  });
+  if (result.data) {
+    return result.data.project;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to submit moderation review');
+}
+
+export async function updateModerationProject(
+  accessToken: string,
+  id: string,
+  payload: ModerationUpdateProjectRequest,
+  client = apiClient,
+): Promise<ProjectDetail> {
+  const result = await client.PATCH('/api/v1/moderation/projects/{id}', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id } },
+    body: payload,
+  });
+  if (result.data) {
+    return result.data.project;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to update project metadata');
+}
+
+export async function deleteModerationProject(
+  accessToken: string,
+  id: string,
+  payload: ModerationReasonRequest,
+  client = apiClient,
+): Promise<void> {
+  const result = await client.POST('/api/v1/moderation/projects/{id}/delete', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id } },
+    body: payload,
+  });
+  if (!result.error) {
+    return;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to delete project');
+}
+
+export async function removeModerationProjectVersion(
+  accessToken: string,
+  id: string,
+  versionId: string,
+  payload: ModerationReasonRequest,
+  client = apiClient,
+): Promise<ProjectDetail> {
+  const result = await client.POST('/api/v1/moderation/projects/{id}/versions/{version_id}/remove', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id, version_id: versionId } },
+    body: payload,
+  });
+  if (result.data) {
+    return result.data.project;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to remove project version');
+}
+
+export async function removeModerationProjectGalleryImage(
+  accessToken: string,
+  id: string,
+  imageId: string,
+  payload: ModerationReasonRequest,
+  client = apiClient,
+): Promise<ProjectDetail> {
+  const result = await client.POST('/api/v1/moderation/projects/{id}/gallery/{image_id}/remove', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id, image_id: imageId } },
+    body: payload,
+  });
+  if (result.data) {
+    return result.data.project;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to remove gallery image');
+}
+
+export async function createModerationCategory(
+  accessToken: string,
+  payload: CreateCategoryRequest,
+  client = apiClient,
+): Promise<CategoryInfo> {
+  const result = await client.POST('/api/v1/moderation/categories', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: payload,
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to create category');
+}
+
+export async function updateModerationCategory(
+  accessToken: string,
+  slug: string,
+  payload: UpdateCategoryRequest,
+  client = apiClient,
+): Promise<CategoryInfo> {
+  const result = await client.PATCH('/api/v1/moderation/categories/{slug}', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { slug } },
+    body: payload,
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to update category');
+}
+
+export async function deleteModerationCategory(
+  accessToken: string,
+  slug: string,
+  client = apiClient,
+): Promise<void> {
+  const result = await client.DELETE('/api/v1/moderation/categories/{slug}', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { slug } },
+  });
+  if (!result.error) {
+    return;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to delete category');
+}
+
+export interface ModerationUsersQueryInput {
+  q?: string;
+  filter?: string;
+  page?: number;
+  perPage?: number;
+}
+
+export async function fetchModerationUsers(
+  accessToken: string,
+  query: ModerationUsersQueryInput = {},
+  client = apiClient,
+): Promise<ModerationUsersResponse> {
+  const result = await client.GET('/api/v1/moderation/users', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: {
+      query: {
+        q: query.q || undefined,
+        filter: query.filter || undefined,
+        page: query.page ?? 1,
+        per_page: query.perPage ?? 20,
+      },
+    },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to load moderation users');
+}
+
+export async function suspendModerationUser(
+  accessToken: string,
+  id: string,
+  payload: SuspendUserRequest,
+  client = apiClient,
+): Promise<ModerationUserItem> {
+  const result = await client.POST('/api/v1/moderation/users/{id}/suspend', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id } },
+    body: payload,
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to suspend user');
+}
+
+export async function unsuspendModerationUser(
+  accessToken: string,
+  id: string,
+  client = apiClient,
+): Promise<ModerationUserItem> {
+  const result = await client.POST('/api/v1/moderation/users/{id}/unsuspend', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id } },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to unsuspend user');
+}
+
+export async function updateModerationUserRole(
+  accessToken: string,
+  id: string,
+  payload: UpdateUserRoleRequest,
+  client = apiClient,
+): Promise<ModerationUserItem> {
+  const result = await client.PATCH('/api/v1/moderation/users/{id}/role', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: { path: { id } },
+    body: payload,
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to update user role');
+}
+
+export interface ModerationLogsQueryInput {
+  action?: string;
+  targetType?: string;
+  page?: number;
+  perPage?: number;
+}
+
+export async function fetchModerationLogs(
+  accessToken: string,
+  query: ModerationLogsQueryInput = {},
+  client = apiClient,
+): Promise<ModerationLogsResponse> {
+  const result = await client.GET('/api/v1/moderation/logs', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    params: {
+      query: {
+        action: query.action || undefined,
+        target_type: query.targetType || undefined,
+        page: query.page ?? 1,
+        per_page: query.perPage ?? 25,
+      },
+    },
+  });
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to load moderation logs');
 }

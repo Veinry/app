@@ -14,9 +14,11 @@ import {
   cancelTwoFactorChallenge,
   changeMyEmail,
   changeMyPassword,
+  createModerationCategory,
   createMyOrganization,
   createMyProject,
   createMyToken,
+  deleteModerationCategory,
   deleteMyAccount,
   deleteMyAvatar,
   deleteMyOrganization,
@@ -31,6 +33,11 @@ import {
   exportMyAccountData,
   fetchBedrockVersions,
   fetchCategories,
+  fetchModerationLogs,
+  fetchModerationOverview,
+  fetchModerationProjectDetail,
+  fetchModerationProjects,
+  fetchModerationUsers,
   fetchMyOrganizations,
   fetchMyProfile,
   fetchMyProjects,
@@ -46,13 +53,21 @@ import {
   lookupDependencyProjects,
   refreshSessionTokens,
   registerWithPassword,
+  removeModerationProjectGalleryImage,
+  removeModerationProjectVersion,
   removeMyOrganizationMember,
+  reviewModerationProject,
   revokeMySession,
   revokeMyToken,
   setupMyTwoFactor,
   startOAuthFlow,
   submitMyProjectForReview,
+  suspendModerationUser,
   transferMyOrganizationOwnership,
+  unsuspendModerationUser,
+  updateModerationCategory,
+  updateModerationProject,
+  updateModerationUserRole,
   updateMyOrganization,
   updateMyOrganizationMember,
   updateMyProfile,
@@ -66,6 +81,7 @@ import {
   verifyTwoFactorChallenge,
   withdrawMyProjectSubmission,
   unfollowMyProject,
+  deleteModerationProject,
   type AccountDataExport,
   type AddOrganizationMemberRequest,
   type ApiTokenInfo,
@@ -77,11 +93,22 @@ import {
   type ChangePasswordRequest,
   type CreateApiTokenRequest,
   type CreateApiTokenResponse,
+  type CreateCategoryRequest,
   type CreateOrganizationRequest,
   type CreateProjectRequest,
   type DeleteAccountRequest,
   type DisableTwoFactorRequest,
   type LoginRequest,
+  type ModerationLogsQueryInput,
+  type ModerationLogsResponse,
+  type ModerationOverviewResponse,
+  type ModerationProjectsQueryInput,
+  type ModerationProjectsResponse,
+  type ModerationReasonRequest,
+  type ModerationUpdateProjectRequest,
+  type ModerationUserItem,
+  type ModerationUsersQueryInput,
+  type ModerationUsersResponse,
   type OAuthProvider,
   type OAuthStartResponse,
   type OrganizationManageDetail,
@@ -89,13 +116,17 @@ import {
   type ProjectLookupItem,
   type ProjectType,
   type RegisterRequest,
+  type ReviewProjectRequest,
+  type SuspendUserRequest,
   type TwoFactorEnableResponse,
   type TwoFactorSetupResponse,
+  type UpdateCategoryRequest,
   type UpdateOrganizationMemberRequest,
   type UpdateOrganizationRequest,
   type UpdateProfileRequest,
   type UpdateProjectRequest,
   type UpdateProjectVersionRequest,
+  type UpdateUserRoleRequest,
   type UploadProjectVersionInput,
   type UserOrganizationSummary,
   type UserProfile,
@@ -193,6 +224,38 @@ export interface AuthContextValue {
   deleteProjectVersion: (id: string, versionId: string) => Promise<ProjectDetail>;
   submitProjectForReview: (id: string) => Promise<ProjectDetail>;
   withdrawProjectSubmission: (id: string) => Promise<ProjectDetail>;
+  getModerationOverview: () => Promise<ModerationOverviewResponse>;
+  listModerationProjects: (
+    query?: ModerationProjectsQueryInput,
+  ) => Promise<ModerationProjectsResponse>;
+  getModerationProjectDetail: (id: string) => Promise<ProjectDetail>;
+  reviewModerationProject: (id: string, payload: ReviewProjectRequest) => Promise<ProjectDetail>;
+  updateModerationProject: (
+    id: string,
+    payload: ModerationUpdateProjectRequest,
+  ) => Promise<ProjectDetail>;
+  deleteModerationProject: (id: string, payload: ModerationReasonRequest) => Promise<void>;
+  removeModerationProjectVersion: (
+    id: string,
+    versionId: string,
+    payload: ModerationReasonRequest,
+  ) => Promise<ProjectDetail>;
+  removeModerationProjectGalleryImage: (
+    id: string,
+    imageId: string,
+    payload: ModerationReasonRequest,
+  ) => Promise<ProjectDetail>;
+  createModerationCategory: (payload: CreateCategoryRequest) => Promise<CategoryInfo>;
+  updateModerationCategory: (slug: string, payload: UpdateCategoryRequest) => Promise<CategoryInfo>;
+  deleteModerationCategory: (slug: string) => Promise<void>;
+  listModerationUsers: (query?: ModerationUsersQueryInput) => Promise<ModerationUsersResponse>;
+  suspendModerationUser: (id: string, payload: SuspendUserRequest) => Promise<ModerationUserItem>;
+  unsuspendModerationUser: (id: string) => Promise<ModerationUserItem>;
+  updateModerationUserRole: (
+    id: string,
+    payload: UpdateUserRoleRequest,
+  ) => Promise<ModerationUserItem>;
+  listModerationLogs: (query?: ModerationLogsQueryInput) => Promise<ModerationLogsResponse>;
   withAutoRefresh: <T>(operation: (token: string) => Promise<T>) => Promise<T>;
 }
 
@@ -338,6 +401,68 @@ export interface AuthServiceOverrides {
   ) => Promise<ProjectDetail>;
   submitProjectForReview?: (accessToken: string, id: string) => Promise<ProjectDetail>;
   withdrawProjectSubmission?: (accessToken: string, id: string) => Promise<ProjectDetail>;
+  getModerationOverview?: (accessToken: string) => Promise<ModerationOverviewResponse>;
+  listModerationProjects?: (
+    accessToken: string,
+    query?: ModerationProjectsQueryInput,
+  ) => Promise<ModerationProjectsResponse>;
+  getModerationProjectDetail?: (accessToken: string, id: string) => Promise<ProjectDetail>;
+  reviewModerationProject?: (
+    accessToken: string,
+    id: string,
+    payload: ReviewProjectRequest,
+  ) => Promise<ProjectDetail>;
+  updateModerationProject?: (
+    accessToken: string,
+    id: string,
+    payload: ModerationUpdateProjectRequest,
+  ) => Promise<ProjectDetail>;
+  deleteModerationProject?: (
+    accessToken: string,
+    id: string,
+    payload: ModerationReasonRequest,
+  ) => Promise<void>;
+  removeModerationProjectVersion?: (
+    accessToken: string,
+    id: string,
+    versionId: string,
+    payload: ModerationReasonRequest,
+  ) => Promise<ProjectDetail>;
+  removeModerationProjectGalleryImage?: (
+    accessToken: string,
+    id: string,
+    imageId: string,
+    payload: ModerationReasonRequest,
+  ) => Promise<ProjectDetail>;
+  createModerationCategory?: (
+    accessToken: string,
+    payload: CreateCategoryRequest,
+  ) => Promise<CategoryInfo>;
+  updateModerationCategory?: (
+    accessToken: string,
+    slug: string,
+    payload: UpdateCategoryRequest,
+  ) => Promise<CategoryInfo>;
+  deleteModerationCategory?: (accessToken: string, slug: string) => Promise<void>;
+  listModerationUsers?: (
+    accessToken: string,
+    query?: ModerationUsersQueryInput,
+  ) => Promise<ModerationUsersResponse>;
+  suspendModerationUser?: (
+    accessToken: string,
+    id: string,
+    payload: SuspendUserRequest,
+  ) => Promise<ModerationUserItem>;
+  unsuspendModerationUser?: (accessToken: string, id: string) => Promise<ModerationUserItem>;
+  updateModerationUserRole?: (
+    accessToken: string,
+    id: string,
+    payload: UpdateUserRoleRequest,
+  ) => Promise<ModerationUserItem>;
+  listModerationLogs?: (
+    accessToken: string,
+    query?: ModerationLogsQueryInput,
+  ) => Promise<ModerationLogsResponse>;
 }
 
 export function AuthProvider({
@@ -534,6 +659,64 @@ export function AuthProvider({
       withdrawProjectSubmission:
         services?.withdrawProjectSubmission ??
         ((token: string, id: string) => withdrawMyProjectSubmission(token, id)),
+      getModerationOverview:
+        services?.getModerationOverview ?? ((token: string) => fetchModerationOverview(token)),
+      listModerationProjects:
+        services?.listModerationProjects ??
+        ((token: string, query?: ModerationProjectsQueryInput) =>
+          fetchModerationProjects(token, query)),
+      getModerationProjectDetail:
+        services?.getModerationProjectDetail ??
+        ((token: string, id: string) => fetchModerationProjectDetail(token, id)),
+      reviewModerationProject:
+        services?.reviewModerationProject ??
+        ((token: string, id: string, payload: ReviewProjectRequest) =>
+          reviewModerationProject(token, id, payload)),
+      updateModerationProject:
+        services?.updateModerationProject ??
+        ((token: string, id: string, payload: ModerationUpdateProjectRequest) =>
+          updateModerationProject(token, id, payload)),
+      deleteModerationProject:
+        services?.deleteModerationProject ??
+        ((token: string, id: string, payload: ModerationReasonRequest) =>
+          deleteModerationProject(token, id, payload)),
+      removeModerationProjectVersion:
+        services?.removeModerationProjectVersion ??
+        ((token: string, id: string, versionId: string, payload: ModerationReasonRequest) =>
+          removeModerationProjectVersion(token, id, versionId, payload)),
+      removeModerationProjectGalleryImage:
+        services?.removeModerationProjectGalleryImage ??
+        ((token: string, id: string, imageId: string, payload: ModerationReasonRequest) =>
+          removeModerationProjectGalleryImage(token, id, imageId, payload)),
+      createModerationCategory:
+        services?.createModerationCategory ??
+        ((token: string, payload: CreateCategoryRequest) =>
+          createModerationCategory(token, payload)),
+      updateModerationCategory:
+        services?.updateModerationCategory ??
+        ((token: string, slug: string, payload: UpdateCategoryRequest) =>
+          updateModerationCategory(token, slug, payload)),
+      deleteModerationCategory:
+        services?.deleteModerationCategory ??
+        ((token: string, slug: string) => deleteModerationCategory(token, slug)),
+      listModerationUsers:
+        services?.listModerationUsers ??
+        ((token: string, query?: ModerationUsersQueryInput) =>
+          fetchModerationUsers(token, query)),
+      suspendModerationUser:
+        services?.suspendModerationUser ??
+        ((token: string, id: string, payload: SuspendUserRequest) =>
+          suspendModerationUser(token, id, payload)),
+      unsuspendModerationUser:
+        services?.unsuspendModerationUser ??
+        ((token: string, id: string) => unsuspendModerationUser(token, id)),
+      updateModerationUserRole:
+        services?.updateModerationUserRole ??
+        ((token: string, id: string, payload: UpdateUserRoleRequest) =>
+          updateModerationUserRole(token, id, payload)),
+      listModerationLogs:
+        services?.listModerationLogs ??
+        ((token: string, query?: ModerationLogsQueryInput) => fetchModerationLogs(token, query)),
     }),
     [services],
   );
@@ -1027,6 +1210,100 @@ export function AuthProvider({
     [svc, withAutoRefresh],
   );
 
+  const getModerationOverview = useCallback(
+    () => withAutoRefresh((token) => svc.getModerationOverview(token)),
+    [svc, withAutoRefresh],
+  );
+
+  const listModerationProjects = useCallback(
+    (query?: ModerationProjectsQueryInput) =>
+      withAutoRefresh((token) => svc.listModerationProjects(token, query)),
+    [svc, withAutoRefresh],
+  );
+
+  const getModerationProjectDetail = useCallback(
+    (id: string) => withAutoRefresh((token) => svc.getModerationProjectDetail(token, id)),
+    [svc, withAutoRefresh],
+  );
+
+  const reviewModerationProjectMethod = useCallback(
+    (id: string, payload: ReviewProjectRequest) =>
+      withAutoRefresh((token) => svc.reviewModerationProject(token, id, payload)),
+    [svc, withAutoRefresh],
+  );
+
+  const updateModerationProjectMethod = useCallback(
+    (id: string, payload: ModerationUpdateProjectRequest) =>
+      withAutoRefresh((token) => svc.updateModerationProject(token, id, payload)),
+    [svc, withAutoRefresh],
+  );
+
+  const deleteModerationProjectMethod = useCallback(
+    (id: string, payload: ModerationReasonRequest) =>
+      withAutoRefresh((token) => svc.deleteModerationProject(token, id, payload)),
+    [svc, withAutoRefresh],
+  );
+
+  const removeModerationProjectVersionMethod = useCallback(
+    (id: string, versionId: string, payload: ModerationReasonRequest) =>
+      withAutoRefresh((token) => svc.removeModerationProjectVersion(token, id, versionId, payload)),
+    [svc, withAutoRefresh],
+  );
+
+  const removeModerationProjectGalleryImageMethod = useCallback(
+    (id: string, imageId: string, payload: ModerationReasonRequest) =>
+      withAutoRefresh((token) =>
+        svc.removeModerationProjectGalleryImage(token, id, imageId, payload),
+      ),
+    [svc, withAutoRefresh],
+  );
+
+  const createModerationCategoryMethod = useCallback(
+    (payload: CreateCategoryRequest) =>
+      withAutoRefresh((token) => svc.createModerationCategory(token, payload)),
+    [svc, withAutoRefresh],
+  );
+
+  const updateModerationCategoryMethod = useCallback(
+    (slug: string, payload: UpdateCategoryRequest) =>
+      withAutoRefresh((token) => svc.updateModerationCategory(token, slug, payload)),
+    [svc, withAutoRefresh],
+  );
+
+  const deleteModerationCategoryMethod = useCallback(
+    (slug: string) => withAutoRefresh((token) => svc.deleteModerationCategory(token, slug)),
+    [svc, withAutoRefresh],
+  );
+
+  const listModerationUsers = useCallback(
+    (query?: ModerationUsersQueryInput) =>
+      withAutoRefresh((token) => svc.listModerationUsers(token, query)),
+    [svc, withAutoRefresh],
+  );
+
+  const suspendModerationUserMethod = useCallback(
+    (id: string, payload: SuspendUserRequest) =>
+      withAutoRefresh((token) => svc.suspendModerationUser(token, id, payload)),
+    [svc, withAutoRefresh],
+  );
+
+  const unsuspendModerationUserMethod = useCallback(
+    (id: string) => withAutoRefresh((token) => svc.unsuspendModerationUser(token, id)),
+    [svc, withAutoRefresh],
+  );
+
+  const updateModerationUserRoleMethod = useCallback(
+    (id: string, payload: UpdateUserRoleRequest) =>
+      withAutoRefresh((token) => svc.updateModerationUserRole(token, id, payload)),
+    [svc, withAutoRefresh],
+  );
+
+  const listModerationLogs = useCallback(
+    (query?: ModerationLogsQueryInput) =>
+      withAutoRefresh((token) => svc.listModerationLogs(token, query)),
+    [svc, withAutoRefresh],
+  );
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
@@ -1087,6 +1364,22 @@ export function AuthProvider({
       deleteProjectVersion,
       submitProjectForReview,
       withdrawProjectSubmission,
+      getModerationOverview,
+      listModerationProjects,
+      getModerationProjectDetail,
+      reviewModerationProject: reviewModerationProjectMethod,
+      updateModerationProject: updateModerationProjectMethod,
+      deleteModerationProject: deleteModerationProjectMethod,
+      removeModerationProjectVersion: removeModerationProjectVersionMethod,
+      removeModerationProjectGalleryImage: removeModerationProjectGalleryImageMethod,
+      createModerationCategory: createModerationCategoryMethod,
+      updateModerationCategory: updateModerationCategoryMethod,
+      deleteModerationCategory: deleteModerationCategoryMethod,
+      listModerationUsers,
+      suspendModerationUser: suspendModerationUserMethod,
+      unsuspendModerationUser: unsuspendModerationUserMethod,
+      updateModerationUserRole: updateModerationUserRoleMethod,
+      listModerationLogs,
       withAutoRefresh,
     }),
     [
@@ -1095,18 +1388,26 @@ export function AuthProvider({
       changeEmail,
       changePassword,
       completeOAuth,
+      createModerationCategoryMethod,
       createOrganization,
       createProject,
       createToken,
       deleteAccount,
+      deleteModerationCategoryMethod,
+      deleteModerationProjectMethod,
       deleteProject,
       disableTwoFactor,
       enableTwoFactor,
       exportAccountData,
+      getModerationOverview,
+      getModerationProjectDetail,
       getProjectById,
       getProjectByRoute,
       listBedrockVersions,
       listCategories,
+      listModerationLogs,
+      listModerationProjects,
+      listModerationUsers,
       lookupProjects,
       followProject,
       unfollowProject,
@@ -1137,11 +1438,19 @@ export function AuthProvider({
       refreshProfile,
       register,
       removeAvatar,
+      removeModerationProjectGalleryImageMethod,
+      removeModerationProjectVersionMethod,
+      reviewModerationProjectMethod,
       revokeSession,
       revokeToken,
       setupTwoFactor,
       startOAuth,
       status,
+      suspendModerationUserMethod,
+      unsuspendModerationUserMethod,
+      updateModerationCategoryMethod,
+      updateModerationProjectMethod,
+      updateModerationUserRoleMethod,
       updateOrganization,
       updateProfile,
       updateProject,
