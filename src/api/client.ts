@@ -71,6 +71,7 @@ export type CategoryInfo = components['schemas']['CategoryInfo'];
 export type DiscoverSort = components['schemas']['DiscoverSort'];
 export type DiscoverProjectItem = components['schemas']['DiscoverProjectItem'];
 export type DiscoverResponse = components['schemas']['DiscoverResponse'];
+export type SitemapResponse = components['schemas']['SitemapResponse'];
 export type BedrockVersionOption = components['schemas']['BedrockVersionOption'];
 export type BedrockVersionsResponse = components['schemas']['BedrockVersionsResponse'];
 export type ReviewDecision = components['schemas']['ReviewDecision'];

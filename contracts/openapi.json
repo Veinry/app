@@ -3645,6 +3645,26 @@
         }
       }
     },
+    "/api/v1/seo/sitemap": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "get_seo_sitemap",
+        "responses": {
+          "200": {
+            "description": "Public sitemap entries for published projects, categories, creators, and organizations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SitemapResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/users/me": {
       "get": {
         "tags": [
@@ -6621,6 +6641,77 @@
           "degraded",
           "down"
         ]
+      },
+      "SitemapProfileEntry": {
+        "type": "object",
+        "required": [
+          "slug",
+          "updated_at"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SitemapProjectEntry": {
+        "type": "object",
+        "required": [
+          "project_type",
+          "slug",
+          "updated_at"
+        ],
+        "properties": {
+          "project_type": {
+            "$ref": "#/components/schemas/ProjectType"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SitemapResponse": {
+        "type": "object",
+        "required": [
+          "projects",
+          "categories",
+          "users",
+          "organizations"
+        ],
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryInfo"
+            }
+          },
+          "organizations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SitemapProfileEntry"
+            }
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SitemapProjectEntry"
+            }
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SitemapProfileEntry"
+            }
+          }
+        }
       },
       "StorageHealth": {
         "type": "object",

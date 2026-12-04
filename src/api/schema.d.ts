@@ -756,6 +756,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/seo/sitemap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_seo_sitemap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/me": {
         parameters: {
             query?: never;
@@ -1569,6 +1585,23 @@ export interface components {
         };
         /** @enum {string} */
         ServiceStatus: "ok" | "degraded" | "down";
+        SitemapProfileEntry: {
+            slug: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SitemapProjectEntry: {
+            project_type: components["schemas"]["ProjectType"];
+            slug: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SitemapResponse: {
+            categories: components["schemas"]["CategoryInfo"][];
+            organizations: components["schemas"]["SitemapProfileEntry"][];
+            projects: components["schemas"]["SitemapProjectEntry"][];
+            users: components["schemas"]["SitemapProfileEntry"][];
+        };
         StorageHealth: {
             bucket: string;
             cache_control_policy: string;
@@ -4271,6 +4304,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectLookupResponse"];
+                };
+            };
+        };
+    };
+    get_seo_sitemap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Public sitemap entries for published projects, categories, creators, and organizations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SitemapResponse"];
                 };
             };
         };
