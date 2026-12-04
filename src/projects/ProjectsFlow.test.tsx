@@ -1079,6 +1079,7 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
     });
 
     expect(screen.getByText('Client or Server')).toBeInTheDocument();
+    expect(screen.queryByText('Dependencies (1.0.0)')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Source' })).toHaveAttribute(
       'href',
       'https://github.com/veinry/clean-hud',
@@ -1094,6 +1095,10 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
     const versionsTable = screen.getByRole('table');
     expect(within(versionsTable).getByText('1.0.0')).toBeInTheDocument();
     expect(within(versionsTable).getByRole('button', { name: 'Copy SHA-256 for 1.0.0' })).toBeInTheDocument();
+    const depsTrigger = within(versionsTable).getByRole('button', {
+      name: '1 dependency for 1.0.0',
+    });
+    fireEvent.click(depsTrigger);
     expect(within(versionsTable).getByRole('link', { name: /Scoreboard UI/i })).toHaveAttribute(
       'href',
       '/resource-packs/scoreboard-ui',
@@ -1270,5 +1275,211 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
       expect(screen.queryByText('Mega Tech')).not.toBeInTheDocument();
     });
     expect(screen.getByRole('navigation', { name: 'Pagination' })).toBeInTheDocument();
+  });
+
+  it('adapts Discover filters, Settings File upload, and public direct download for Skins (.png) and Worlds', async () => {
+    // 1. /discover/skins hides Bedrock Version & Environment filter cards, keeps Category
+    window.history.replaceState(null, '', '/discover/skins');
+    const discoverServices: AuthServiceOverrides = {
+      listBedrockVersions: vi.fn(async () => [{ value: '26.66', label: '26.66' }]),
+      listCategories: vi.fn(async () => [
+        {
+          id: 'cat-skin',
+          slug: 'character',
+          name: 'Character & Skins',
+          project_types: ['skins'],
+          created_at: '2026-12-03T00:00:00Z',
+        },
+      ]),
+    };
+
+    const discoverRender = render(
+      <App
+        bridge={new WebPlatformBridge()}
+        authServices={discoverServices}
+        discoverFetcher={async (pt) => ({
+          projects:
+            pt === 'skins'
+              ? [
+                  {
+                    id: 'skin-1',
+                    slug: 'frost-knight',
+                    name: 'Frost Knight',
+                    project_type: 'skins',
+                    summary: 'Frost-themed 64x64 knight character skin.',
+                    categories: ['character'],
+                    icon_url: 'https://cdn.veinry.com/projects/frost-knight/head.webp',
+                    skin_url: 'https://cdn.veinry.com/projects/frost-knight/knight-64.png',
+                    environment: 'client_only',
+                    owner_type: 'user',
+                    owner_slug: 'nord_builder',
+                    owner_name: 'nord_builder',
+                    owner_avatar_url: null,
+                    total_downloads: 120,
+                    total_follows: 15,
+                    updated_at: '2026-12-03T00:00:00Z',
+                    created_at: '2026-12-01T00:00:00Z',
+                  },
+                ]
+              : [],
+          total: pt === 'skins' ? 1 : 0,
+          page: 1,
+          per_page: 20,
+          total_pages: 1,
+        })}
+      />,
+    );
+
+    const skinSidebar = await screen.findByRole('complementary', { name: 'Discover Filters' });
+    await waitFor(() => {
+      expect(within(skinSidebar).getByText('Category')).toBeInTheDocument();
+      expect(screen.getByLabelText('Frost Knight 3D skin preview')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('group', { name: 'View mode' })).not.toBeInTheDocument();
+    expect(within(skinSidebar).queryByText('Bedrock Version')).not.toBeInTheDocument();
+    expect(within(skinSidebar).queryByText('Environment')).not.toBeInTheDocument();
+
+    // Switch to /discover/worlds -> shows Bedrock Version & Category, hides Environment
+    const typeNav = screen.getByRole('navigation', { name: 'Bedrock content types' });
+    fireEvent.click(within(typeNav).getByRole('link', { name: 'Worlds' }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/discover/worlds');
+      expect(within(skinSidebar).getByText('Bedrock Version')).toBeInTheDocument();
+    });
+    expect(within(skinSidebar).queryByText('Environment')).not.toBeInTheDocument();
+
+    // Switch to /discover/schematics -> shows Bedrock Version & Category, hides Environment
+    fireEvent.click(within(typeNav).getByRole('link', { name: 'Schematics' }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/discover/schematics');
+      expect(within(skinSidebar).getByText('Bedrock Version')).toBeInTheDocument();
+    });
+    expect(within(skinSidebar).queryByText('Environment')).not.toBeInTheDocument();
+    discoverRender.unmount();
+
+    // 2. Skins Settings -> hides Environment, uses "File" tab (.png single-file upload), direct Download on public page
+    window.localStorage.setItem('veinry.refresh_token', 'rt-1');
+    window.history.replaceState(null, '', '/skins/frost-knight/settings');
+
+    let skinProject = makeProject({
+      id: 'skin-1',
+      slug: 'frost-knight',
+      name: 'Frost Knight',
+      project_type: 'skins',
+      summary: 'Frost-themed 64x64 knight character skin.',
+      categories: ['character'],
+      environment: 'client_only',
+      description: '',
+      icon_url: null,
+    });
+
+    const skinServices: AuthServiceOverrides = {
+      refresh: vi.fn(async (): Promise<AuthTokensResponse> => ({
+        access_token: 'at-1',
+        refresh_token: 'rt-2',
+        token_type: 'Bearer',
+        expires_in: 900,
+        user: makeUser(),
+      })),
+      listCategories: vi.fn(async () => [
+        {
+          id: 'cat-skin',
+          slug: 'character',
+          name: 'Character & Skins',
+          project_types: ['skins'],
+          created_at: '2026-12-03T00:00:00Z',
+        },
+      ]),
+      getProjectByRoute: vi.fn(async () => structuredClone(skinProject)),
+      uploadProjectVersion: vi.fn(async (_t, _id, payload) => {
+        skinProject = {
+          ...skinProject,
+          versions: [
+            {
+              id: 'skin-file-1',
+              version_number: payload.version_number,
+              channel: payload.channel,
+              changelog: payload.changelog,
+              game_versions: payload.game_versions,
+              dependencies: [],
+              file_name: payload.file.name,
+              file_url: 'https://cdn.veinry.com/projects/frost-knight/knight-64.png',
+              file_size: payload.file.size,
+              sha256: 'c'.repeat(64),
+              manifest_json: { format: 'png_skin', width: 64, height: 64 },
+              downloads: 0,
+              created_at: '2026-12-03T00:00:00Z',
+            },
+          ],
+        };
+        return structuredClone(skinProject);
+      }),
+    };
+
+    render(<App bridge={new WebPlatformBridge()} authServices={skinServices} />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Name')).toHaveValue('Frost Knight');
+    });
+    expect(screen.queryByLabelText('Environment')).not.toBeInTheDocument();
+    expect(screen.getByText('1 / 2 REQUIRED')).toBeInTheDocument();
+    expect(screen.getByText('Auto-generated from skin head')).toBeInTheDocument();
+    expect(screen.getByText('Upload Skin File (.png)')).toBeInTheDocument();
+
+    const projNav = screen.getByRole('complementary', { name: 'Project Navigation' });
+    expect(within(projNav).queryByRole('link', { name: 'Description' })).not.toBeInTheDocument();
+    expect(within(projNav).queryByRole('link', { name: 'Versions' })).not.toBeInTheDocument();
+    expect(within(projNav).queryByRole('link', { name: 'Gallery' })).not.toBeInTheDocument();
+    fireEvent.click(within(projNav).getByRole('link', { name: 'File' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Skin Image \(\.png/)).toBeInTheDocument();
+    });
+
+    // Build minimal valid 24-byte PNG header with 64x64 dimensions in IHDR
+    const pngBytes = new Uint8Array(24);
+    pngBytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    const view = new DataView(pngBytes.buffer);
+    view.setUint32(16, 64, false);
+    view.setUint32(20, 64, false);
+    const skinFile = new File([pngBytes], 'knight-64.png', { type: 'image/png' });
+
+    const fileInput = document.getElementById('ver-file') as HTMLInputElement;
+    fireEvent.change(fileInput, { target: { files: [skinFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByText('Detected PNG Skin')).toBeInTheDocument();
+      expect(screen.getByText('64 × 64 px')).toBeInTheDocument();
+    });
+    expect(screen.queryByLabelText('Version Number')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Release Channel')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Bedrock Compatibility')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Upload File' }));
+    await waitFor(() => {
+      expect(screen.getByText('File uploaded and verified.')).toBeInTheDocument();
+      expect(screen.getByText('knight-64.png')).toBeInTheDocument();
+    });
+
+    // Public /skins/frost-knight -> direct download link, main 3D Skin Preview stage, no Description/Versions/Changelog tabs
+    fireEvent.click(screen.getByRole('link', { name: /View Public Page/i }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/skins/frost-knight');
+      expect(screen.getByText('3D Skin Preview')).toBeInTheDocument();
+      expect(screen.getByLabelText('Frost Knight 3D skin preview')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: 'Classic' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Slim' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Outer Layer' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Front' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute(
+      'href',
+      'https://cdn.veinry.com/projects/frost-knight/knight-64.png',
+    );
+    expect(screen.queryByRole('button', { name: 'Description' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Changelog' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Versions/i })).not.toBeInTheDocument();
+    expect(screen.getByText('Compatibility')).toBeInTheDocument();
   });
 });
