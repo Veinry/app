@@ -22,11 +22,16 @@ import {
 import {
   ApiRequestError,
   fetchPublicOrganization,
+  type AnalyticsOverviewResponse,
   type OrganizationManageDetail,
   type OrganizationManageMemberInfo,
   type PublicOrganizationProfile,
 } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import {
+  AnalyticsDashboardView,
+  type AnalyticsDaysOption,
+} from '../components/AnalyticsDashboardView';
 import {
   AvatarChip,
   CheckboxInput,
@@ -546,6 +551,7 @@ export function OrganizationSettingsPage({
   const {
     user,
     getOrganizationManage,
+    getOrganizationAnalytics,
     updateOrganization,
     deleteOrganization,
     leaveOrganization,
@@ -562,6 +568,10 @@ export function OrganizationSettingsPage({
   const [loading, setLoading] = useState(true);
   const [forbidden, setForbidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [orgAnalyticsDays, setOrgAnalyticsDays] = useState<AnalyticsDaysOption>(30);
+  const [orgAnalytics, setOrgAnalytics] = useState<AnalyticsOverviewResponse | null>(null);
+  const [orgAnalyticsLoading, setOrgAnalyticsLoading] = useState(false);
+  const [orgAnalyticsError, setOrgAnalyticsError] = useState<string | null>(null);
 
   const [name, setName] = useState('');
   const [bio, setBio] = useState('');
@@ -619,6 +629,30 @@ export function OrganizationSettingsPage({
       active = false;
     };
   }, [getOrganizationManage, slug]);
+
+  useEffect(() => {
+    if (section !== 'analytics' || !manageOrg) return;
+    let active = true;
+    setOrgAnalyticsLoading(true);
+    setOrgAnalyticsError(null);
+    getOrganizationAnalytics(slug, orgAnalyticsDays)
+      .then((res) => {
+        if (active) setOrgAnalytics(res);
+      })
+      .catch((err) => {
+        if (active) {
+          setOrgAnalyticsError(
+            err instanceof Error ? err.message : 'Failed to load organization analytics',
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setOrgAnalyticsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [getOrganizationAnalytics, manageOrg, orgAnalyticsDays, section, slug]);
 
   if (loading) {
     return (
@@ -1549,38 +1583,25 @@ export function OrganizationSettingsPage({
             <div className="border-b-2 border-border pb-4">
               <h1 className="text-2xl font-black text-main">Analytics</h1>
               <p className="mt-1 text-base text-muted">
-                Download performance and monetization weight distribution across {manageOrg.name}.
+                Deduplicated views, downloads, and monetization split weights across {manageOrg.name}.
               </p>
             </div>
 
-            <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="mc-slot px-4 py-3">
-                <dt className="font-mono text-xs font-bold text-muted uppercase">Total Downloads</dt>
-                <dd className="mt-1 font-mono text-2xl font-black text-accent">
-                  {manageOrg.total_downloads.toLocaleString()}
-                </dd>
-              </div>
-              <div className="mc-slot px-4 py-3">
-                <dt className="font-mono text-xs font-bold text-muted uppercase">
-                  Published Projects
-                </dt>
-                <dd className="mt-1 font-mono text-2xl font-black text-main">
-                  {manageOrg.projects.filter((p) => p.status === 'published').length} /{' '}
-                  {manageOrg.total_projects}
-                </dd>
-              </div>
-              <div className="mc-slot px-4 py-3">
-                <dt className="font-mono text-xs font-bold text-muted uppercase">
-                  Total Split Weight
-                </dt>
-                <dd className="mt-1 font-mono text-2xl font-black text-logo-secondary">
-                  {manageOrg.total_monetization_weight.toLocaleString()}
-                </dd>
-              </div>
-            </dl>
+            <AnalyticsDashboardView
+              data={orgAnalytics}
+              loading={orgAnalyticsLoading}
+              error={orgAnalyticsError}
+              days={orgAnalyticsDays}
+              onDaysChange={setOrgAnalyticsDays}
+            />
 
             <div className="mc-panel-muted p-5 space-y-3">
-              <h2 className="text-lg font-extrabold text-main">Monetization Split Weights</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-extrabold text-main">Monetization Split Weights</h2>
+                <span className="font-mono text-xs text-muted">
+                  Total Weight: {manageOrg.total_monetization_weight.toLocaleString()}
+                </span>
+              </div>
               <div className="space-y-2.5">
                 {manageOrg.members.map((m) => (
                   <div

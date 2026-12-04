@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  AnalyticsOverviewResponse,
   CategoryInfo,
   ProjectDetail,
   ProjectOwnerType,
@@ -30,6 +31,10 @@ import type {
   UserOrganizationSummary,
 } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import {
+  AnalyticsDashboardView,
+  type AnalyticsDaysOption,
+} from '../components/AnalyticsDashboardView';
 import {
   AvatarChip,
   MultiSelectInput,
@@ -1209,91 +1214,78 @@ function OverviewPanel() {
 }
 
 function AnalyticsPanel() {
+  const { getCreatorAnalytics, listProjects } = useAuth();
+  const [days, setDays] = useState<AnalyticsDaysOption>(30);
+  const [selectedProjectId, setSelectedProjectId] = useState('all');
+  const [projects, setProjects] = useState<ProjectDetail[]>([]);
+  const [data, setData] = useState<AnalyticsOverviewResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    listProjects()
+      .then((list) => {
+        if (active) setProjects(list);
+      })
+      .catch(() => {
+        // Non-fatal if project list fails
+      });
+    return () => {
+      active = false;
+    };
+  }, [listProjects]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    getCreatorAnalytics(days, selectedProjectId === 'all' ? undefined : selectedProjectId)
+      .then((res) => {
+        if (active) setData(res);
+      })
+      .catch((err) => {
+        if (active) {
+          setError(err instanceof Error ? err.message : 'Failed to load creator analytics');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [days, getCreatorAnalytics, selectedProjectId]);
+
+  const projectOptions = useMemo<SelectOption<string>[]>(
+    () => [
+      { value: 'all', label: 'All Projects' },
+      ...projects.map((p) => ({
+        value: p.id,
+        label: p.name,
+        description: `/${p.project_type}/${p.slug}`,
+      })),
+    ],
+    [projects],
+  );
+
   return (
     <div className="space-y-6">
       <SectionHeader
         title="Analytics"
-        description="Deduplicated download metrics, version adoption, and platform breakdowns across Windows, Linux, Android, and Web."
-        action={
-          <span className="mc-slot inline-flex items-center gap-1.5 px-3 py-1 font-mono text-xs font-bold text-accent uppercase">
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>Beta • Coming Soon</span>
-          </span>
-        }
+        description="Deduplicated views, downloads, Bedrock version adoption, and platform breakdowns across your projects."
       />
 
-      <div className="mc-panel-muted p-4 space-y-1.5 border-accent/40">
-        <p className="text-sm font-bold text-main">
-          Analytics opens progressively after Beta release
-        </p>
-        <p className="text-sm leading-relaxed text-muted">
-          Veinry is launching first as a Beta release while we validate pack indexing and
-          deduplicated download tracking. As the Bedrock creator and player community grows toward
-          our Stable milestone, detailed charts and platform telemetry will activate here.
-        </p>
-      </div>
-
-      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="mc-slot px-4 py-3 opacity-80">
-          <dt className="font-mono text-xs font-bold text-muted uppercase">30d Downloads</dt>
-          <dd className="mt-1 font-mono text-2xl font-black text-main">—</dd>
-          <p className="mt-1 text-xs text-muted">Available in Stable</p>
-        </div>
-        <div className="mc-slot px-4 py-3 opacity-80">
-          <dt className="font-mono text-xs font-bold text-muted uppercase">Unique Players</dt>
-          <dd className="mt-1 font-mono text-2xl font-black text-main">—</dd>
-          <p className="mt-1 text-xs text-muted">Deduplicated telemetry</p>
-        </div>
-        <div className="mc-slot px-4 py-3 opacity-80">
-          <dt className="font-mono text-xs font-bold text-muted uppercase">Top Bedrock Target</dt>
-          <dd className="mt-1 font-mono text-2xl font-black text-logo-secondary">—</dd>
-          <p className="mt-1 text-xs text-muted">Version breakdown</p>
-        </div>
-        <div className="mc-slot px-4 py-3 opacity-80">
-          <dt className="font-mono text-xs font-bold text-muted uppercase">Follower Growth</dt>
-          <dd className="mt-1 font-mono text-2xl font-black text-accent">—</dd>
-          <p className="mt-1 text-xs text-muted">Daily delta tracking</p>
-        </div>
-      </dl>
-
-      <div className="mc-panel-muted p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-mono text-xs font-extrabold tracking-wider text-logo-secondary uppercase">
-            Platform &amp; Version Breakdown Preview
-          </h2>
-          <span className="font-mono text-xs text-muted">Placeholder • Beta</span>
-        </div>
-
-        <div className="grid h-36 grid-cols-7 items-end gap-2 rounded-xs border border-border bg-icon-bg p-4">
-          {[32, 48, 40, 65, 58, 76, 88].map((pct, idx) => (
-            <div key={idx} className="flex h-full flex-col justify-end gap-1.5">
-              <div
-                style={{ height: `${pct}%` }}
-                className="w-full rounded-xs border border-border/70 bg-surface/80"
-              />
-            </div>
-          ))}
-        </div>
-
-        <div className="grid gap-2 sm:grid-cols-4 text-xs font-mono text-muted">
-          <div className="mc-slot px-3 py-2 flex items-center justify-between">
-            <span>Windows</span>
-            <span>—</span>
-          </div>
-          <div className="mc-slot px-3 py-2 flex items-center justify-between">
-            <span>Android</span>
-            <span>—</span>
-          </div>
-          <div className="mc-slot px-3 py-2 flex items-center justify-between">
-            <span>Linux</span>
-            <span>—</span>
-          </div>
-          <div className="mc-slot px-3 py-2 flex items-center justify-between">
-            <span>Web</span>
-            <span>—</span>
-          </div>
-        </div>
-      </div>
+      <AnalyticsDashboardView
+        data={data}
+        loading={loading}
+        error={error}
+        days={days}
+        onDaysChange={setDays}
+        projectOptions={projectOptions}
+        selectedProjectId={selectedProjectId}
+        onProjectChange={setSelectedProjectId}
+      />
     </div>
   );
 }

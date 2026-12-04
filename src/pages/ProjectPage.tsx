@@ -27,14 +27,17 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import type {
-  ProjectDetail,
-  ProjectEnvironment,
-  ProjectType,
-  ProjectVersionItem,
-  VersionChannel,
+import {
+  trackProjectDownload,
+  trackProjectView,
+  type ProjectDetail,
+  type ProjectEnvironment,
+  type ProjectType,
+  type ProjectVersionItem,
+  type VersionChannel,
 } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { usePlatform } from "../platform/context";
 import {
   AvatarChip,
   SelectInput,
@@ -186,6 +189,7 @@ export function ProjectPage({
     slug: string,
   ) => Promise<ProjectDetail>;
 }) {
+  const { capabilities } = usePlatform();
   const {
     status: authStatus,
     getProjectByRoute,
@@ -193,6 +197,7 @@ export function ProjectPage({
     unfollowProject,
   } = useAuth();
   const [project, setProject] = useState<ProjectDetail | null>(null);
+  const trackedViewProjectIdRef = useRef<string | null>(null);
   const [activeTab, setActiveTab] = useState<
     "description" | "changelog" | "versions" | "gallery"
   >("description");
@@ -295,7 +300,15 @@ export function ProjectPage({
     if (descEl && project.summary.trim()) {
       descEl.setAttribute("content", project.summary.trim());
     }
-  }, [project]);
+    if (
+      !projectRouteFetcher &&
+      project.status === "published" &&
+      trackedViewProjectIdRef.current !== project.id
+    ) {
+      trackedViewProjectIdRef.current = project.id;
+      trackProjectView(project.id, capabilities.platform);
+    }
+  }, [capabilities.platform, project, projectRouteFetcher]);
 
   const allGameVersions = useMemo(() => {
     if (!project) return [];
@@ -361,9 +374,13 @@ export function ProjectPage({
 
   const handleDirectFileDownload = async (
     e: MouseEvent<HTMLAnchorElement>,
+    versionId: string,
     fileUrl: string,
     fileName: string,
   ) => {
+    if (project && !projectRouteFetcher && project.status === "published") {
+      trackProjectDownload(project.id, versionId, capabilities.platform);
+    }
     if (!fileName.toLowerCase().endsWith(".png")) return;
     e.preventDefault();
     try {
@@ -734,7 +751,12 @@ export function ProjectPage({
                   href={latestVersion.file_url}
                   download={latestVersion.file_name}
                   onClick={(e) =>
-                    void handleDirectFileDownload(e, latestVersion.file_url, latestVersion.file_name)
+                    void handleDirectFileDownload(
+                      e,
+                      latestVersion.id,
+                      latestVersion.file_url,
+                      latestVersion.file_name,
+                    )
                   }
                   className="mc-btn-accent px-3.5 py-1.5 text-sm font-extrabold md:px-4"
                 >
@@ -840,7 +862,12 @@ export function ProjectPage({
                   href={latestVersion.file_url}
                   download={latestVersion.file_name}
                   onClick={(e) =>
-                    void handleDirectFileDownload(e, latestVersion.file_url, latestVersion.file_name)
+                    void handleDirectFileDownload(
+                      e,
+                      latestVersion.id,
+                      latestVersion.file_url,
+                      latestVersion.file_name,
+                    )
                   }
                   className="mc-btn-accent px-5 py-2.5 text-sm font-extrabold"
                 >
@@ -1127,6 +1154,9 @@ export function ProjectPage({
                             <a
                               href={ver.file_url}
                               download={ver.file_name}
+                              onClick={(e) =>
+                                void handleDirectFileDownload(e, ver.id, ver.file_url, ver.file_name)
+                              }
                               className="inline-flex shrink-0 items-center gap-1.5 font-mono text-sm font-bold text-accent hover:underline"
                             >
                               <Download className="h-4 w-4 shrink-0" />
@@ -1320,6 +1350,14 @@ export function ProjectPage({
                                   <a
                                     href={ver.file_url}
                                     download={ver.file_name}
+                                    onClick={(e) =>
+                                      void handleDirectFileDownload(
+                                        e,
+                                        ver.id,
+                                        ver.file_url,
+                                        ver.file_name,
+                                      )
+                                    }
                                     title={`Download ${ver.file_name} (${formatBytes(ver.file_size)})`}
                                     aria-label={`Download ${ver.version_number}`}
                                     className="inline-flex items-center justify-center font-mono text-xs font-bold text-accent hover:underline"
@@ -1709,6 +1747,14 @@ export function ProjectPage({
                     <a
                       href={activeMatchedVersion.file_url}
                       download={activeMatchedVersion.file_name}
+                      onClick={(e) =>
+                        void handleDirectFileDownload(
+                          e,
+                          activeMatchedVersion.id,
+                          activeMatchedVersion.file_url,
+                          activeMatchedVersion.file_name,
+                        )
+                      }
                       aria-label={`Download file ${activeMatchedVersion.version_number}`}
                       title={activeMatchedVersion.file_name}
                       className="mc-btn p-2.5 text-accent shrink-0"
@@ -1777,6 +1823,14 @@ export function ProjectPage({
                   <a
                     href={activeMatchedVersion.file_url}
                     download={activeMatchedVersion.file_name}
+                    onClick={(e) =>
+                      void handleDirectFileDownload(
+                        e,
+                        activeMatchedVersion.id,
+                        activeMatchedVersion.file_url,
+                        activeMatchedVersion.file_name,
+                      )
+                    }
                     aria-label={`Download ${activeMatchedVersion.version_number}`}
                     className="mc-btn-accent px-5 py-2 text-base font-extrabold"
                   >
