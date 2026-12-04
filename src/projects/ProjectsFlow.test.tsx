@@ -1486,13 +1486,64 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
     expect(screen.getByRole('button', { name: 'Front' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reset' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute(
+    const skinDownloadLink = screen.getByRole('link', { name: 'Download' });
+    expect(skinDownloadLink).toHaveAttribute(
       'href',
       'https://cdn.veinry.com/projects/frost-knight/knight-64.png',
     );
+    expect(skinDownloadLink).not.toHaveAttribute('target', '_blank');
     expect(screen.queryByRole('button', { name: 'Description' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Changelog' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Versions/i })).not.toBeInTheDocument();
     expect(screen.getByText('Compatibility')).toBeInTheDocument();
+  });
+
+  it('opens Download modal (without Release channel) for Worlds projects', async () => {
+    window.history.replaceState(null, '', '/worlds/frost-valley');
+    render(
+      <App
+        bridge={new WebPlatformBridge()}
+        projectRouteFetcher={async () =>
+          makeProject({
+            slug: 'frost-valley',
+            name: 'Frost Valley',
+            project_type: 'worlds',
+            status: 'published',
+            can_edit: false,
+            versions: [
+              {
+                id: 'wv-1',
+                version_number: '1.0.0',
+                channel: 'release',
+                changelog: 'Initial world release',
+                game_versions: ['1.21.50'],
+                file_name: 'frost-valley-1.0.0.mcworld',
+                file_url: 'https://cdn.veinry.com/packs/frost-valley/1234/frost-valley-1.0.0.mcworld',
+                file_size: 4096,
+                sha256: 'deadbeef12345678',
+                manifest_json: null,
+                dependencies: [],
+                downloads: 12,
+                created_at: '2026-12-03T00:00:00Z',
+              },
+            ],
+          })
+        }
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Frost Valley' })).toBeInTheDocument();
+    });
+
+    const downloadBtn = screen.getByRole('button', { name: 'Download' });
+    fireEvent.click(downloadBtn);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Download Frost Valley' });
+    expect(within(dialog).getByRole('button', { name: 'Bedrock version' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Release channel' })).not.toBeInTheDocument();
+    const versionDownload = within(dialog).getByRole('link', { name: 'Download 1.0.0' });
+    expect(versionDownload).toHaveAttribute('download', 'frost-valley-1.0.0.mcworld');
+    expect(versionDownload).not.toHaveAttribute('target', '_blank');
   });
 });
