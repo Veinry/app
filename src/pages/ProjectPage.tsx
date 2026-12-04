@@ -15,6 +15,7 @@ import {
   Globe,
   Heart,
   Layers,
+  Link2,
   Lock,
   MessageSquare,
   Monitor,
@@ -40,8 +41,9 @@ import {
   type SelectOption,
 } from "../components/CustomInputs";
 import { MarkdownView } from "../components/MarkdownView";
+import { Skin3DViewer } from "../components/Skin3DViewer";
 import { StatusBadge } from "../components/StatusBadge";
-import { getDiscoverCategory } from "../constants/discover";
+import { getDiscoverCategory, getProjectTypeCapabilities } from "../constants/discover";
 import { Link } from "../router/Router";
 
 const VERSIONS_PER_PAGE = 15;
@@ -228,7 +230,15 @@ export function ProjectPage({
   const heroRef = useRef<HTMLElement | null>(null);
   const [showStickyBar, setShowStickyBar] = useState(false);
   const [showAllBedrockVersions, setShowAllBedrockVersions] = useState(false);
+  const [skinModel, setSkinModel] = useState<"classic" | "slim">("classic");
+  const [showOuterLayer, setShowOuterLayer] = useState(true);
+  const [skinViewPreset, setSkinViewPreset] = useState<{
+    yaw: number;
+    pitch: number;
+    nonce: number;
+  }>({ yaw: -26, pitch: 12, nonce: 0 });
   const [copiedShaId, setCopiedShaId] = useState<string | null>(null);
+  const [openDepsVersionId, setOpenDepsVersionId] = useState<string | null>(null);
   const [togglingFollow, setTogglingFollow] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -249,6 +259,10 @@ export function ProjectPage({
     setGalleryPan({ x: 0, y: 0 });
     setShowAllBedrockVersions(false);
     setShowStickyBar(false);
+    setSkinModel("classic");
+    setShowOuterLayer(true);
+    setSkinViewPreset({ yaw: -26, pitch: 12, nonce: 0 });
+    setOpenDepsVersionId(null);
 
     const loader =
       projectRouteFetcher ??
@@ -472,6 +486,7 @@ export function ProjectPage({
   }
 
   const category = getDiscoverCategory(project.project_type);
+  const typeCaps = getProjectTypeCapabilities(project.project_type);
   const ownerUrl =
     project.owner.owner_type === "organization"
       ? `/org/${project.owner.slug}`
@@ -535,18 +550,20 @@ export function ProjectPage({
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap items-center gap-2.5">
         <Filter className="h-4 w-4 text-muted shrink-0" />
-        <div className="w-40">
-          <SelectInput
-            ariaLabel="Channel"
-            value={channelFilter}
-            options={channelOptions}
-            onChange={(val) => {
-              setChannelFilter(val);
-              setVersionsPage(1);
-              setChangelogPage(1);
-            }}
-          />
-        </div>
+        {typeCaps.supportsChannels && (
+          <div className="w-40">
+            <SelectInput
+              ariaLabel="Channel"
+              value={channelFilter}
+              options={channelOptions}
+              onChange={(val) => {
+                setChannelFilter(val);
+                setVersionsPage(1);
+                setChangelogPage(1);
+              }}
+            />
+          </div>
+        )}
         <div className="w-44">
           <SelectInput
             ariaLabel="Game version"
@@ -635,7 +652,9 @@ export function ProjectPage({
               </div>
               {latestVersion && (
                 <div className="truncate font-mono text-xs text-muted">
-                  Latest {latestVersion.version_number}
+                  {typeCaps.isSingleAsset
+                    ? latestVersion.file_name
+                    : `Latest ${latestVersion.version_number}`}
                 </div>
               )}
             </div>
@@ -665,16 +684,28 @@ export function ProjectPage({
                 />
               </button>
             )}
-            {latestVersion && (
-              <button
-                type="button"
-                onClick={openDownloadModal}
-                className="mc-btn-accent cursor-pointer px-3.5 py-1.5 text-sm font-extrabold md:px-4"
-              >
-                <Download className="h-4 w-4 shrink-0" />
-                <span>Download</span>
-              </button>
-            )}
+            {latestVersion &&
+              (typeCaps.isPack ? (
+                <button
+                  type="button"
+                  onClick={openDownloadModal}
+                  className="mc-btn-accent cursor-pointer px-3.5 py-1.5 text-sm font-extrabold md:px-4"
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                  <span>Download</span>
+                </button>
+              ) : (
+                <a
+                  href={latestVersion.file_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  download={latestVersion.file_name}
+                  className="mc-btn-accent px-3.5 py-1.5 text-sm font-extrabold md:px-4"
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                  <span>Download</span>
+                </a>
+              ))}
           </div>
         </div>
       )}
@@ -754,16 +785,28 @@ export function ProjectPage({
 
           {/* Primary Actions: Download + Follow */}
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            {latestVersion && (
-              <button
-                type="button"
-                onClick={openDownloadModal}
-                className="mc-btn-accent cursor-pointer px-5 py-2.5 text-sm font-extrabold"
-              >
-                <Download className="h-4 w-4 shrink-0" />
-                <span>Download</span>
-              </button>
-            )}
+            {latestVersion &&
+              (typeCaps.isPack ? (
+                <button
+                  type="button"
+                  onClick={openDownloadModal}
+                  className="mc-btn-accent cursor-pointer px-5 py-2.5 text-sm font-extrabold"
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                  <span>Download</span>
+                </button>
+              ) : (
+                <a
+                  href={latestVersion.file_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  download={latestVersion.file_name}
+                  className="mc-btn-accent px-5 py-2.5 text-sm font-extrabold"
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                  <span>Download</span>
+                </a>
+              ))}
             {authStatus === "authenticated" && (
               <button
                 type="button"
@@ -796,118 +839,191 @@ export function ProjectPage({
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_310px]">
         {/* Left Content Column */}
         <div className="min-w-0 space-y-4">
-          {/* Square Frost Cobalt OreUI Tab Bar */}
-          <div className="mc-panel-muted flex flex-wrap items-center gap-1.5 p-1.5">
-            <button
-              type="button"
-              onClick={() => setActiveTab("description")}
-              className={`cursor-pointer rounded-xs border-2 px-4 py-1.5 text-sm font-bold transition ${
-                activeTab === "description"
-                  ? "border-accent/60 bg-icon-bg text-accent"
-                  : "border-transparent text-muted hover:bg-surface/60 hover:text-main"
-              }`}
-            >
-              Description
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("changelog")}
-              className={`cursor-pointer rounded-xs border-2 px-4 py-1.5 text-sm font-bold transition ${
-                activeTab === "changelog"
-                  ? "border-accent/60 bg-icon-bg text-accent"
-                  : "border-transparent text-muted hover:bg-surface/60 hover:text-main"
-              }`}
-            >
-              Changelog
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("versions")}
-              className={`cursor-pointer rounded-xs border-2 px-4 py-1.5 text-sm font-bold transition ${
-                activeTab === "versions"
-                  ? "border-accent/60 bg-icon-bg text-accent"
-                  : "border-transparent text-muted hover:bg-surface/60 hover:text-main"
-              }`}
-            >
-              Versions ({project.versions.length})
-            </button>
-            {project.gallery.length > 0 && (
+          {/* Square Frost Cobalt OreUI Tab Bar (hidden for Skins since 3D Showcase is the sole main view) */}
+          {project.project_type !== "skins" && (
+            <div className="mc-panel-muted flex flex-wrap items-center gap-1.5 p-1.5">
               <button
                 type="button"
-                onClick={() => setActiveTab("gallery")}
+                onClick={() => setActiveTab("description")}
                 className={`cursor-pointer rounded-xs border-2 px-4 py-1.5 text-sm font-bold transition ${
-                  activeTab === "gallery"
+                  activeTab === "description"
                     ? "border-accent/60 bg-icon-bg text-accent"
                     : "border-transparent text-muted hover:bg-surface/60 hover:text-main"
                 }`}
               >
-                Gallery ({project.gallery.length})
+                Description
               </button>
-            )}
-          </div>
-
-          {activeTab === "description" && (
-            <div className="space-y-4">
-              {/* Markdown Description */}
-              <section className="mc-panel p-6 sm:p-8">
-                {project.description.trim().length > 0 ? (
-                  <MarkdownView content={project.description} />
-                ) : (
-                  <p className="text-base text-muted">
-                    {project.status === "draft"
-                      ? "This project is currently a draft. Complete the publishing checklist in settings to submit for review."
-                      : "No description provided yet."}
-                  </p>
-                )}
-              </section>
-
-              {/* Latest Release Companion Dependencies Summary */}
-              {latestVersion?.dependencies &&
-                latestVersion.dependencies.length > 0 && (
-                  <section className="mc-panel p-5 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="font-mono text-xs font-extrabold uppercase tracking-wider text-logo-secondary">
-                        Dependencies ({latestVersion.version_number})
-                      </h2>
-                    </div>
-                    <div className="grid gap-2.5 sm:grid-cols-2">
-                      {latestVersion.dependencies.map((dep) => (
-                        <Link
-                          key={dep.id}
-                          to={`/${dep.project_type}/${dep.slug}`}
-                          className="mc-panel-muted flex items-center justify-between gap-3 p-3 transition hover:border-accent/70"
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            {dep.icon_url ? (
-                              <img
-                                src={dep.icon_url}
-                                alt={dep.name}
-                                className="mc-slot h-8 w-8 shrink-0 object-cover"
-                              />
-                            ) : (
-                              <div className="mc-slot flex h-8 w-8 shrink-0 items-center justify-center font-mono text-xs font-black text-accent uppercase">
-                                {dep.name.slice(0, 2)}
-                              </div>
-                            )}
-                            <div className="min-w-0">
-                              <div className="truncate text-sm font-bold text-main">
-                                {dep.name}
-                              </div>
-                              <div className="font-mono text-[11px] uppercase text-accent">
-                                {dep.dependency_type}
-                              </div>
-                            </div>
-                          </div>
-                          <ArrowRight className="h-4 w-4 shrink-0 text-muted" />
-                        </Link>
-                      ))}
-                    </div>
-                  </section>
-                )}
+              {typeCaps.supportsVersions && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("changelog")}
+                    className={`cursor-pointer rounded-xs border-2 px-4 py-1.5 text-sm font-bold transition ${
+                      activeTab === "changelog"
+                        ? "border-accent/60 bg-icon-bg text-accent"
+                        : "border-transparent text-muted hover:bg-surface/60 hover:text-main"
+                    }`}
+                  >
+                    Changelog
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("versions")}
+                    className={`cursor-pointer rounded-xs border-2 px-4 py-1.5 text-sm font-bold transition ${
+                      activeTab === "versions"
+                        ? "border-accent/60 bg-icon-bg text-accent"
+                        : "border-transparent text-muted hover:bg-surface/60 hover:text-main"
+                    }`}
+                  >
+                    Versions ({project.versions.length})
+                  </button>
+                </>
+              )}
+              {project.gallery.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("gallery")}
+                  className={`cursor-pointer rounded-xs border-2 px-4 py-1.5 text-sm font-bold transition ${
+                    activeTab === "gallery"
+                      ? "border-accent/60 bg-icon-bg text-accent"
+                      : "border-transparent text-muted hover:bg-surface/60 hover:text-main"
+                  }`}
+                >
+                  Gallery ({project.gallery.length})
+                </button>
+              )}
             </div>
           )}
 
-          {activeTab === "changelog" && (
+          {activeTab === "description" && project.project_type === "skins" && (
+            <section className="mc-panel p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+                <h2 className="text-base font-black text-main">3D Skin Preview</h2>
+                <span className="font-mono text-xs text-muted">
+                  Drag to rotate 360°
+                </span>
+              </div>
+
+              {latestVersion ? (
+                <>
+                  <div className="mc-slot flex items-center justify-center px-4 py-8">
+                    <Skin3DViewer
+                      skinUrl={latestVersion.file_url}
+                      alt={project.name}
+                      width={300}
+                      height={380}
+                      interactive
+                      slim={skinModel === "slim"}
+                      showOuterLayer={showOuterLayer}
+                      viewPreset={skinViewPreset}
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 font-mono text-xs font-bold">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div
+                        role="group"
+                        aria-label="Skin model"
+                        className="mc-slot inline-flex items-center gap-1 p-1"
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={skinModel === "classic"}
+                          onClick={() => setSkinModel("classic")}
+                          className={`cursor-pointer rounded-xs px-3 py-1 transition ${
+                            skinModel === "classic"
+                              ? "bg-accent text-accent-text"
+                              : "text-muted hover:text-main"
+                          }`}
+                        >
+                          Classic
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={skinModel === "slim"}
+                          onClick={() => setSkinModel("slim")}
+                          className={`cursor-pointer rounded-xs px-3 py-1 transition ${
+                            skinModel === "slim"
+                              ? "bg-accent text-accent-text"
+                              : "text-muted hover:text-main"
+                          }`}
+                        >
+                          Slim
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        aria-pressed={showOuterLayer}
+                        onClick={() => setShowOuterLayer((v) => !v)}
+                        className={`mc-btn cursor-pointer px-3 py-1.5 text-xs font-bold ${
+                          showOuterLayer ? "border-accent/60 text-accent" : "text-muted"
+                        }`}
+                      >
+                        <Layers className="h-3.5 w-3.5 shrink-0" />
+                        <span>Outer Layer</span>
+                      </button>
+                    </div>
+
+                    <div
+                      role="group"
+                      aria-label="Camera angle"
+                      className="mc-slot inline-flex items-center gap-1 p-1"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSkinViewPreset((p) => ({ yaw: 0, pitch: 8, nonce: p.nonce + 1 }))
+                        }
+                        className="cursor-pointer rounded-xs px-2.5 py-1 text-muted transition hover:bg-surface hover:text-main"
+                      >
+                        Front
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSkinViewPreset((p) => ({ yaw: 180, pitch: 8, nonce: p.nonce + 1 }))
+                        }
+                        className="cursor-pointer rounded-xs px-2.5 py-1 text-muted transition hover:bg-surface hover:text-main"
+                      >
+                        Back
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSkinViewPreset((p) => ({ yaw: -26, pitch: 12, nonce: p.nonce + 1 }))
+                        }
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-xs px-2.5 py-1 text-muted transition hover:bg-surface hover:text-main"
+                      >
+                        <RotateCcw className="h-3 w-3 shrink-0" />
+                        <span>Reset</span>
+                      </button>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="mc-slot p-10 text-center text-sm text-muted">
+                  No skin file uploaded yet.
+                </div>
+              )}
+            </section>
+          )}
+
+          {activeTab === "description" && project.project_type !== "skins" && (
+            <section className="mc-panel p-6 sm:p-8">
+              {project.description.trim().length > 0 ? (
+                <MarkdownView content={project.description} />
+              ) : (
+                <p className="text-base text-muted">
+                  {project.status === "draft"
+                    ? "This project is currently a draft. Complete the publishing checklist in settings to submit for review."
+                    : "No description provided yet."}
+                </p>
+              )}
+            </section>
+          )}
+
+          {typeCaps.supportsVersions && activeTab === "changelog" && (
             <div className="space-y-4">
               {project.versions.length > 0 &&
                 renderFilterAndPaginationBar(
@@ -992,7 +1108,7 @@ export function ProjectPage({
             </div>
           )}
 
-          {activeTab === "versions" && (
+          {typeCaps.supportsVersions && activeTab === "versions" && (
             <div className="space-y-4">
               {project.versions.length > 0 &&
                 renderFilterAndPaginationBar(
@@ -1008,16 +1124,20 @@ export function ProjectPage({
                     : "No versions match the selected filters."}
                 </div>
               ) : (
-                <section className="mc-panel overflow-hidden">
-                  <div className="overflow-x-auto">
+                <section className="mc-panel">
+                  <div className="overflow-x-auto md:overflow-visible">
                     <table className="w-full border-collapse text-left text-sm">
                       <thead>
                         <tr className="border-b-2 border-border bg-sidebar text-xs font-extrabold uppercase tracking-wider text-muted">
-                          <th
-                            className="py-3 pl-4 pr-2 w-10"
-                            aria-label="Channel"
-                          />
-                          <th className="py-3 px-3">Version</th>
+                          {typeCaps.supportsChannels && (
+                            <th
+                              className="py-3 pl-4 pr-2 w-10"
+                              aria-label="Channel"
+                            />
+                          )}
+                          <th className={`py-3 ${typeCaps.supportsChannels ? "px-3" : "pl-4 pr-3"}`}>
+                            Version
+                          </th>
                           <th className="py-3 px-3">Game version</th>
                           <th className="py-3 px-3">Type</th>
                           <th className="py-3 px-3">Published</th>
@@ -1033,37 +1153,83 @@ export function ProjectPage({
                               key={ver.id}
                               className="transition hover:bg-sidebar/60"
                             >
-                              <td className="py-3.5 pl-4 pr-2 align-middle">
-                                <span
-                                  title={ver.channel}
-                                  className={`inline-flex h-7 w-7 items-center justify-center rounded-xs border-2 font-mono text-xs font-black ${meta.badgeClass}`}
-                                >
-                                  {meta.letter}
-                                </span>
-                              </td>
-                              <td className="py-3.5 px-3 align-middle">
-                                <div className="font-mono font-bold text-main">
-                                  {ver.version_number}
+                              {typeCaps.supportsChannels && (
+                                <td className="py-3.5 pl-4 pr-2 align-middle">
+                                  <span
+                                    title={ver.channel}
+                                    className={`inline-flex h-7 w-7 items-center justify-center rounded-xs border-2 font-mono text-xs font-black ${meta.badgeClass}`}
+                                  >
+                                    {meta.letter}
+                                  </span>
+                                </td>
+                              )}
+                              <td
+                                className={`py-3.5 align-middle ${typeCaps.supportsChannels ? "px-3" : "pl-4 pr-3"}`}
+                              >
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-mono font-bold text-main">
+                                    {ver.version_number}
+                                  </span>
+                                  {typeCaps.supportsDependencies &&
+                                    ver.dependencies &&
+                                    ver.dependencies.length > 0 && (() => {
+                                      const depsOpen = openDepsVersionId === ver.id;
+                                      const depCount = ver.dependencies.length;
+                                      return (
+                                        <div className="group/deps relative inline-block">
+                                          <button
+                                            type="button"
+                                            aria-expanded={depsOpen}
+                                            aria-label={`${depCount} ${depCount === 1 ? "dependency" : "dependencies"} for ${ver.version_number}`}
+                                            onClick={() =>
+                                              setOpenDepsVersionId((curr) =>
+                                                curr === ver.id ? null : ver.id,
+                                              )
+                                            }
+                                            className={`mc-slot inline-flex cursor-pointer items-center gap-1 px-2 py-0.5 font-mono text-[11px] font-bold transition ${
+                                              depsOpen
+                                                ? "border-accent text-accent"
+                                                : "text-logo-secondary hover:border-accent hover:text-accent"
+                                            }`}
+                                          >
+                                            <Link2 className="h-3 w-3 shrink-0" />
+                                            <span>
+                                              {depCount} {depCount === 1 ? "dep" : "deps"}
+                                            </span>
+                                          </button>
+
+                                          <div
+                                            role="tooltip"
+                                            className={`mc-panel absolute left-0 top-full z-30 mt-1.5 w-64 space-y-1.5 p-2.5 shadow-2xl transition-all duration-150 ${
+                                              depsOpen
+                                                ? "visible pointer-events-auto translate-y-0 opacity-100"
+                                                : "invisible pointer-events-none -translate-y-1 opacity-0 group-hover/deps:visible group-hover/deps:pointer-events-auto group-hover/deps:translate-y-0 group-hover/deps:opacity-100 group-focus-within/deps:visible group-focus-within/deps:pointer-events-auto group-focus-within/deps:translate-y-0 group-focus-within/deps:opacity-100"
+                                            }`}
+                                          >
+                                            <div className="font-mono text-[10px] font-extrabold uppercase tracking-wider text-muted">
+                                              Dependencies
+                                            </div>
+                                            <div className="space-y-1">
+                                              {ver.dependencies.map((dep) => (
+                                                <Link
+                                                  key={dep.id}
+                                                  to={`/${dep.project_type}/${dep.slug}`}
+                                                  className="mc-slot flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs transition hover:border-accent"
+                                                >
+                                                  <span className="truncate font-bold text-main">
+                                                    {dep.name}
+                                                  </span>
+                                                  <span className="shrink-0 font-mono text-[10px] uppercase text-accent">
+                                                    {dep.dependency_type}
+                                                  </span>
+                                                </Link>
+                                              ))}
+                                            </div>
+                                          </div>
+                                        </div>
+                                      );
+                                    })()}
                                 </div>
-                                {ver.dependencies &&
-                                  ver.dependencies.length > 0 && (
-                                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                                      {ver.dependencies.map((dep) => (
-                                        <Link
-                                          key={dep.id}
-                                          to={`/${dep.project_type}/${dep.slug}`}
-                                          className="mc-slot inline-flex items-center gap-1 px-2 py-0.5 text-xs hover:border-accent"
-                                        >
-                                          <span className="font-bold text-main">
-                                            {dep.name}
-                                          </span>
-                                          <span className="font-mono text-[10px] uppercase text-accent">
-                                            {dep.dependency_type}
-                                          </span>
-                                        </Link>
-                                      ))}
-                                    </div>
-                                  )}
                               </td>
                               <td className="py-3.5 px-3 align-middle">
                                 <div className="flex flex-wrap items-center gap-1">
@@ -1134,7 +1300,7 @@ export function ProjectPage({
             </div>
           )}
 
-          {activeTab === "gallery" && (
+          {project.project_type !== "skins" && activeTab === "gallery" && (
             <div className="grid gap-4 sm:grid-cols-2">
               {project.gallery.map((img, idx) => (
                 <article
@@ -1168,49 +1334,54 @@ export function ProjectPage({
           )}
         </div>
 
-        {/* Right Sidebar Rail (Compatibility, Links, Creators/Details, Categories) */}
+        {/* Right Sidebar Rail (Compatibility / File Details, Links, Creators/Details, Categories) */}
         <aside className="space-y-4 h-fit">
+          {/* File Details (for single assets) / Compatibility (for Packs & Worlds) */}
           {/* Compatibility & Pack Info */}
           <section className="mc-panel p-5 space-y-4">
             <h2 className="text-base font-black text-main">Compatibility</h2>
 
-            <div className="space-y-1.5">
-              <div className="text-xs font-bold text-muted">
-                Minecraft: Bedrock Edition
-              </div>
-              {allGameVersions.length === 0 ? (
-                <p className="text-xs text-muted">
-                  No supported versions listed yet.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  <div className="flex flex-wrap gap-1.5">
-                    {visibleBedrockVersions.map((gv) => (
-                      <span
-                        key={gv}
-                        className="mc-slot px-2 py-0.5 font-mono text-xs font-semibold text-logo-secondary"
-                      >
-                        {gv}
-                      </span>
-                    ))}
-                  </div>
-                  {allGameVersions.length > 8 && (
-                    <button
-                      type="button"
-                      onClick={() => setShowAllBedrockVersions((v) => !v)}
-                      className="cursor-pointer font-mono text-xs font-bold text-accent hover:underline"
-                    >
-                      {showAllBedrockVersions
-                        ? "Show fewer"
-                        : `Show all (${allGameVersions.length})`}
-                    </button>
-                  )}
+            {typeCaps.supportsGameVersions && (
+              <div className="space-y-1.5">
+                <div className="text-xs font-bold text-muted">
+                  Minecraft: Bedrock Edition
                 </div>
-              )}
-            </div>
+                {allGameVersions.length === 0 ? (
+                  <p className="text-xs text-muted">
+                    No supported versions listed yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {visibleBedrockVersions.map((gv) => (
+                        <span
+                          key={gv}
+                          className="mc-slot px-2 py-0.5 font-mono text-xs font-semibold text-logo-secondary"
+                        >
+                          {gv}
+                        </span>
+                      ))}
+                    </div>
+                    {allGameVersions.length > 8 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllBedrockVersions((v) => !v)}
+                        className="cursor-pointer font-mono text-xs font-bold text-accent hover:underline"
+                      >
+                        {showAllBedrockVersions
+                          ? "Show fewer"
+                          : `Show all (${allGameVersions.length})`}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="space-y-1.5">
-              <div className="text-xs font-bold text-muted">Pack Format</div>
+              <div className="text-xs font-bold text-muted">
+                {typeCaps.isSingleAsset ? "Format" : "Pack Format"}
+              </div>
               <div className="flex flex-wrap gap-1.5">
                 <span className="mc-slot inline-flex items-center gap-1.5 px-2.5 py-0.5 font-mono text-xs font-semibold text-accent">
                   <Layers className="h-3 w-3" />
@@ -1224,29 +1395,46 @@ export function ProjectPage({
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <div className="text-xs font-bold text-muted">
-                Supported environments
+            {typeCaps.supportsEnvironment && (
+              <div className="space-y-1.5">
+                <div className="text-xs font-bold text-muted">
+                  Supported environments
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <span className="mc-slot inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-semibold text-muted">
+                    <EnvironmentIcon env={project.environment} />
+                    <span>{environmentLabel(project.environment)}</span>
+                  </span>
+                </div>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                <span className="mc-slot inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-semibold text-muted">
-                  <EnvironmentIcon env={project.environment} />
-                  <span>{environmentLabel(project.environment)}</span>
-                </span>
-              </div>
-            </div>
+            )}
 
             {latestVersion && (
-              <div className="space-y-1.5 border-t border-border pt-3">
-                <div className="text-xs font-bold text-muted">
-                  Latest release
-                </div>
-                <div className="flex items-center justify-between gap-2 font-mono text-xs">
-                  <span className="font-bold text-main">
-                    {latestVersion.version_number}
-                  </span>
-                  <span className="text-muted">
-                    {formatBytes(latestVersion.file_size)} •{" "}
+              <div className="space-y-2 border-t border-border pt-3">
+                {project.project_type === "skins" &&
+                  (() => {
+                    const m = latestVersion.manifest_json as
+                      | { width?: number; height?: number }
+                      | null
+                      | undefined;
+                    if (m && typeof m.width === "number" && typeof m.height === "number") {
+                      return (
+                        <div className="flex items-center justify-between gap-3 text-sm">
+                          <span className="text-muted">Dimensions</span>
+                          <span className="font-mono text-xs font-bold text-main">
+                            {m.width} × {m.height} px
+                          </span>
+                        </div>
+                      );
+                    }
+                    return null;
+                  })()}
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="text-muted">Updated</span>
+                  <span
+                    title={formatDateShort(latestVersion.created_at)}
+                    className="font-mono text-xs font-bold text-main"
+                  >
                     {formatRelativeShort(latestVersion.created_at)}
                   </span>
                 </div>

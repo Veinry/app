@@ -44,8 +44,9 @@ import {
 } from '../components/CustomInputs';
 import { FieldError, fieldInvalidClass, validateRequiredLength } from '../components/FormFieldError';
 import { MarkdownEditor } from '../components/MarkdownEditor';
+import { Skin3DViewer } from '../components/Skin3DViewer';
 import { StatusBadge } from '../components/StatusBadge';
-import { getDiscoverCategory } from '../constants/discover';
+import { getDiscoverCategory, getProjectTypeCapabilities } from '../constants/discover';
 import { Link, useRouter } from '../router/Router';
 import { inspectPackFile, type PackInspectionResult } from '../utils/packInspector';
 
@@ -137,6 +138,8 @@ function expectedPackExtension(projectType: ProjectType): string {
       return '.mcworld';
     case 'schematics':
       return '.mcstructure';
+    case 'skins':
+      return '.png';
     default:
       return '.mcpack';
   }
@@ -485,11 +488,11 @@ export function ProjectSettingsPage({
   };
 
   useEffect(() => {
-    if (project && section === 'versions') {
+    if (project && section === 'versions' && getProjectTypeCapabilities(project.project_type).supportsDependencies) {
       runProjectLookup('');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project?.id, section]);
+  }, [project?.id, project?.project_type, section]);
 
   if (loading) {
     return (
@@ -547,12 +550,14 @@ export function ProjectSettingsPage({
   };
 
   const category = getDiscoverCategory(project.project_type);
+  const typeCaps = getProjectTypeCapabilities(project.project_type);
   const basePath = `/${project.project_type}/${project.slug}/settings`;
 
   const hasDescription = project.description.trim().length >= 20;
   const hasIcon = Boolean(project.icon_url);
-  const hasCompatibleVersion =
-    project.versions.length > 0 && project.versions.some((v) => v.game_versions.length > 0);
+  const hasCompatibleVersion = typeCaps.supportsGameVersions
+    ? project.versions.length > 0 && project.versions.some((v) => v.game_versions.length > 0)
+    : project.versions.length > 0;
   const hasLicense =
     project.license_id.trim().length > 0 &&
     (project.license_id !== 'custom' || Boolean(project.license_url));
@@ -565,24 +570,38 @@ export function ProjectSettingsPage({
   );
   const hasGallery = project.gallery.length > 0;
 
+  const step4Label =
+    project.project_type === 'skins'
+      ? 'Upload Skin File (.png)'
+      : project.project_type === 'schematics'
+        ? 'Schematic File & Bedrock Compatibility'
+        : typeCaps.isWorld
+          ? 'World Release & Bedrock Compatibility'
+          : 'Release Version & Bedrock Compatibility';
+
+  const isSkinProject = project.project_type === 'skins';
   const requiredItems = [
     {
       label: 'Core metadata (Name, Type, URL, Summary)',
       done: true,
       to: basePath,
     },
+    ...(!isSkinProject
+      ? [
+          {
+            label: 'Project Icon (WebP)',
+            done: hasIcon,
+            to: basePath,
+          },
+          {
+            label: 'Full Description (Markdown, min 20 chars)',
+            done: hasDescription,
+            to: `${basePath}/description`,
+          },
+        ]
+      : []),
     {
-      label: 'Project Icon (WebP)',
-      done: hasIcon,
-      to: basePath,
-    },
-    {
-      label: 'Full Description (Markdown, min 20 chars)',
-      done: hasDescription,
-      to: `${basePath}/description`,
-    },
-    {
-      label: 'Release Version & Bedrock Compatibility',
+      label: step4Label,
       done: hasCompatibleVersion,
       to: `${basePath}/versions`,
     },
@@ -599,11 +618,15 @@ export function ProjectSettingsPage({
       done: hasLinks,
       to: `${basePath}/links`,
     },
-    {
-      label: 'Gallery Screenshots',
-      done: hasGallery,
-      to: `${basePath}/gallery`,
-    },
+    ...(!isSkinProject
+      ? [
+          {
+            label: 'Gallery Screenshots',
+            done: hasGallery,
+            to: `${basePath}/gallery`,
+          },
+        ]
+      : []),
   ];
 
   const requiredCompleted = requiredItems.filter((c) => c.done).length;
@@ -638,7 +661,7 @@ export function ProjectSettingsPage({
       const updated = await updateProject(project.id, {
         name: name.trim(),
         summary: summary.trim(),
-        environment,
+        ...(typeCaps.supportsEnvironment ? { environment } : {}),
         visibility,
         categories,
       });
@@ -879,25 +902,31 @@ export function ProjectSettingsPage({
     setError(null);
 
     const nextErrors: Record<string, string> = {};
-    if (!versionNumber.trim()) {
-      nextErrors.versionNumber = 'Version number is required.';
-    }
-    if (selectedGameVersions.length === 0) {
-      nextErrors.gameVersions = 'Select at least one compatible Bedrock version.';
-    }
     if (!versionFile) {
       nextErrors.versionFile = `Select a ${expectedPackExtension(project.project_type)} file to upload.`;
+    } else if (typeCaps.isSingleAsset && packInspection?.warning) {
+      nextErrors.versionFile = packInspection.warning;
     }
-    const seenDeps = new Set<string>();
-    draftDependencies.forEach((d, idx) => {
-      if (!d.project_id) {
-        nextErrors[`new_dep_${idx}`] = 'Select a dependency project or remove this row.';
-      } else if (seenDeps.has(d.project_id)) {
-        nextErrors[`new_dep_${idx}`] = 'Duplicate dependency project.';
-      } else {
-        seenDeps.add(d.project_id);
-      }
-    });
+
+    if (!typeCaps.isSingleAsset && !versionNumber.trim()) {
+      nextErrors.versionNumber = 'Version number is required.';
+    }
+    if (typeCaps.supportsGameVersions && selectedGameVersions.length === 0) {
+      nextErrors.gameVersions = 'Select at least one compatible Bedrock version.';
+    }
+
+    if (typeCaps.supportsDependencies) {
+      const seenDeps = new Set<string>();
+      draftDependencies.forEach((d, idx) => {
+        if (!d.project_id) {
+          nextErrors[`new_dep_${idx}`] = 'Select a dependency project or remove this row.';
+        } else if (seenDeps.has(d.project_id)) {
+          nextErrors[`new_dep_${idx}`] = 'Duplicate dependency project.';
+        } else {
+          seenDeps.add(d.project_id);
+        }
+      });
+    }
 
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
@@ -909,17 +938,21 @@ export function ProjectSettingsPage({
     try {
       const updated = await uploadProjectVersion(project.id, {
         file: versionFile!,
-        version_number: versionNumber.trim(),
-        channel: versionChannel,
-        changelog: changelog.trim(),
-        game_versions: selectedGameVersions,
-        dependencies: draftDependencies,
+        version_number: typeCaps.isSingleAsset ? '1.0.0' : versionNumber.trim(),
+        channel: typeCaps.supportsChannels ? versionChannel : 'release',
+        changelog: typeCaps.isSingleAsset ? '' : changelog.trim(),
+        game_versions: typeCaps.supportsGameVersions ? selectedGameVersions : [],
+        dependencies: typeCaps.supportsDependencies ? draftDependencies : [],
       });
       resetVersionForm();
       syncFromProject(updated);
-      setMessage('Version uploaded and verified.');
+      setMessage(
+        typeCaps.isSingleAsset
+          ? 'File uploaded and verified.'
+          : 'Version uploaded and verified.',
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to upload version');
+      setError(err instanceof Error ? err.message : 'Failed to upload file');
     } finally {
       setUploadingVersion(false);
     }
@@ -944,19 +977,21 @@ export function ProjectSettingsPage({
     setError(null);
 
     const nextErrors: Record<string, string> = {};
-    if (editVerGameVersions.length === 0) {
+    if (typeCaps.supportsGameVersions && editVerGameVersions.length === 0) {
       nextErrors.editGameVersions = 'Select at least one compatible Bedrock version.';
     }
-    const seenDeps = new Set<string>();
-    editVerDependencies.forEach((d, idx) => {
-      if (!d.project_id) {
-        nextErrors[`edit_dep_${idx}`] = 'Select a dependency project or remove this row.';
-      } else if (seenDeps.has(d.project_id)) {
-        nextErrors[`edit_dep_${idx}`] = 'Duplicate dependency project.';
-      } else {
-        seenDeps.add(d.project_id);
-      }
-    });
+    if (typeCaps.supportsDependencies) {
+      const seenDeps = new Set<string>();
+      editVerDependencies.forEach((d, idx) => {
+        if (!d.project_id) {
+          nextErrors[`edit_dep_${idx}`] = 'Select a dependency project or remove this row.';
+        } else if (seenDeps.has(d.project_id)) {
+          nextErrors[`edit_dep_${idx}`] = 'Duplicate dependency project.';
+        } else {
+          seenDeps.add(d.project_id);
+        }
+      });
+    }
 
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
@@ -968,8 +1003,8 @@ export function ProjectSettingsPage({
     try {
       const updated = await updateProjectVersion(project.id, versionId, {
         changelog: editVerChangelog.trim(),
-        game_versions: editVerGameVersions,
-        dependencies: editVerDependencies,
+        game_versions: typeCaps.supportsGameVersions ? editVerGameVersions : [],
+        dependencies: typeCaps.supportsDependencies ? editVerDependencies : [],
       });
       setEditingVersionId(null);
       syncFromProject(updated);
@@ -1053,9 +1088,32 @@ export function ProjectSettingsPage({
     icon: typeof Settings;
   }> = [
     { id: 'settings', label: 'Settings', to: basePath, icon: Settings },
-    { id: 'description', label: 'Description', to: `${basePath}/description`, icon: FileText },
-    { id: 'versions', label: 'Versions', to: `${basePath}/versions`, icon: Layers },
-    { id: 'gallery', label: 'Gallery', to: `${basePath}/gallery`, icon: ImageIcon },
+    ...(!isSkinProject
+      ? [
+          {
+            id: 'description' as const,
+            label: 'Description',
+            to: `${basePath}/description`,
+            icon: FileText,
+          },
+        ]
+      : []),
+    {
+      id: 'versions',
+      label: typeCaps.isSingleAsset ? 'File' : 'Versions',
+      to: `${basePath}/versions`,
+      icon: Layers,
+    },
+    ...(!isSkinProject
+      ? [
+          {
+            id: 'gallery' as const,
+            label: 'Gallery',
+            to: `${basePath}/gallery`,
+            icon: ImageIcon,
+          },
+        ]
+      : []),
     { id: 'license', label: 'License', to: `${basePath}/license`, icon: Scale },
     { id: 'links', label: 'Links', to: `${basePath}/links`, icon: Link2 },
   ];
@@ -1064,6 +1122,9 @@ export function ProjectSettingsPage({
     value: v.value,
     label: v.label,
   }));
+
+  const effectiveSection: ProjectSettingsSection =
+    isSkinProject && (section === 'description' || section === 'gallery') ? 'settings' : section;
 
   return (
     <div className="grid w-full gap-6 md:grid-cols-[260px_1fr]">
@@ -1100,7 +1161,7 @@ export function ProjectSettingsPage({
 
         <nav className="space-y-1">
           {navItems.map((item) => {
-            const active = section === item.id;
+            const active = effectiveSection === item.id;
             const Icon = item.icon;
             return (
               <Link
@@ -1124,16 +1185,23 @@ export function ProjectSettingsPage({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-border pb-4">
           <div>
             <h1 className="text-2xl font-black text-main">
-              {navItems.find((n) => n.id === section)?.label ?? 'Project Settings'}
+              {navItems.find((n) => n.id === effectiveSection)?.label ?? 'Project Settings'}
             </h1>
             <p className="mt-1 text-base text-muted">
-              {section === 'settings' &&
+              {effectiveSection === 'settings' &&
                 'Manage project icon, core metadata, and publishing progress.'}
-              {section === 'description' && 'Write the full Markdown overview for your project page.'}
-              {section === 'versions' && 'Upload verified Bedrock release files and compatibility.'}
-              {section === 'gallery' && 'Showcase optional screenshots on your project page.'}
-              {section === 'license' && 'Choose an optional SPDX license or custom license URL.'}
-              {section === 'links' && 'Add optional source, issue tracker, wiki, Discord, or custom links.'}
+              {effectiveSection === 'description' && 'Write the full Markdown overview for your project page.'}
+              {effectiveSection === 'versions' &&
+                (project.project_type === 'skins'
+                  ? 'Upload your 64×64, 64×32, or 128×128 PNG skin texture.'
+                  : project.project_type === 'schematics'
+                    ? 'Upload your .mcstructure building or contraption file.'
+                    : typeCaps.isWorld
+                      ? 'Upload .mcworld releases and compatible Bedrock versions.'
+                      : 'Upload verified Bedrock release files and compatibility.')}
+              {effectiveSection === 'gallery' && 'Showcase optional screenshots on your project page.'}
+              {effectiveSection === 'license' && 'Choose an optional SPDX license or custom license URL.'}
+              {effectiveSection === 'links' && 'Add optional source, issue tracker, wiki, Discord, or custom links.'}
             </p>
           </div>
 
@@ -1163,7 +1231,7 @@ export function ProjectSettingsPage({
         )}
 
         {/* SETTINGS TAB */}
-        {section === 'settings' && (
+        {effectiveSection === 'settings' && (
           <>
             {/* Publishing Progress Checklist */}
             <div className="mc-panel-muted p-5 space-y-4">
@@ -1270,7 +1338,7 @@ export function ProjectSettingsPage({
                     <span className="text-sm text-muted">
                       {canSubmit
                         ? 'All required items are complete. Ready to submit for moderation.'
-                        : 'Complete all 4 required items before submitting for review.'}
+                        : `Complete all ${requiredItems.length} required items before submitting for review.`}
                     </span>
                     <button
                       type="button"
@@ -1286,15 +1354,16 @@ export function ProjectSettingsPage({
               </div>
             </div>
 
-            {/* Project Icon (Moved into main Settings tab) */}
+            {/* Project Icon (Auto-generated from skin head for Skins, manual upload for other types) */}
             <div className="space-y-2">
               <div className="block font-mono text-base font-bold text-muted">Project Icon</div>
-              <div className="mc-panel-muted flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-4">
+              {isSkinProject ? (
+                <div className="mc-panel-muted flex items-center gap-4 p-4">
                   {project.icon_url ? (
                     <img
                       src={project.icon_url}
                       alt={project.name}
+                      style={{ imageRendering: 'pixelated' }}
                       className="mc-slot h-20 w-20 shrink-0 object-cover"
                     />
                   ) : (
@@ -1302,42 +1371,67 @@ export function ProjectSettingsPage({
                       {project.name.slice(0, 2)}
                     </div>
                   )}
-                  <p className="text-sm text-muted">
-                    PNG, JPEG, or WebP (max 2 MB), converted automatically to 256×256 WebP.
-                  </p>
+                  <div className="space-y-1">
+                    <p className="text-sm font-bold text-main">
+                      Auto-generated from skin head
+                    </p>
+                    <p className="text-sm text-muted">
+                      Skins do not require a manual icon. Uploading your `.png` in the File tab
+                      automatically crops the character head (including hat layer) as your icon.
+                    </p>
+                  </div>
                 </div>
+              ) : (
+                <div className="mc-panel-muted flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-4">
+                    {project.icon_url ? (
+                      <img
+                        src={project.icon_url}
+                        alt={project.name}
+                        className="mc-slot h-20 w-20 shrink-0 object-cover"
+                      />
+                    ) : (
+                      <div className="mc-slot flex h-20 w-20 shrink-0 items-center justify-center font-mono text-2xl font-black text-accent uppercase">
+                        {project.name.slice(0, 2)}
+                      </div>
+                    )}
+                    <p className="text-sm text-muted">
+                      PNG, JPEG, or WebP (max 2 MB), converted automatically to 256×256 WebP.
+                    </p>
+                  </div>
 
-                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  <input
-                    ref={iconInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    aria-label="Upload project icon"
-                    onChange={(e) => void handleIconSelected(e)}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    disabled={uploadingIcon}
-                    onClick={() => iconInputRef.current?.click()}
-                    className="mc-btn cursor-pointer px-3.5 py-2 text-sm font-bold disabled:opacity-60"
-                  >
-                    <Upload className="h-4 w-4 shrink-0" />
-                    <span>{uploadingIcon ? 'Uploading...' : 'Upload Icon'}</span>
-                  </button>
-                  {project.icon_url && (
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    <input
+                      ref={iconInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      aria-label="Upload project icon"
+                      onChange={(e) => void handleIconSelected(e)}
+                      className="hidden"
+                    />
                     <button
                       type="button"
                       disabled={uploadingIcon}
-                      onClick={() => void handleRemoveIcon()}
-                      className="mc-btn-danger cursor-pointer px-3.5 py-2 text-sm font-bold disabled:opacity-60"
+                      onClick={() => iconInputRef.current?.click()}
+                      className="mc-btn cursor-pointer px-3.5 py-2 text-sm font-bold disabled:opacity-60"
                     >
-                      <Trash2 className="h-4 w-4 shrink-0" />
-                      <span>Remove Icon</span>
+                      <Upload className="h-4 w-4 shrink-0" />
+                      <span>{uploadingIcon ? 'Uploading...' : 'Upload Icon'}</span>
                     </button>
-                  )}
+                    {project.icon_url && (
+                      <button
+                        type="button"
+                        disabled={uploadingIcon}
+                        onClick={() => void handleRemoveIcon()}
+                        className="mc-btn-danger cursor-pointer px-3.5 py-2 text-sm font-bold disabled:opacity-60"
+                      >
+                        <Trash2 className="h-4 w-4 shrink-0" />
+                        <span>Remove Icon</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Metadata Form (Type & URL locked) */}
@@ -1411,7 +1505,7 @@ export function ProjectSettingsPage({
                 <FieldError message={fieldErrors.name} />
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className={typeCaps.supportsEnvironment ? 'grid gap-4 sm:grid-cols-2' : ''}>
                 <div>
                   <label
                     className="block font-mono text-base font-bold text-muted"
@@ -1435,23 +1529,25 @@ export function ProjectSettingsPage({
                   <FieldError message={fieldErrors.visibility} />
                 </div>
 
-                <div>
-                  <label
-                    className="block font-mono text-base font-bold text-muted"
-                    htmlFor="edit-proj-env"
-                  >
-                    Environment
-                  </label>
-                  <div className="mt-1">
-                    <SelectInput
-                      id="edit-proj-env"
-                      ariaLabel="Environment"
-                      value={environment}
-                      options={ENVIRONMENT_OPTIONS}
-                      onChange={setEnvironment}
-                    />
+                {typeCaps.supportsEnvironment && (
+                  <div>
+                    <label
+                      className="block font-mono text-base font-bold text-muted"
+                      htmlFor="edit-proj-env"
+                    >
+                      Environment
+                    </label>
+                    <div className="mt-1">
+                      <SelectInput
+                        id="edit-proj-env"
+                        ariaLabel="Environment"
+                        value={environment}
+                        options={ENVIRONMENT_OPTIONS}
+                        onChange={setEnvironment}
+                      />
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
               <div>
@@ -1587,7 +1683,7 @@ export function ProjectSettingsPage({
         )}
 
         {/* DESCRIPTION TAB */}
-        {section === 'description' && (
+        {effectiveSection === 'description' && (
           <form
             noValidate
             onSubmit={(e) => void handleSaveDescription(e)}
@@ -1620,7 +1716,7 @@ export function ProjectSettingsPage({
         )}
 
         {/* GALLERY TAB */}
-        {section === 'gallery' && (
+        {effectiveSection === 'gallery' && (
           <div className="mc-panel-muted space-y-4 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1706,7 +1802,7 @@ export function ProjectSettingsPage({
         )}
 
         {/* LICENSE TAB */}
-        {section === 'license' && (
+        {effectiveSection === 'license' && (
           <form
             noValidate
             onSubmit={(e) => void handleSaveLicense(e)}
@@ -1793,7 +1889,7 @@ export function ProjectSettingsPage({
         )}
 
         {/* LINKS TAB */}
-        {section === 'links' && (
+        {effectiveSection === 'links' && (
           <form
             noValidate
             onSubmit={(e) => void handleSaveLinks(e)}
@@ -1993,8 +2089,8 @@ export function ProjectSettingsPage({
           </form>
         )}
 
-        {/* VERSIONS TAB */}
-        {section === 'versions' && (() => {
+        {/* VERSIONS / FILE TAB */}
+        {effectiveSection === 'versions' && (() => {
           const lookupOptions: SelectOption<string>[] = lookupResults.map((item) => ({
             value: item.id,
             label: item.name,
@@ -2002,6 +2098,8 @@ export function ProjectSettingsPage({
             avatarName: item.name,
             avatarUrl: item.icon_url,
           }));
+          const reqExt = expectedPackExtension(project.project_type);
+          const isSkin = project.project_type === 'skins';
 
           return (
           <div className="space-y-6">
@@ -2011,7 +2109,13 @@ export function ProjectSettingsPage({
               className="mc-panel-muted space-y-4 p-5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-lg font-extrabold text-main">Upload New Version</h2>
+                <h2 className="text-lg font-extrabold text-main">
+                  {typeCaps.isSingleAsset
+                    ? project.versions.length > 0
+                      ? 'Replace Active File'
+                      : 'Upload File'
+                    : 'Upload New Version'}
+                </h2>
                 {versionFile && (
                   <button
                     type="button"
@@ -2024,13 +2128,19 @@ export function ProjectSettingsPage({
                 )}
               </div>
 
-              {/* Step 1: Drag & Drop or Select File First (auto-reads manifest.json & reveals rest of form) */}
+              {/* Step 1: Drag & Drop or Select File First */}
               <div>
                 <label
                   className="block font-mono text-sm font-bold text-muted"
                   htmlFor="ver-file"
                 >
-                  Package File ({expectedPackExtension(project.project_type)} — Max 50 MB)
+                  {isSkin
+                    ? 'Skin Image (.png — 64×64, 64×32, or 128×128 — Max 2 MB)'
+                    : project.project_type === 'schematics'
+                      ? 'Schematic File (.mcstructure — Max 50 MB)'
+                      : typeCaps.isWorld
+                        ? 'World File (.mcworld — Max 50 MB)'
+                        : `Package File (${reqExt} — Max 50 MB)`}
                 </label>
                 <div
                   onDragEnter={(e) => {
@@ -2067,7 +2177,7 @@ export function ProjectSettingsPage({
                     id="ver-file"
                     ref={versionFileInputRef}
                     type="file"
-                    accept={expectedPackExtension(project.project_type)}
+                    accept={isSkin ? 'image/png,.png' : reqExt}
                     aria-invalid={Boolean(fieldErrors.versionFile)}
                     onChange={(e) => void handleVersionFileSelected(e.target.files?.[0] ?? null)}
                     className="sr-only"
@@ -2075,18 +2185,26 @@ export function ProjectSettingsPage({
                   <div className="flex flex-col items-center justify-center gap-3 text-center sm:flex-row sm:justify-between sm:text-left">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="mc-slot flex h-11 w-11 shrink-0 items-center justify-center text-accent">
-                        <FileArchive className="h-5 w-5" />
+                        {isSkin ? <ImageIcon className="h-5 w-5" /> : <FileArchive className="h-5 w-5" />}
                       </div>
                       <div className="min-w-0">
                         <div className="truncate font-mono text-sm font-bold text-main">
                           {versionFile
                             ? `${versionFile.name} (${formatBytes(versionFile.size)})`
-                            : `Drag & drop your ${expectedPackExtension(project.project_type)} file here`}
+                            : `Drag & drop your ${reqExt} file here`}
                         </div>
                         <p className="text-xs text-muted">
                           {versionFile
-                            ? 'Package ready. Edit details below or drop another file to replace.'
-                            : 'Or click browse to select a file and auto-read manifest.json'}
+                            ? typeCaps.isSingleAsset
+                              ? 'File ready to upload. Uploading will replace the active file.'
+                              : 'Package ready. Edit details below or drop another file to replace.'
+                            : isSkin
+                              ? 'Or click browse to select a standard PNG skin texture'
+                              : typeCaps.isSingleAsset
+                                ? `Or click browse to select a ${reqExt} file`
+                                : typeCaps.isWorld
+                                  ? 'Or click browse to select a .mcworld file'
+                                  : 'Or click browse to select a file and auto-read manifest.json'}
                         </p>
                       </div>
                     </div>
@@ -2100,7 +2218,7 @@ export function ProjectSettingsPage({
                       <span>
                         {versionFile
                           ? 'Change File'
-                          : `Select ${expectedPackExtension(project.project_type)} File`}
+                          : `Select ${reqExt} File`}
                       </span>
                     </button>
                   </div>
@@ -2112,13 +2230,31 @@ export function ProjectSettingsPage({
                 <>
                   {packInspection && (
                     <div className="mc-slot space-y-2 p-3.5 text-sm">
-                      {packInspection.manifests.length > 0 ? (
+                      {packInspection.skinDimensions ? (
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-extrabold uppercase tracking-wider text-accent">
+                              Detected PNG Skin
+                            </span>
+                            <span className="font-mono text-xs font-bold text-main">
+                              {packInspection.skinDimensions.width} ×{' '}
+                              {packInspection.skinDimensions.height} px
+                            </span>
+                          </div>
+                          {packInspection.warning && (
+                            <div className="text-xs text-status-err">
+                              {packInspection.warning}
+                            </div>
+                          )}
+                        </div>
+                      ) : packInspection.manifests.length > 0 ? (
                         <>
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="font-mono text-xs font-extrabold uppercase tracking-wider text-accent">
                               Detected manifest.json
                             </span>
-                            {packInspection.suggestedEnvironment &&
+                            {typeCaps.supportsEnvironment &&
+                              packInspection.suggestedEnvironment &&
                               packInspection.suggestedEnvironment !== project.environment && (
                                 <span className="font-mono text-xs text-logo-secondary">
                                   Manifest suggests{' '}
@@ -2148,99 +2284,112 @@ export function ProjectSettingsPage({
                         <div className="text-xs text-status-err">{packInspection.warning}</div>
                       ) : (
                         <div className="text-xs text-muted">
-                          Package selected. Fill in version number and compatible Bedrock versions
-                          below.
+                          {typeCaps.isSingleAsset
+                            ? 'File verified locally and ready to upload.'
+                            : 'Package selected. Fill in version number and compatible Bedrock versions below.'}
                         </div>
                       )}
                     </div>
                   )}
 
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                      <label
-                        className="block font-mono text-sm font-bold text-muted"
-                        htmlFor="ver-number"
-                      >
-                        Version Number
-                      </label>
-                      <input
-                        id="ver-number"
-                        type="text"
-                        aria-invalid={Boolean(fieldErrors.versionNumber)}
-                        value={versionNumber}
-                        onChange={(e) => {
-                          setVersionNumber(e.target.value);
-                          clearFieldError('versionNumber');
-                        }}
-                        placeholder="1.0.0"
-                        className={`mc-input mt-1 w-full px-3 py-2 font-mono text-base ${fieldInvalidClass(Boolean(fieldErrors.versionNumber))}`}
-                      />
-                      <FieldError message={fieldErrors.versionNumber} />
-                    </div>
+                  {!typeCaps.isSingleAsset && (
+                    <div className={typeCaps.supportsChannels ? 'grid gap-4 sm:grid-cols-2' : ''}>
+                      <div>
+                        <label
+                          className="block font-mono text-sm font-bold text-muted"
+                          htmlFor="ver-number"
+                        >
+                          Version Number
+                        </label>
+                        <input
+                          id="ver-number"
+                          type="text"
+                          aria-invalid={Boolean(fieldErrors.versionNumber)}
+                          value={versionNumber}
+                          onChange={(e) => {
+                            setVersionNumber(e.target.value);
+                            clearFieldError('versionNumber');
+                          }}
+                          placeholder="1.0.0"
+                          className={`mc-input mt-1 w-full px-3 py-2 font-mono text-base ${fieldInvalidClass(Boolean(fieldErrors.versionNumber))}`}
+                        />
+                        <FieldError message={fieldErrors.versionNumber} />
+                      </div>
 
+                      {typeCaps.supportsChannels && (
+                        <div>
+                          <label
+                            className="block font-mono text-sm font-bold text-muted"
+                            htmlFor="ver-channel"
+                          >
+                            Release Channel
+                          </label>
+                          <div className="mt-1">
+                            <SelectInput
+                              id="ver-channel"
+                              ariaLabel="Release Channel"
+                              value={versionChannel}
+                              options={CHANNEL_OPTIONS}
+                              onChange={setVersionChannel}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {typeCaps.supportsGameVersions && (
                     <div>
                       <label
                         className="block font-mono text-sm font-bold text-muted"
-                        htmlFor="ver-channel"
+                        htmlFor="ver-bedrock"
                       >
-                        Release Channel
+                        Bedrock Compatibility
                       </label>
                       <div className="mt-1">
-                        <SelectInput
-                          id="ver-channel"
-                          ariaLabel="Release Channel"
-                          value={versionChannel}
-                          options={CHANNEL_OPTIONS}
-                          onChange={setVersionChannel}
+                        <MultiSelectInput
+                          id="ver-bedrock"
+                          ariaLabel="Bedrock Compatibility"
+                          placeholder="Select compatible Bedrock versions"
+                          searchPlaceholder="Search Bedrock version (e.g. 26.66, 1.21)..."
+                          values={selectedGameVersions}
+                          hasError={Boolean(fieldErrors.gameVersions)}
+                          options={versionOptions}
+                          onChange={(next) => {
+                            setSelectedGameVersions(next);
+                            clearFieldError('gameVersions');
+                          }}
                         />
                       </div>
+                      <FieldError message={fieldErrors.gameVersions} />
                     </div>
-                  </div>
+                  )}
 
-                  <div>
-                    <label
-                      className="block font-mono text-sm font-bold text-muted"
-                      htmlFor="ver-bedrock"
-                    >
-                      Bedrock Compatibility
-                    </label>
-                    <div className="mt-1">
-                      <MultiSelectInput
-                        id="ver-bedrock"
-                        ariaLabel="Bedrock Compatibility"
-                        placeholder="Select compatible Bedrock versions"
-                        searchPlaceholder="Search Bedrock version (e.g. 26.66, 1.21)..."
-                        values={selectedGameVersions}
-                        hasError={Boolean(fieldErrors.gameVersions)}
-                        options={versionOptions}
-                        onChange={(next) => {
-                          setSelectedGameVersions(next);
-                          clearFieldError('gameVersions');
-                        }}
+                  {!typeCaps.isSingleAsset && (
+                    <>
+                      <MarkdownEditor
+                        id="ver-changelog"
+                        label={typeCaps.isWorld ? 'Update Notes (Optional, Markdown)' : 'Changelog (Markdown)'}
+                        rows={5}
+                        value={changelog}
+                        onChange={setChangelog}
+                        placeholder="Describe changes in this release using Markdown..."
                       />
-                    </div>
-                    <FieldError message={fieldErrors.gameVersions} />
-                  </div>
 
-                  <MarkdownEditor
-                    id="ver-changelog"
-                    label="Changelog (Markdown)"
-                    rows={5}
-                    value={changelog}
-                    onChange={setChangelog}
-                    placeholder="Describe changes in this release using Markdown..."
-                  />
-
-                  <DependencyListEditor
-                    idPrefix="new"
-                    dependencies={draftDependencies}
-                    onChange={setDraftDependencies}
-                    lookupOptions={lookupOptions}
-                    lookupCache={lookupCache}
-                    onSearch={runProjectLookup}
-                    fieldErrors={fieldErrors}
-                    clearFieldError={clearFieldError}
-                  />
+                      {typeCaps.supportsDependencies && (
+                        <DependencyListEditor
+                          idPrefix="new"
+                          dependencies={draftDependencies}
+                          onChange={setDraftDependencies}
+                          lookupOptions={lookupOptions}
+                          lookupCache={lookupCache}
+                          onSearch={runProjectLookup}
+                          fieldErrors={fieldErrors}
+                          clearFieldError={clearFieldError}
+                        />
+                      )}
+                    </>
+                  )}
 
                   <div className="flex justify-end pt-2">
                     <button
@@ -2249,75 +2398,146 @@ export function ProjectSettingsPage({
                       className="mc-btn-accent cursor-pointer px-5 py-2.5 text-base font-bold disabled:opacity-60"
                     >
                       <Upload className="h-4 w-4 shrink-0" />
-                      <span>{uploadingVersion ? 'Uploading...' : 'Upload Version'}</span>
+                      <span>
+                        {uploadingVersion
+                          ? 'Uploading...'
+                          : typeCaps.isSingleAsset
+                            ? project.versions.length > 0
+                              ? 'Replace File'
+                              : 'Upload File'
+                            : 'Upload Version'}
+                      </span>
                     </button>
                   </div>
                 </>
               )}
             </form>
 
-            {/* Versions List */}
+            {/* Versions / Active File List */}
             <div className="space-y-3">
               <h2 className="text-lg font-extrabold text-main">
-                Uploaded Versions ({project.versions.length})
+                {typeCaps.isSingleAsset
+                  ? 'Active File'
+                  : `Uploaded Versions (${project.versions.length})`}
               </h2>
               {project.versions.length === 0 ? (
                 <div className="mc-slot p-6 text-center text-sm text-muted">
-                  No versions uploaded yet.
+                  {typeCaps.isSingleAsset ? 'No file uploaded yet.' : 'No versions uploaded yet.'}
                 </div>
               ) : (
                 project.versions.map((ver) => {
                   const isEditing = editingVersionId === ver.id;
+                  const manifestObj = ver.manifest_json as
+                    | { width?: number; height?: number }
+                    | null
+                    | undefined;
+                  const skinDims =
+                    isSkin &&
+                    manifestObj &&
+                    typeof manifestObj.width === 'number' &&
+                    typeof manifestObj.height === 'number'
+                      ? `${manifestObj.width}×${manifestObj.height}`
+                      : null;
+
                   return (
                     <div key={ver.id} className="mc-panel-muted p-4 space-y-3">
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0 space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-lg font-black text-main">
-                              {ver.version_number}
-                            </span>
-                            <span className="mc-slot px-2 py-0.5 font-mono text-xs font-bold text-accent uppercase">
-                              {ver.channel}
-                            </span>
-                            <span className="font-mono text-xs text-muted">
-                              {ver.file_name} ({formatBytes(ver.file_size)})
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {ver.game_versions.map((gv) => (
-                              <span
-                                key={gv}
-                                className="mc-slot px-2 py-0.5 font-mono text-xs text-logo-secondary"
-                              >
-                                {gv}
-                              </span>
-                            ))}
-                          </div>
-                          {ver.dependencies && ver.dependencies.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-2 pt-1">
-                              <span className="font-mono text-xs font-bold text-muted">
-                                Dependencies:
-                              </span>
-                              {ver.dependencies.map((dep) => (
-                                <Link
-                                  key={dep.id}
-                                  to={`/${dep.project_type}/${dep.slug}`}
-                                  className="mc-slot inline-flex items-center gap-1.5 px-2 py-0.5 text-xs hover:border-accent"
-                                >
-                                  <span className="font-bold text-main">{dep.name}</span>
-                                  <span className="font-mono text-[10px] uppercase text-accent">
-                                    {dep.dependency_type}
-                                  </span>
-                                </Link>
-                              ))}
+                        <div className="flex items-start gap-3.5 min-w-0">
+                          {isSkin && (
+                            <div className="mc-slot flex h-24 w-20 shrink-0 items-center justify-center p-1">
+                              <Skin3DViewer
+                                skinUrl={ver.file_url}
+                                alt={project.name}
+                                width={68}
+                                height={84}
+                                interactive
+                              />
                             </div>
                           )}
-                          <div className="font-mono text-xs text-muted break-all">
-                            SHA-256: {ver.sha256}
+                          <div className="min-w-0 space-y-1.5">
+                            {typeCaps.isSingleAsset ? (
+                              <>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-mono text-base font-black text-main break-all">
+                                    {ver.file_name}
+                                  </span>
+                                  <span className="mc-slot px-2 py-0.5 font-mono text-xs font-bold text-accent">
+                                    {formatBytes(ver.file_size)}
+                                  </span>
+                                  {skinDims && (
+                                    <span className="mc-slot px-2 py-0.5 font-mono text-xs font-bold text-logo-secondary">
+                                      {skinDims} px
+                                    </span>
+                                  )}
+                                </div>
+                                {typeCaps.supportsGameVersions && ver.game_versions.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {ver.game_versions.map((gv) => (
+                                      <span
+                                        key={gv}
+                                        className="mc-slot px-2 py-0.5 font-mono text-xs text-logo-secondary"
+                                      >
+                                        {gv}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-mono text-lg font-black text-main">
+                                    {ver.version_number}
+                                  </span>
+                                  {typeCaps.supportsChannels && (
+                                    <span className="mc-slot px-2 py-0.5 font-mono text-xs font-bold text-accent uppercase">
+                                      {ver.channel}
+                                    </span>
+                                  )}
+                                  <span className="font-mono text-xs text-muted">
+                                    {ver.file_name} ({formatBytes(ver.file_size)})
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {ver.game_versions.map((gv) => (
+                                    <span
+                                      key={gv}
+                                      className="mc-slot px-2 py-0.5 font-mono text-xs text-logo-secondary"
+                                    >
+                                      {gv}
+                                    </span>
+                                  ))}
+                                </div>
+                                {typeCaps.supportsDependencies &&
+                                  ver.dependencies &&
+                                  ver.dependencies.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                                      <span className="font-mono text-xs font-bold text-muted">
+                                        Dependencies:
+                                      </span>
+                                      {ver.dependencies.map((dep) => (
+                                        <Link
+                                          key={dep.id}
+                                          to={`/${dep.project_type}/${dep.slug}`}
+                                          className="mc-slot inline-flex items-center gap-1.5 px-2 py-0.5 text-xs hover:border-accent"
+                                        >
+                                          <span className="font-bold text-main">{dep.name}</span>
+                                          <span className="font-mono text-[10px] uppercase text-accent">
+                                            {dep.dependency_type}
+                                          </span>
+                                        </Link>
+                                      ))}
+                                    </div>
+                                  )}
+                              </>
+                            )}
+                            <div className="font-mono text-xs text-muted break-all">
+                              SHA-256: {ver.sha256}
+                            </div>
+                            {!isEditing && !typeCaps.isSingleAsset && ver.changelog && (
+                              <p className="text-sm text-muted">{ver.changelog}</p>
+                            )}
                           </div>
-                          {!isEditing && ver.changelog && (
-                            <p className="text-sm text-muted">{ver.changelog}</p>
-                          )}
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
@@ -2329,21 +2549,31 @@ export function ProjectSettingsPage({
                           >
                             <Download className="h-4 w-4 shrink-0" />
                           </a>
+                          {(!typeCaps.isSingleAsset || typeCaps.supportsGameVersions) && (
+                            <button
+                              type="button"
+                              disabled={project.status === 'under_review'}
+                              aria-label={
+                                typeCaps.isSingleAsset
+                                  ? `Edit file ${ver.file_name}`
+                                  : `Edit version ${ver.version_number}`
+                              }
+                              onClick={() =>
+                                isEditing ? setEditingVersionId(null) : startEditingVersion(ver)
+                              }
+                              className="mc-btn cursor-pointer px-3 py-2 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <Pencil className="h-4 w-4 shrink-0" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={project.status === 'under_review'}
-                            aria-label={`Edit version ${ver.version_number}`}
-                            onClick={() =>
-                              isEditing ? setEditingVersionId(null) : startEditingVersion(ver)
+                            aria-label={
+                              typeCaps.isSingleAsset
+                                ? `Delete file ${ver.file_name}`
+                                : `Delete version ${ver.version_number}`
                             }
-                            className="mc-btn cursor-pointer px-3 py-2 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            <Pencil className="h-4 w-4 shrink-0" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={project.status === 'under_review'}
-                            aria-label={`Delete version ${ver.version_number}`}
                             onClick={() => void handleDeleteVersion(ver.id)}
                             className="mc-btn-danger cursor-pointer px-3 py-2 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50"
                           >
@@ -2352,55 +2582,61 @@ export function ProjectSettingsPage({
                         </div>
                       </div>
 
-                      {isEditing && (
+                      {isEditing && (!typeCaps.isSingleAsset || typeCaps.supportsGameVersions) && (
                         <form
                           noValidate
                           onSubmit={(e) => void handleSaveVersionEdit(e, ver.id)}
                           className="border-t-2 border-border pt-4 space-y-4"
                         >
-                          <div>
-                            <label
-                              className="block font-mono text-sm font-bold text-muted"
-                              htmlFor={`edit-ver-bedrock-${ver.id}`}
-                            >
-                              Bedrock Compatibility
-                            </label>
-                            <div className="mt-1">
-                              <MultiSelectInput
-                                id={`edit-ver-bedrock-${ver.id}`}
-                                ariaLabel={`Edit Bedrock Compatibility ${ver.version_number}`}
-                                placeholder="Select compatible Bedrock versions"
-                                values={editVerGameVersions}
-                                hasError={Boolean(fieldErrors.editGameVersions)}
-                                options={versionOptions}
-                                onChange={(next) => {
-                                  setEditVerGameVersions(next);
-                                  clearFieldError('editGameVersions');
-                                }}
-                              />
+                          {typeCaps.supportsGameVersions && (
+                            <div>
+                              <label
+                                className="block font-mono text-sm font-bold text-muted"
+                                htmlFor={`edit-ver-bedrock-${ver.id}`}
+                              >
+                                Bedrock Compatibility
+                              </label>
+                              <div className="mt-1">
+                                <MultiSelectInput
+                                  id={`edit-ver-bedrock-${ver.id}`}
+                                  ariaLabel={`Edit Bedrock Compatibility ${ver.version_number}`}
+                                  placeholder="Select compatible Bedrock versions"
+                                  values={editVerGameVersions}
+                                  hasError={Boolean(fieldErrors.editGameVersions)}
+                                  options={versionOptions}
+                                  onChange={(next) => {
+                                    setEditVerGameVersions(next);
+                                    clearFieldError('editGameVersions');
+                                  }}
+                                />
+                              </div>
+                              <FieldError message={fieldErrors.editGameVersions} />
                             </div>
-                            <FieldError message={fieldErrors.editGameVersions} />
-                          </div>
+                          )}
 
-                          <MarkdownEditor
-                            id={`edit-ver-changelog-${ver.id}`}
-                            label="Changelog (Markdown)"
-                            rows={4}
-                            value={editVerChangelog}
-                            onChange={setEditVerChangelog}
-                            placeholder="Describe changes in this release using Markdown..."
-                          />
+                          {!typeCaps.isSingleAsset && (
+                            <MarkdownEditor
+                              id={`edit-ver-changelog-${ver.id}`}
+                              label={typeCaps.isWorld ? 'Update Notes (Markdown)' : 'Changelog (Markdown)'}
+                              rows={4}
+                              value={editVerChangelog}
+                              onChange={setEditVerChangelog}
+                              placeholder="Describe changes in this release using Markdown..."
+                            />
+                          )}
 
-                          <DependencyListEditor
-                            idPrefix="edit"
-                            dependencies={editVerDependencies}
-                            onChange={setEditVerDependencies}
-                            lookupOptions={lookupOptions}
-                            lookupCache={lookupCache}
-                            onSearch={runProjectLookup}
-                            fieldErrors={fieldErrors}
-                            clearFieldError={clearFieldError}
-                          />
+                          {typeCaps.supportsDependencies && (
+                            <DependencyListEditor
+                              idPrefix="edit"
+                              dependencies={editVerDependencies}
+                              onChange={setEditVerDependencies}
+                              lookupOptions={lookupOptions}
+                              lookupCache={lookupCache}
+                              onSearch={runProjectLookup}
+                              fieldErrors={fieldErrors}
+                              clearFieldError={clearFieldError}
+                            />
+                          )}
 
                           <div className="flex justify-end gap-2">
                             <button
