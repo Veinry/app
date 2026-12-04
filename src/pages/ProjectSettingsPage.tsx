@@ -1127,8 +1127,17 @@ export function ProjectSettingsPage({
     isSkinProject && (section === 'description' || section === 'gallery') ? 'settings' : section;
 
   return (
-    <div className="grid w-full gap-6 md:grid-cols-[260px_1fr]">
-      <aside className="mc-panel h-fit p-4 space-y-4" aria-label="Project Navigation">
+    <div className="grid w-full gap-6 md:grid-cols-[260px_minmax(0,1fr)]">
+      <div className="h-fit space-y-3">
+        <Link
+          to="/creator/projects"
+          className="mc-btn w-full justify-start! px-3.5 py-2 text-sm font-bold text-muted hover:text-main"
+        >
+          <ArrowLeft className="h-4 w-4 shrink-0" />
+          <span>Back to Projects</span>
+        </Link>
+
+        <aside className="mc-panel p-4 space-y-4" aria-label="Project Navigation">
         <div className="border-b-2 border-border pb-3.5 space-y-2.5">
           <div className="flex items-start gap-3">
             {project.icon_url ? (
@@ -1180,6 +1189,7 @@ export function ProjectSettingsPage({
           })}
         </nav>
       </aside>
+      </div>
 
       <section className="mc-panel min-w-0 p-6 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-border pb-4">

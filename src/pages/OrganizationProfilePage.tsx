@@ -908,8 +908,17 @@ export function OrganizationSettingsPage({
   }));
 
   return (
-    <div className="grid w-full gap-6 md:grid-cols-[260px_1fr]">
-      <aside className="mc-panel h-fit p-4 space-y-4" aria-label="Organization Navigation">
+    <div className="grid w-full gap-6 md:grid-cols-[260px_minmax(0,1fr)]">
+      <div className="h-fit space-y-3">
+        <Link
+          to="/creator/orgs"
+          className="mc-btn w-full justify-start! px-3.5 py-2 text-sm font-bold text-muted hover:text-main"
+        >
+          <ArrowLeft className="h-4 w-4 shrink-0" />
+          <span>Back to Organizations</span>
+        </Link>
+
+        <aside className="mc-panel p-4 space-y-4" aria-label="Organization Navigation">
         <div className="flex items-center gap-3 border-b-2 border-border pb-3">
           <AvatarChip name={manageOrg.name} avatarUrl={manageOrg.avatar_url} size={38} />
           <div className="min-w-0">
@@ -938,6 +947,7 @@ export function OrganizationSettingsPage({
           })}
         </nav>
       </aside>
+      </div>
 
       <section className="mc-panel min-w-0 p-6 space-y-6">
         {message && (

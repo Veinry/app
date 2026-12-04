@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
   BarChart3,
   Building2,
@@ -1368,7 +1369,18 @@ function RevenuePanel() {
 export function DashboardPage({ section }: { section: DashboardSection }) {
   return (
     <div className="grid w-full gap-6 md:grid-cols-[260px_minmax(0,1fr)]">
-      <aside className="mc-panel h-fit p-4 space-y-2" aria-label="Dashboard Navigation">
+      <div className="h-fit space-y-3">
+        {section !== 'overview' && (
+          <Link
+            to="/creator"
+            className="mc-btn w-full justify-start! px-3.5 py-2 text-sm font-bold text-muted hover:text-main"
+          >
+            <ArrowLeft className="h-4 w-4 shrink-0" />
+            <span>Back to Dashboard</span>
+          </Link>
+        )}
+
+        <aside className="mc-panel p-4 space-y-2" aria-label="Dashboard Navigation">
         <h2 className="px-2 font-mono text-xs font-extrabold tracking-widest text-logo-secondary uppercase">
           Creator
         </h2>
@@ -1393,6 +1405,7 @@ export function DashboardPage({ section }: { section: DashboardSection }) {
           })}
         </nav>
       </aside>
+      </div>
 
       <section className="mc-panel min-w-0 p-6">
         {section === 'overview' && <OverviewPanel />}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   Check,
   ChevronDown,
   Copy,
@@ -1576,10 +1577,20 @@ function TokensSettingsPanel() {
 }
 
 export function SettingsPage({ section }: { section: SettingsSection }) {
+  const { user } = useAuth();
   return (
-    <div className="grid w-full gap-6 md:grid-cols-[260px_1fr]">
-      {/* Settings Sidebar */}
-      <aside className="mc-panel h-fit p-4 space-y-6" aria-label="Settings Navigation">
+    <div className="grid w-full gap-6 md:grid-cols-[260px_minmax(0,1fr)]">
+      <div className="h-fit space-y-3">
+        <Link
+          to={user?.username ? `/user/${user.username}` : '/'}
+          className="mc-btn w-full justify-start! px-3.5 py-2 text-sm font-bold text-muted hover:text-main"
+        >
+          <ArrowLeft className="h-4 w-4 shrink-0" />
+          <span>Back to Profile</span>
+        </Link>
+
+        {/* Settings Sidebar */}
+        <aside className="mc-panel p-4 space-y-6" aria-label="Settings Navigation">
         <div>
           <h2 className="px-2 font-mono text-xs font-extrabold tracking-widest text-logo-secondary uppercase">
             Account
@@ -1633,6 +1644,7 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
         </div>
 
       </aside>
+      </div>
 
       {/* Active Settings Panel */}
       <section className="mc-panel min-w-0 p-6">

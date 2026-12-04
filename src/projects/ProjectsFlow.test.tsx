@@ -417,6 +417,10 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
       expect(screen.getByRole('heading', { name: 'Profile Settings' })).toBeInTheDocument();
     });
     expect(screen.queryByText(/All Organizations/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to Organizations' })).toHaveAttribute(
+      'href',
+      '/creator/orgs',
+    );
     expect(screen.queryByText('/frost-studio')).not.toBeInTheDocument();
     expect(screen.queryByText('Total Projects')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /View Public Profile/i })).toHaveAttribute(
@@ -507,6 +511,7 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
       expect(screen.getByRole('heading', { name: 'Creator Dashboard' })).toBeInTheDocument();
     });
     expect(screen.queryByText(/^Overview$/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Back to Dashboard' })).not.toBeInTheDocument();
 
     const dashNav = screen.getByRole('complementary', { name: 'Dashboard Navigation' });
     expect(within(dashNav).getByText('Creator')).toBeInTheDocument();
@@ -515,6 +520,10 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
       expect(window.location.pathname).toBe('/creator/projects');
       expect(screen.getByRole('button', { name: 'Create Project' })).toBeInTheDocument();
     });
+    expect(screen.getByRole('link', { name: 'Back to Dashboard' })).toHaveAttribute(
+      'href',
+      '/creator',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Create Project' }));
 
     const projDialog = await screen.findByRole('dialog');
@@ -545,6 +554,10 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
       expect(screen.getByLabelText('Type')).toBeDisabled();
     });
     expect(screen.queryByText(/All Projects/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to Projects' })).toHaveAttribute(
+      'href',
+      '/creator/projects',
+    );
     expect(screen.getByLabelText('URL')).toBeDisabled();
     expect(screen.getByLabelText('URL')).toHaveValue('clean-hud');
     expect(screen.getByRole('link', { name: /View Public Page/i })).toHaveAttribute(
