@@ -1157,7 +1157,7 @@ export function ProjectSettingsPage({
                 status={
                   project.status === 'published'
                     ? 'ok'
-                    : project.status === 'rejected'
+                    : project.status === 'rejected' || project.status === 'taken_down'
                       ? 'down'
                       : 'degraded'
                 }
@@ -1239,6 +1239,28 @@ export function ProjectSettingsPage({
             {error}
           </div>
         )}
+        {(project.status === 'rejected' || project.status === 'taken_down') &&
+          project.rejection_reason && (
+            <div
+              role="alert"
+              className="border-2 border-status-err/45 bg-status-err/10 p-4 space-y-1.5"
+            >
+              <div className="flex items-center gap-2 font-mono text-xs font-extrabold uppercase tracking-wider text-status-err">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>
+                  {project.status === 'taken_down'
+                    ? 'Taken Down by Moderation'
+                    : 'Moderation Feedback • Action Required'}
+                </span>
+              </div>
+              <p className="text-base text-main">{project.rejection_reason}</p>
+              <p className="text-sm text-muted">
+                {project.status === 'taken_down'
+                  ? 'This project is hidden from public view and cannot be resubmitted until reinstated by a moderator.'
+                  : 'Update your project details and resubmit for review when ready.'}
+              </p>
+            </div>
+          )}
 
         {/* SETTINGS TAB */}
         {effectiveSection === 'settings' && (
@@ -1342,6 +1364,10 @@ export function ProjectSettingsPage({
                 ) : project.status === 'published' ? (
                   <span className="text-sm font-medium text-status-ok">
                     This project is published and live.
+                  </span>
+                ) : project.status === 'taken_down' ? (
+                  <span className="text-sm font-medium text-status-err">
+                    Taken down by moderation — resubmission is locked until reinstated by staff.
                   </span>
                 ) : (
                   <>

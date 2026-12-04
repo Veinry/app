@@ -733,7 +733,11 @@ export function ProjectPage({
                 </h1>
                 {project.status !== "published" && (
                   <StatusBadge
-                    status={project.status === "rejected" ? "down" : "degraded"}
+                    status={
+                      project.status === "rejected" || project.status === "taken_down"
+                        ? "down"
+                        : "degraded"
+                    }
                     label={project.status.replace("_", " ")}
                   />
                 )}

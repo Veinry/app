@@ -1490,7 +1490,7 @@ export function OrganizationSettingsPage({
                               status={
                                 proj.status === 'published'
                                   ? 'ok'
-                                  : proj.status === 'rejected'
+                                  : proj.status === 'rejected' || proj.status === 'taken_down'
                                     ? 'down'
                                     : 'degraded'
                               }

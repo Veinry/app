@@ -92,6 +92,7 @@ const STATUS_FILTER_OPTIONS: readonly SelectOption<'all' | ProjectStatus>[] = [
   { value: 'draft', label: 'Draft' },
   { value: 'under_review', label: 'Under review' },
   { value: 'rejected', label: 'Rejected' },
+  { value: 'taken_down', label: 'Taken down' },
 ];
 
 function SectionHeader({
@@ -425,7 +426,7 @@ function ProjectsPanel() {
                         status={
                           proj.status === 'published'
                             ? 'ok'
-                            : proj.status === 'rejected'
+                            : proj.status === 'rejected' || proj.status === 'taken_down'
                               ? 'down'
                               : 'degraded'
                         }
