@@ -196,6 +196,9 @@ pub fn set_active_xbox_account(
 
 #[tauri::command]
 pub fn remove_xbox_account(state: State<'_, LauncherState>, xuid: String) -> Result<(), LauncherError> {
+    if state.db.get_xbox_refresh_token(&xuid)?.as_deref() == Some("xodus-xbl") {
+        bedrock::linux::logout_xodus(&state.data_dir);
+    }
     state.db.remove_xbox_account(&xuid)
 }
 
@@ -232,6 +235,10 @@ pub async fn refresh_xbox_account(
     state: State<'_, LauncherState>,
     xuid: String,
 ) -> Result<XboxAccount, LauncherError> {
+    if state.db.get_xbox_refresh_token(&xuid)?.as_deref() == Some("xodus-xbl") {
+        return bedrock::linux::refresh_xodus_xbox_account(&state.http, &state.db, &state.data_dir)
+            .await;
+    }
     xbox_auth::refresh_xbox_account_session(&state.http, &state.db, &xuid).await
 }
 
@@ -965,5 +972,5 @@ pub async fn setup_linux_engine(
 pub async fn start_xodus_login(
     state: State<'_, LauncherState>,
 ) -> Result<LinuxEngineStatus, LauncherError> {
-    bedrock::start_xodus_login(&state.data_dir).await
+    bedrock::start_xodus_login(&state.http, &state.db, &state.data_dir).await
 }

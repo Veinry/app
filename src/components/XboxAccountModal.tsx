@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Copy, ExternalLink, Gamepad2, RefreshCw, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  Gamepad2,
+  LogOut,
+  RefreshCw,
+  X,
+} from 'lucide-react';
 import { useLauncher } from '../launcher/LauncherContext';
 import { usePlatform } from '../platform/context';
 import type { XboxDeviceCodeSession } from '../platform/types';
@@ -13,24 +21,27 @@ export function XboxAccountModal({
 }) {
   const { bridge, capabilities } = usePlatform();
   const launcher = bridge.launcher;
-  const { xboxAccounts, linuxEngineStatus, refreshLauncher, setNotice } = useLauncher();
+  const { xboxAccounts, refreshLauncher, setNotice } = useLauncher();
 
   const [clientId, setClientId] = useState('');
   const [showClientIdConfig, setShowClientIdConfig] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [xodusBusy, setXodusBusy] = useState(false);
   const [deviceCodeSession, setDeviceCodeSession] = useState<XboxDeviceCodeSession | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const isLinux = capabilities.platform === 'linux';
 
   useEffect(() => {
     if (!open || !launcher) return;
     setDeviceCodeSession(null);
     setStatusMessage(null);
     setShowClientIdConfig(false);
-    void launcher.getXboxClientId().then((id) => {
-      setClientId(id ?? '');
-    });
-  }, [launcher, open]);
+    if (!isLinux) {
+      void launcher.getXboxClientId().then((id) => {
+        setClientId(id ?? '');
+      });
+    }
+  }, [isLinux, launcher, open]);
 
   useEffect(() => {
     if (!open || !launcher || !deviceCodeSession) return;
@@ -79,12 +90,25 @@ export function XboxAccountModal({
     setBusy(true);
     setStatusMessage(null);
     try {
+      if (isLinux && launcher.startXodusLogin) {
+        await launcher.startXodusLogin();
+        await refreshLauncher();
+        setNotice({
+          tone: 'ok',
+          text: 'Signed in with your Microsoft account.',
+        });
+        onClose();
+        return;
+      }
+
       await launcher.setXboxClientId(clientId.trim() || null);
       const session = await launcher.startXboxDeviceCode();
       setDeviceCodeSession(session);
       setStatusMessage('Enter the code above on microsoft.com/link to continue.');
     } catch (err) {
-      setShowClientIdConfig(true);
+      if (!isLinux) {
+        setShowClientIdConfig(true);
+      }
       setStatusMessage(
         err instanceof Error ? err.message : 'Unable to start Microsoft sign-in.',
       );
@@ -121,75 +145,8 @@ export function XboxAccountModal({
         </div>
 
         <p className="text-xs text-muted">
-          {capabilities.platform === 'linux'
-            ? 'Sign in with a Microsoft account that owns Minecraft for Windows.'
-            : 'Sign in with a Microsoft account that owns Minecraft for Windows.'}
+          Sign in with the Microsoft account that owns Minecraft: Bedrock Edition.
         </p>
-
-        {capabilities.platform === 'linux' && launcher.startXodusLogin && (
-          <div className="mc-slot p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="font-mono text-[11px] font-bold text-main uppercase">
-                Microsoft Store (WineGDK / Xodus)
-              </div>
-              <span
-                className={`font-mono text-[11px] font-bold ${
-                  linuxEngineStatus?.xodus_authenticated
-                    ? 'text-status-ok'
-                    : 'text-logo-secondary'
-                }`}
-              >
-                {linuxEngineStatus?.xodus_authenticated ? 'Signed In' : 'Sign-In Required'}
-              </span>
-            </div>
-            <p className="text-[11px] text-muted">
-              Used on Linux to download and decrypt Minecraft Bedrock (.msixvc) builds.
-            </p>
-            <button
-              type="button"
-              disabled={xodusBusy || !linuxEngineStatus?.xodus_installed}
-              onClick={() => {
-                setXodusBusy(true);
-                setStatusMessage(null);
-                void launcher
-                  .startXodusLogin?.()
-                  .then(async () => {
-                    await refreshLauncher();
-                    setNotice({
-                      tone: 'ok',
-                      text: 'Microsoft Store (Xodus) account linked for Linux downloads and launch.',
-                    });
-                  })
-                  .catch((err) => {
-                    setStatusMessage(
-                      err instanceof Error ? err.message : 'Xodus Store sign-in failed.',
-                    );
-                  })
-                  .finally(() => setXodusBusy(false));
-              }}
-              className="mc-btn-accent w-full cursor-pointer py-2 text-xs font-extrabold uppercase disabled:opacity-50"
-            >
-              {xodusBusy
-                ? 'Waiting for Store Sign-In...'
-                : !linuxEngineStatus?.xodus_installed
-                  ? 'Install Linux Engine in Settings First'
-                  : linuxEngineStatus.xodus_authenticated
-                    ? 'Re-link Store Account (Xodus)'
-                    : 'Sign In Microsoft Store (Xodus)'}
-            </button>
-          </div>
-        )}
-
-        {capabilities.platform === 'linux' && (
-          <div className="border-t border-border pt-3">
-            <div className="font-mono text-[11px] font-bold text-muted uppercase">
-              Xbox Live Profile (Optional)
-            </div>
-            <p className="mt-0.5 text-[11px] text-muted">
-              Optional on WineGDK — displays your Gamertag in the sidebar or supports mcpelauncher.
-            </p>
-          </div>
-        )}
 
         {signedInAccounts.length > 0 && (
           <div className="space-y-2">
@@ -236,6 +193,16 @@ export function XboxAccountModal({
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
                   </button>
+                  <button
+                    type="button"
+                    aria-label={`Sign out ${acc.gamertag}`}
+                    onClick={() => {
+                      void launcher.removeXboxAccount(acc.xuid).then(() => refreshLauncher());
+                    }}
+                    className="mc-btn-danger cursor-pointer p-1.5"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               </div>
             ))}
@@ -279,7 +246,7 @@ export function XboxAccountModal({
           </div>
         ) : (
           <div className="space-y-3">
-            {showClientIdConfig && (
+            {!isLinux && showClientIdConfig && (
               <div>
                 <label className="block font-mono text-[10px] font-bold text-muted uppercase">
                   Microsoft App Client ID
@@ -300,10 +267,14 @@ export function XboxAccountModal({
               onClick={() => void handleStartSignIn()}
               className="mc-btn-accent w-full cursor-pointer py-2.5 text-xs font-extrabold uppercase tracking-wide disabled:opacity-60"
             >
-              {busy ? 'Connecting...' : 'Sign in with Microsoft'}
+              {busy
+                ? isLinux
+                  ? 'Waiting for Microsoft Sign-In...'
+                  : 'Connecting...'
+                : 'Sign in with Microsoft'}
             </button>
 
-            {!showClientIdConfig && (
+            {!isLinux && !showClientIdConfig && (
               <button
                 type="button"
                 onClick={() => setShowClientIdConfig(true)}

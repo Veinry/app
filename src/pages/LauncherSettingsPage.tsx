@@ -292,22 +292,18 @@ export function LauncherSettingsPage() {
                 <div className="text-base font-extrabold text-main">
                   {isXboxLoggedIn && activeXboxAccount
                     ? activeXboxAccount.gamertag
-                    : 'Microsoft Store (Xodus)'}
+                    : 'Microsoft Account Linked'}
                 </div>
                 <div className="font-mono text-xs text-muted">
                   {isXboxLoggedIn && activeXboxAccount
-                    ? `XUID ${activeXboxAccount.xuid}${
-                        hasLinuxStore ? ' • Microsoft Store (Xodus) Linked' : ''
-                      }`
-                    : 'Microsoft Store license linked for WineGDK downloads & launch'}
+                    ? `XUID ${activeXboxAccount.xuid}`
+                    : 'Ready to download and launch Minecraft Bedrock'}
                 </div>
               </div>
               <span className="mc-slot px-2.5 py-1 font-mono text-xs font-bold text-status-ok">
-                {hasLinuxStore
-                  ? 'Store Linked'
-                  : activeXboxAccount?.owns_minecraft
-                    ? 'Minecraft Owned'
-                    : 'Xbox Live Connected'}
+                {activeXboxAccount?.owns_minecraft || hasLinuxStore
+                  ? 'Minecraft Owned'
+                  : 'Xbox Live Connected'}
               </span>
             </div>
           ) : (
@@ -315,7 +311,7 @@ export function LauncherSettingsPage() {
               <span className="text-sm text-muted">
                 {capabilities.platform === 'windows'
                   ? 'On Windows, Microsoft Store & Gaming Services verify your license on launch. Sign in to download specific versions or sync Xbox Live.'
-                  : 'Not signed in. Sign in with your Microsoft account (Xodus Store for WineGDK, or Xbox Live) to download and launch.'}
+                  : 'Not signed in. Sign in with your Microsoft account that owns Minecraft: Bedrock Edition.'}
               </span>
               <span className="mc-slot px-2.5 py-1 font-mono text-xs font-bold text-logo-secondary">
                 {capabilities.platform === 'windows' ? 'Store Managed' : 'Sign in required'}
@@ -404,7 +400,7 @@ export function LauncherSettingsPage() {
           <div className="space-y-4 p-5">
             <p className="text-xs text-muted">
               Runs official Windows GDK Bedrock builds natively on Linux via WineGDK and Xodus
-              MSIXVC decryption. Sign in above under Minecraft Account once setup completes.
+              MSIXVC decryption.
             </p>
 
             {linuxEngine && (

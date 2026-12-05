@@ -15,8 +15,9 @@ use crate::{
     error::LauncherError,
     models::{
         BedrockGameStateEvent, BedrockInstallation, BedrockRuntimeKind, LaunchProfileResult,
-        LinuxEngineProgress, LinuxEngineStatus,
+        LinuxEngineProgress, LinuxEngineStatus, XboxAccount,
     },
+    xbox_auth,
 };
 
 use super::{
@@ -528,6 +529,55 @@ Windows Registry Editor Version 5.00\r\n\r\n\
     Ok(())
 }
 
+pub async fn ensure_xodus_cli(
+    http: &reqwest::Client,
+    data_dir: &Path,
+    app: Option<&tauri::AppHandle>,
+) -> Result<PathBuf, LauncherError> {
+    if is_xodus_installed(data_dir) {
+        return Ok(xodus_bin_path(data_dir));
+    }
+    let root = linux_engine_root(data_dir);
+    let cache_dir = root.join("cache");
+    std::fs::create_dir_all(&cache_dir)?;
+
+    let archive = cache_dir.join(format!("xodus-cli-{XODUS_REV}.tar.gz"));
+    download_verified_file(
+        http,
+        XODUS_ARCHIVE_URL,
+        &archive,
+        Some(XODUS_ARCHIVE_SHA256),
+        "xodus",
+        app,
+    )
+    .await?;
+
+    emit_engine_progress(app, "xodus", "extracting", 0, None);
+    let target = xodus_dir(data_dir);
+    let archive_clone = archive.clone();
+    let target_clone = target.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), LauncherError> {
+        extract_tar_gz(&archive_clone, &target_clone)?;
+        let bin = target_clone.join("xodus-cli");
+        if !bin.is_file() {
+            return Err(LauncherError::Runtime(
+                "Extracted Xodus archive does not contain xodus-cli.".to_string(),
+            ));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755))?;
+        }
+        std::fs::write(target_clone.join(".veinry-rev"), format!("{XODUS_REV}\n"))?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| LauncherError::Runtime(format!("Xodus extract task failed: {e}")))??;
+    let _ = std::fs::remove_file(&archive);
+    Ok(xodus_bin_path(data_dir))
+}
+
 pub async fn setup_linux_engine(
     http: &reqwest::Client,
     data_dir: &Path,
@@ -587,42 +637,7 @@ pub async fn setup_linux_engine(
     }
 
     // 2. Xodus CLI
-    if !is_xodus_installed(data_dir) {
-        let archive = cache_dir.join(format!("xodus-cli-{XODUS_REV}.tar.gz"));
-        download_verified_file(
-            http,
-            XODUS_ARCHIVE_URL,
-            &archive,
-            Some(XODUS_ARCHIVE_SHA256),
-            "xodus",
-            app,
-        )
-        .await?;
-
-        emit_engine_progress(app, "xodus", "extracting", 0, None);
-        let target = xodus_dir(data_dir);
-        let archive_clone = archive.clone();
-        let target_clone = target.clone();
-        tokio::task::spawn_blocking(move || -> Result<(), LauncherError> {
-            extract_tar_gz(&archive_clone, &target_clone)?;
-            let bin = target_clone.join("xodus-cli");
-            if !bin.is_file() {
-                return Err(LauncherError::Runtime(
-                    "Extracted Xodus archive does not contain xodus-cli.".to_string(),
-                ));
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755))?;
-            }
-            std::fs::write(target_clone.join(".veinry-rev"), format!("{XODUS_REV}\n"))?;
-            Ok(())
-        })
-        .await
-        .map_err(|e| LauncherError::Runtime(format!("Xodus extract task failed: {e}")))??;
-        let _ = std::fs::remove_file(&archive);
-    }
+    ensure_xodus_cli(http, data_dir, app).await?;
 
     // 3. GDK Xbox-Live OSS DLLs + CA bundle
     if !is_gdk_deps_installed(data_dir) {
@@ -684,18 +699,90 @@ fn configure_xodus_env(cmd: &mut Command, data_dir: &Path) -> Result<(), Launche
     Ok(())
 }
 
-pub async fn start_xodus_login(data_dir: &Path) -> Result<LinuxEngineStatus, LauncherError> {
-    if !linux_engine_supported() {
-        return Err(LauncherError::Runtime(
-            "Xodus sign-in is only supported on Linux x86_64.".to_string(),
-        ));
-    }
+pub const MSA_XBL_CLIENT_ID: &str = "0000000040159362";
+
+#[derive(serde::Deserialize)]
+struct XodusXblTicketResponse {
+    user_token: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    device_rps: String,
+}
+
+pub async fn fetch_xodus_xbl_ticket(data_dir: &Path) -> Result<String, LauncherError> {
     let bin = xodus_bin_path(data_dir);
     if !bin.is_file() {
         return Err(LauncherError::Runtime(
-            "Xodus CLI is not installed yet. Run Linux Engine Setup in Settings first.".to_string(),
+            "Xodus CLI is not installed yet.".to_string(),
         ));
     }
+    let data_dir_clone = data_dir.to_path_buf();
+    tokio::task::spawn_blocking(move || -> Result<String, LauncherError> {
+        let mut cmd = Command::new(&bin);
+        cmd.args(["xbl-ticket", "--client-id", MSA_XBL_CLIENT_ID]);
+        configure_xodus_env(&mut cmd, &data_dir_clone)?;
+        let out = cmd.output().map_err(|e| {
+            LauncherError::Runtime(format!("Failed to execute xodus-cli xbl-ticket: {e}"))
+        })?;
+        if !out.status.success() {
+            let detail = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(LauncherError::XboxAuth(format!(
+                "Failed to fetch Xbox Live ticket from Xodus: {detail}"
+            )));
+        }
+        let parsed: XodusXblTicketResponse = serde_json::from_slice(&out.stdout).map_err(|e| {
+            LauncherError::XboxAuth(format!("Invalid xodus-cli xbl-ticket JSON: {e}"))
+        })?;
+        if parsed.user_token.trim().is_empty() {
+            return Err(LauncherError::XboxAuth(
+                "xodus-cli xbl-ticket returned an empty user token.".to_string(),
+            ));
+        }
+        Ok(parsed.user_token)
+    })
+    .await
+    .map_err(|e| LauncherError::Runtime(format!("xbl-ticket task failed: {e}")))?
+}
+
+pub async fn refresh_xodus_xbox_account(
+    http: &reqwest::Client,
+    db: &LauncherDb,
+    data_dir: &Path,
+) -> Result<XboxAccount, LauncherError> {
+    let user_token = fetch_xodus_xbl_ticket(data_dir).await?;
+    xbox_auth::exchange_ms_token_for_xbox_account(http, db, &user_token, Some("xodus-xbl"), "t=").await
+}
+
+pub fn logout_xodus(data_dir: &Path) {
+    let bin = xodus_bin_path(data_dir);
+    let home = xodus_home_dir(data_dir);
+    if bin.is_file() && xodus_keyring_path(data_dir).is_file() {
+        let mut cmd = Command::new(&bin);
+        cmd.arg("logout");
+        if configure_xodus_env(&mut cmd, data_dir).is_ok() {
+            let _ = cmd.output();
+        }
+    }
+    for sub in [
+        home.join(".local/share/xodus-cli"),
+        home.join(".cache/xodus-cli"),
+        home.join(".local/state/xodus-cli"),
+    ] {
+        let _ = std::fs::remove_dir_all(sub);
+    }
+}
+
+pub async fn start_xodus_login(
+    http: &reqwest::Client,
+    db: &LauncherDb,
+    data_dir: &Path,
+) -> Result<LinuxEngineStatus, LauncherError> {
+    if !linux_engine_supported() {
+        return Err(LauncherError::Runtime(
+            "Microsoft sign-in via Xodus is only supported on Linux x86_64.".to_string(),
+        ));
+    }
+    let bin = ensure_xodus_cli(http, data_dir, None).await?;
 
     let data_dir_clone = data_dir.to_path_buf();
     tokio::task::spawn_blocking(move || -> Result<(), LauncherError> {
@@ -726,9 +813,9 @@ pub async fn start_xodus_login(data_dir: &Path) -> Result<LinuxEngineStatus, Lau
                 .rev()
                 .map(str::trim)
                 .find(|l| !l.is_empty())
-                .unwrap_or("Microsoft Store sign-in window was closed before completing login.");
+                .unwrap_or("Microsoft sign-in window was closed before completing login.");
             return Err(LauncherError::XboxAuth(format!(
-                "Xodus Microsoft Store sign-in did not complete: {msg}"
+                "Microsoft sign-in did not complete: {msg}"
             )));
         }
 
@@ -744,6 +831,9 @@ pub async fn start_xodus_login(data_dir: &Path) -> Result<LinuxEngineStatus, Lau
     })
     .await
     .map_err(|e| LauncherError::Runtime(format!("Xodus login task failed: {e}")))??;
+
+    // Fetch Xbox Live profile (Gamertag + XUID + entitlement) from the same Xodus session
+    let _ = refresh_xodus_xbox_account(http, db, data_dir).await?;
 
     Ok(get_linux_engine_status(data_dir))
 }

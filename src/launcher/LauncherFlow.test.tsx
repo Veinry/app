@@ -946,6 +946,8 @@ describe('Veinry Desktop Launcher (Profiles, Multi-Version, Xbox Auth, Install-t
 
     let engineReady = false;
     let xodusAuthed = false;
+    const linuxAccounts: XboxAccount[] = [];
+    vi.mocked(launcher.listXboxAccounts).mockImplementation(async () => linuxAccounts);
     vi.mocked(launcher.getLinuxEngineStatus!).mockImplementation(async () => ({
       supported: true,
       ready: engineReady,
@@ -967,6 +969,24 @@ describe('Veinry Desktop Launcher (Profiles, Multi-Version, Xbox Auth, Install-t
     });
     vi.mocked(launcher.startXodusLogin!).mockImplementation(async () => {
       xodusAuthed = true;
+      const linuxXbox: XboxAccount = {
+        xuid: '2533274790000099',
+        gamertag: 'LinuxMiner',
+        user_hash: 'uhs-linux',
+        gamerpic_url: null,
+        is_local_detected: false,
+        has_oauth_session: true,
+        owns_minecraft: true,
+        is_active: true,
+        xsts_expires_at: '2026-12-06T00:00:00Z',
+        updated_at: '2026-12-05T00:00:00Z',
+      };
+      linuxAccounts.splice(0, linuxAccounts.length, linuxXbox);
+      vi.mocked(launcher.getLauncherStatus).mockResolvedValue({
+        ...baseStatus,
+        detected_versions: [linuxVersion],
+        active_xbox_account: linuxXbox,
+      });
       return launcher.getLinuxEngineStatus!();
     });
 
@@ -986,16 +1006,15 @@ describe('Veinry Desktop Launcher (Profiles, Multi-Version, Xbox Auth, Install-t
       expect(screen.getByText('Engine Ready')).toBeInTheDocument();
     });
 
-    // Unified Microsoft Account modal handles both Xodus Store sign-in and optional Xbox Live
+    // Single Microsoft sign-in button on Linux runs Xodus + resolves Gamertag in one flow
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with Microsoft' }));
     const accountDialog = screen.getByRole('dialog', { name: 'Minecraft and Xbox Live Account' });
-    fireEvent.click(within(accountDialog).getByRole('button', { name: 'Sign In Microsoft Store (Xodus)' }));
+    expect(within(accountDialog).queryByText(/Xbox Live Profile \(Optional\)/i)).not.toBeInTheDocument();
+    fireEvent.click(within(accountDialog).getByRole('button', { name: 'Sign in with Microsoft' }));
     await waitFor(() => {
       expect(launcher.startXodusLogin).toHaveBeenCalled();
-      expect(within(accountDialog).getByText('Signed In')).toBeInTheDocument();
+      expect(screen.getAllByText('LinuxMiner').length).toBeGreaterThan(0);
     });
-    fireEvent.click(within(accountDialog).getByRole('button', { name: 'Close modal' }));
-    expect(screen.getByText('Store Linked')).toBeInTheDocument();
 
     const launcherNav = screen.getByRole('navigation', { name: 'Primary Navigation' });
     fireEvent.click(within(launcherNav).getByRole('link', { name: 'Instances' }));

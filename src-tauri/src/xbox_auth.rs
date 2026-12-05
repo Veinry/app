@@ -360,7 +360,7 @@ pub async fn refresh_xbox_account_session(
     .await
 }
 
-async fn exchange_ms_token_for_xbox_account(
+pub async fn exchange_ms_token_for_xbox_account(
     http: &reqwest::Client,
     db: &LauncherDb,
     ms_access_token: &str,
