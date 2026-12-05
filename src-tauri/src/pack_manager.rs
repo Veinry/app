@@ -244,6 +244,96 @@ fn extract_zip_to_dir(bytes: &[u8], dest_dir: &Path) -> Result<(), LauncherError
     Ok(())
 }
 
+fn deterministic_uuid_from_seed(seed: &str) -> String {
+    let digest = Sha256::digest(seed.as_bytes());
+    let mut b = [0u8; 16];
+    b.copy_from_slice(&digest[..16]);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    uuid::Uuid::from_bytes(b).to_string()
+}
+
+fn prepare_png_skin_pack(
+    pack_lib_dir: &Path,
+    sha256: &str,
+    file_name: &str,
+    display_name: &str,
+    skin_model: Option<&str>,
+    bytes: &[u8],
+) -> Result<ParsedPackManifest, LauncherError> {
+    let custom_dir = pack_lib_dir.join("custom_skins");
+    std::fs::create_dir_all(&custom_dir)?;
+    std::fs::write(custom_dir.join(file_name), bytes)?;
+
+    let stem = Path::new(file_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(slugify)
+        .unwrap_or_else(|| "skin".to_string());
+    let pack_dir = pack_lib_dir.join("skin_packs").join(&stem);
+    let texts_dir = pack_dir.join("texts");
+    std::fs::create_dir_all(&texts_dir)?;
+
+    let header_uuid = deterministic_uuid_from_seed(&format!("veinry-skin-header:{sha256}"));
+    let module_uuid = deterministic_uuid_from_seed(&format!("veinry-skin-module:{sha256}"));
+    let geometry = if skin_model.is_some_and(|m| m.eq_ignore_ascii_case("slim")) {
+        "geometry.humanoid.customSlim"
+    } else {
+        "geometry.humanoid.custom"
+    };
+
+    let manifest = serde_json::json!({
+        "format_version": 2,
+        "header": {
+            "name": display_name,
+            "uuid": header_uuid,
+            "version": [1, 0, 0]
+        },
+        "modules": [
+            {
+                "type": "skin_pack",
+                "uuid": module_uuid,
+                "version": [1, 0, 0]
+            }
+        ]
+    });
+    std::fs::write(
+        pack_dir.join("manifest.json"),
+        serde_json::to_string_pretty(&manifest)?,
+    )?;
+
+    let skins_json = serde_json::json!({
+        "geometry": "skins.json",
+        "skins": [
+            {
+                "localization_name": stem,
+                "geometry": geometry,
+                "texture": "skin.png",
+                "type": "free"
+            }
+        ],
+        "serialize_name": stem,
+        "localization_name": stem
+    });
+    std::fs::write(
+        pack_dir.join("skins.json"),
+        serde_json::to_string_pretty(&skins_json)?,
+    )?;
+
+    let lang = format!("skinpack.{stem}={display_name}\nskin.{stem}.{stem}={display_name}\n");
+    std::fs::write(texts_dir.join("en_US.lang"), lang)?;
+    std::fs::write(pack_dir.join("skin.png"), bytes)?;
+
+    Ok(ParsedPackManifest {
+        name: display_name.to_string(),
+        uuid: header_uuid,
+        version: "1.0.0".to_string(),
+        min_engine_version: None,
+        module_types: vec!["skin_pack".to_string()],
+        dependencies: Vec::new(),
+    })
+}
+
 /// Extracts an archive into `<library_dir>/<sha256>/<com_mojang_category>/<pack_folder>/`
 /// so it can be cleanly linked into `com.mojang` without copying during profile switches.
 pub fn prepare_library_payload(
@@ -251,27 +341,39 @@ pub fn prepare_library_payload(
     sha256: &str,
     file_name: &str,
     project_type: &str,
+    display_name: Option<&str>,
+    skin_model: Option<&str>,
     bytes: &[u8],
     manifests: &[ParsedPackManifest],
-) -> Result<PathBuf, LauncherError> {
+) -> Result<(PathBuf, Option<ParsedPackManifest>), LauncherError> {
     let pack_lib_dir = library_root.join(sha256);
+    let lower = file_name.to_ascii_lowercase();
+    if lower.ends_with(".png") {
+        std::fs::create_dir_all(&pack_lib_dir)?;
+        let label = display_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| {
+                Path::new(file_name)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("Veinry Skin")
+            });
+        let generated_manifest =
+            prepare_png_skin_pack(&pack_lib_dir, sha256, file_name, label, skin_model, bytes)?;
+        return Ok((pack_lib_dir, Some(generated_manifest)));
+    }
+
     if pack_lib_dir.exists() {
-        return Ok(pack_lib_dir);
+        return Ok((pack_lib_dir, None));
     }
     std::fs::create_dir_all(&pack_lib_dir)?;
 
-    let lower = file_name.to_ascii_lowercase();
-    if lower.ends_with(".png") {
-        let folder = pack_lib_dir.join("custom_skins");
-        std::fs::create_dir_all(&folder)?;
-        std::fs::write(folder.join(file_name), bytes)?;
-        return Ok(pack_lib_dir);
-    }
     if lower.ends_with(".mcstructure") {
         let folder = pack_lib_dir.join("structures");
         std::fs::create_dir_all(&folder)?;
         std::fs::write(folder.join(file_name), bytes)?;
-        return Ok(pack_lib_dir);
+        return Ok((pack_lib_dir, None));
     }
 
     let temp_extract = library_root.join(format!(".tmp_{sha256}"));
@@ -295,7 +397,7 @@ pub fn prepare_library_payload(
         let dest = pack_lib_dir.join("minecraftWorlds").join(&stem);
         std::fs::create_dir_all(dest.parent().unwrap())?;
         std::fs::rename(&temp_extract, &dest)?;
-        return Ok(pack_lib_dir);
+        return Ok((pack_lib_dir, None));
     }
 
     // Check for nested .mcpack archives inside an .mcaddon
@@ -332,7 +434,7 @@ pub fn prepare_library_payload(
             flatten_single_root_if_manifest_nested(&sub_dest)?;
         }
         let _ = std::fs::remove_dir_all(&temp_extract);
-        return Ok(pack_lib_dir);
+        return Ok((pack_lib_dir, None));
     }
 
     // Check if root has manifest.json directly
@@ -341,7 +443,7 @@ pub fn prepare_library_payload(
         let dest = pack_lib_dir.join(cat).join(&stem);
         std::fs::create_dir_all(dest.parent().unwrap())?;
         std::fs::rename(&temp_extract, &dest)?;
-        return Ok(pack_lib_dir);
+        return Ok((pack_lib_dir, None));
     }
 
     // Otherwise look for immediate subdirectories that contain manifest.json (standard .mcaddon layout)
@@ -373,7 +475,7 @@ pub fn prepare_library_payload(
         let _ = std::fs::remove_dir_all(&temp_extract);
     }
 
-    Ok(pack_lib_dir)
+    Ok((pack_lib_dir, None))
 }
 
 fn flatten_single_root_if_manifest_nested(dir: &Path) -> Result<(), LauncherError> {
@@ -412,6 +514,23 @@ pub async fn download_and_install_pack(
         && let Some(existing) = db.find_pack_by_sha256(expected)?
         && Path::new(&existing.file_path).is_file()
     {
+        let mut next_manifests = existing.manifests.clone();
+        if sanitized_name.to_ascii_lowercase().ends_with(".png")
+            && let Ok(bytes) = std::fs::read(&existing.file_path)
+            && let Ok((_, Some(gm))) = prepare_library_payload(
+                &data_dir.join("library"),
+                &existing.sha256,
+                &sanitized_name,
+                &req.project_type,
+                req.project_name.as_deref(),
+                req.skin_model.as_deref(),
+                &bytes,
+                &existing.manifests,
+            )
+            && next_manifests.is_empty()
+        {
+            next_manifests.push(gm);
+        }
         let updated = db.upsert_local_pack(
             &existing.sha256,
             &sanitized_name,
@@ -424,7 +543,7 @@ pub async fn download_and_install_pack(
             req.version_id.as_deref(),
             req.version_number.as_deref(),
             req.icon_url.as_deref(),
-            &existing.manifests,
+            &next_manifests,
             &req.dependencies,
         )?;
         if let Some(pid) = req.profile_id.as_deref() {
@@ -480,16 +599,21 @@ pub async fn download_and_install_pack(
     }
 
     let bytes = std::fs::read(&final_path)?;
-    let manifests = inspect_archive_bytes(&bytes, &sanitized_name)?;
+    let mut manifests = inspect_archive_bytes(&bytes, &sanitized_name)?;
     let library_root = data_dir.join("library");
-    prepare_library_payload(
+    let (_, generated_manifest) = prepare_library_payload(
         &library_root,
         &actual_sha256,
         &sanitized_name,
         &req.project_type,
+        req.project_name.as_deref(),
+        req.skin_model.as_deref(),
         &bytes,
         &manifests,
     )?;
+    if let Some(gm) = generated_manifest {
+        manifests.push(gm);
+    }
 
     let local_pack = db.upsert_local_pack(
         &actual_sha256,
@@ -536,7 +660,7 @@ pub fn import_local_pack_file(
     let bytes = std::fs::read(source_path)?;
     let file_size = bytes.len() as u64;
     let sha256 = hex::encode(Sha256::digest(&bytes));
-    let manifests = inspect_archive_bytes(&bytes, &file_name)?;
+    let mut manifests = inspect_archive_bytes(&bytes, &file_name)?;
 
     let inferred_type = project_type_hint
         .map(ToOwned::to_owned)
@@ -549,14 +673,19 @@ pub fn import_local_pack_file(
         std::fs::write(&final_path, &bytes)?;
     }
 
-    prepare_library_payload(
+    let (_, generated_manifest) = prepare_library_payload(
         &data_dir.join("library"),
         &sha256,
         &file_name,
         &inferred_type,
+        None,
+        None,
         &bytes,
         &manifests,
     )?;
+    if let Some(gm) = generated_manifest {
+        manifests.push(gm);
+    }
 
     let display_name = manifests
         .first()
@@ -965,5 +1094,42 @@ mod tests {
         let sync2 = sync_profile_to_com_mojang(&db, &data_dir, &profile.id, &com_mojang).unwrap();
         assert_eq!(sync2.removed_previous_count, 2);
         assert!(user_pack_dir.join("keep.txt").is_file());
+    }
+
+    #[test]
+    fn converts_png_skin_into_bedrock_skin_pack_on_install() {
+        let temp = tempfile::tempdir().unwrap();
+        let data_dir = temp.path().join("veinry_data");
+        let com_mojang = temp.path().join("com.mojang");
+
+        let db = LauncherDb::open_in_memory().unwrap();
+        let profile = db
+            .create_profile("Skin Test", "26.65", None, None, "", "#5EB2E5")
+            .unwrap();
+
+        let png_src = temp.path().join("frost-knight.png");
+        std::fs::write(&png_src, b"\x89PNG\r\n\x1a\nfakepngdata").unwrap();
+
+        let skin_pack =
+            import_local_pack_file(&db, &data_dir, &png_src, Some("skins"), Some(&profile.id))
+                .unwrap();
+        assert_eq!(skin_pack.project_type, "skins");
+        assert_eq!(skin_pack.manifests.len(), 1);
+        assert_eq!(skin_pack.manifests[0].module_types, vec!["skin_pack"]);
+
+        let sync = sync_profile_to_com_mojang(&db, &data_dir, &profile.id, &com_mojang).unwrap();
+        assert!(sync.linked_count >= 2);
+        let skin_packs_dir = com_mojang.join("skin_packs");
+        assert!(skin_packs_dir.is_dir());
+        let linked_pack = std::fs::read_dir(&skin_packs_dir)
+            .unwrap()
+            .flatten()
+            .next()
+            .unwrap()
+            .path();
+        assert!(linked_pack.join("manifest.json").is_file());
+        assert!(linked_pack.join("skins.json").is_file());
+        assert!(linked_pack.join("skin.png").is_file());
+        assert!(linked_pack.join("texts").join("en_US.lang").is_file());
     }
 }

@@ -1,5 +1,6 @@
 import type {
   BedrockInstallation,
+  BedrockVersionCatalog,
   CreateProfileInput,
   DownloadBedrockVersionInput,
   DownloadInstallInput,
@@ -42,6 +43,10 @@ export class TauriLauncherBridge implements LauncherBridge {
 
   scanBedrockVersions(): Promise<BedrockInstallation[]> {
     return invokeTauri<BedrockInstallation[]>('scan_bedrock_versions');
+  }
+
+  getBedrockVersionCatalog(): Promise<BedrockVersionCatalog> {
+    return invokeTauri<BedrockVersionCatalog>('get_bedrock_version_catalog');
   }
 
   registerBedrockVersion(input: RegisterVersionInput): Promise<BedrockInstallation> {

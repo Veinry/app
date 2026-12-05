@@ -197,6 +197,7 @@ export interface DownloadInstallInput {
   version_id?: string | null;
   version_number?: string | null;
   icon_url?: string | null;
+  skin_model?: 'classic' | 'slim' | null;
   dependencies?: PackProjectDependency[];
 }
 
@@ -219,7 +220,8 @@ export interface UpdateProfileInput {
 export interface RegisterVersionInput {
   version: string;
   label?: string;
-  runtime_kind: BedrockRuntimeKind;
+  runtime_kind?: BedrockRuntimeKind | null;
+  is_preview?: boolean;
   install_dir: string;
   executable_path?: string | null;
   com_mojang_dir?: string | null;
@@ -227,13 +229,21 @@ export interface RegisterVersionInput {
 
 export interface DownloadBedrockVersionInput {
   version: string;
+  channel?: 'release' | 'preview';
   update_id?: string | null;
   package_url?: string | null;
+}
+
+export interface BedrockVersionCatalog {
+  release: string[];
+  preview: string[];
+  source: string;
 }
 
 export interface LauncherBridge {
   getLauncherStatus(): Promise<LauncherStatus>;
   scanBedrockVersions(): Promise<BedrockInstallation[]>;
+  getBedrockVersionCatalog?(): Promise<BedrockVersionCatalog>;
   registerBedrockVersion(input: RegisterVersionInput): Promise<BedrockInstallation>;
   snapshotBedrockVersion(sourceVersionId: string): Promise<BedrockInstallation>;
   downloadBedrockVersion(input: DownloadBedrockVersionInput): Promise<BedrockInstallation>;

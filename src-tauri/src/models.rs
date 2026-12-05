@@ -232,6 +232,7 @@ pub struct DownloadInstallRequest {
     pub version_id: Option<String>,
     pub version_number: Option<String>,
     pub icon_url: Option<String>,
+    pub skin_model: Option<String>,
     #[serde(default)]
     pub dependencies: Vec<PackProjectDependency>,
 }
@@ -258,7 +259,8 @@ pub struct UpdateProfileInput {
 pub struct RegisterVersionInput {
     pub version: String,
     pub label: Option<String>,
-    pub runtime_kind: BedrockRuntimeKind,
+    pub runtime_kind: Option<BedrockRuntimeKind>,
+    pub is_preview: Option<bool>,
     pub install_dir: String,
     pub executable_path: Option<String>,
     pub com_mojang_dir: Option<String>,
@@ -267,6 +269,31 @@ pub struct RegisterVersionInput {
 #[derive(Debug, Clone, Deserialize)]
 pub struct DownloadBedrockVersionInput {
     pub version: String,
+    pub channel: Option<String>,
     pub update_id: Option<String>,
     pub package_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BedrockVersionCatalog {
+    pub release: Vec<String>,
+    pub preview: Vec<String>,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BedrockDownloadProgress {
+    pub version: String,
+    pub channel: String,
+    pub stage: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub percent: Option<u8>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BedrockGameStateEvent {
+    pub profile_id: String,
+    pub state: String,
+    pub pid: Option<u32>,
 }

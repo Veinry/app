@@ -72,6 +72,7 @@ pub fn run() {
             commands::set_stored_refresh_token,
             commands::get_launcher_status,
             commands::scan_bedrock_versions,
+            commands::get_bedrock_version_catalog,
             commands::register_bedrock_version,
             commands::snapshot_bedrock_version,
             commands::download_bedrock_version,

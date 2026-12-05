@@ -7,9 +7,9 @@ use crate::{
     LauncherState, bedrock,
     error::LauncherError,
     models::{
-        BedrockInstallation, CreateProfileInput, DownloadBedrockVersionInput,
-        DownloadInstallRequest, LaunchProfileResult, LauncherStatus, LocalPack,
-        ProfileConflictReport, ProfileDetail, ProfileSummary, RegisterVersionInput,
+        BedrockInstallation, BedrockVersionCatalog, CreateProfileInput,
+        DownloadBedrockVersionInput, DownloadInstallRequest, LaunchProfileResult, LauncherStatus,
+        LocalPack, ProfileConflictReport, ProfileDetail, ProfileSummary, RegisterVersionInput,
         SyncProfileResult, UpdateProfileInput, XboxAccount, XboxDeviceCodePollResult,
         XboxDeviceCodeSession,
     },
@@ -35,8 +35,8 @@ pub fn set_stored_refresh_token(
 
 #[tauri::command]
 pub fn get_launcher_status(state: State<'_, LauncherState>) -> Result<LauncherStatus, LauncherError> {
-    let detected_versions = bedrock::scan_and_sync_bedrock_versions(&state.db)?;
-    let accounts = xbox_auth::scan_local_windows_xbox_accounts(&state.db)?;
+    let detected_versions = state.db.list_bedrock_versions()?;
+    let accounts = state.db.list_xbox_accounts()?;
     let active_xbox_account = accounts.into_iter().find(|a| a.is_active);
     let active_profile_id = state.db.get_kv("active_profile_id")?;
     let active_version = detected_versions.iter().find(|v| v.is_active).or(detected_versions.first());
@@ -58,6 +58,13 @@ pub fn scan_bedrock_versions(
     state: State<'_, LauncherState>,
 ) -> Result<Vec<BedrockInstallation>, LauncherError> {
     bedrock::scan_and_sync_bedrock_versions(&state.db)
+}
+
+#[tauri::command]
+pub async fn get_bedrock_version_catalog(
+    state: State<'_, LauncherState>,
+) -> Result<BedrockVersionCatalog, LauncherError> {
+    Ok(bedrock::fetch_bedrock_version_catalog(&state.http).await)
 }
 
 #[tauri::command]
@@ -93,6 +100,16 @@ pub fn register_bedrock_version(
             }
         });
     let id = format!("custom-{}", Uuid::new_v4());
+    let runtime_kind = input
+        .runtime_kind
+        .unwrap_or_else(|| {
+            let is_preview = input.is_preview.unwrap_or(false)
+                || dir
+                    .to_string_lossy()
+                    .to_ascii_lowercase()
+                    .contains("preview");
+            bedrock::default_runtime_kind_for_os(is_preview)
+        });
     let label = input
         .label
         .as_deref()
@@ -106,7 +123,7 @@ pub fn register_bedrock_version(
         &norm_version,
         &raw_version,
         &label,
-        input.runtime_kind,
+        runtime_kind,
         &dir.to_string_lossy(),
         exec.as_deref(),
         input.com_mojang_dir.as_deref(),
@@ -126,11 +143,13 @@ pub fn snapshot_bedrock_version(
 
 #[tauri::command]
 pub async fn download_bedrock_version(
+    app: tauri::AppHandle,
     state: State<'_, LauncherState>,
     input: DownloadBedrockVersionInput,
 ) -> Result<BedrockInstallation, LauncherError> {
     let cache_dir = state.data_dir.join("versions");
-    bedrock::download_and_register_version(&state.http, &state.db, &cache_dir, input).await
+    bedrock::download_and_register_version(&state.http, &state.db, &cache_dir, input, Some(&app))
+        .await
 }
 
 #[tauri::command]
@@ -143,7 +162,7 @@ pub fn remove_bedrock_version(
 
 #[tauri::command]
 pub fn list_xbox_accounts(state: State<'_, LauncherState>) -> Result<Vec<XboxAccount>, LauncherError> {
-    xbox_auth::scan_local_windows_xbox_accounts(&state.db)
+    state.db.list_xbox_accounts()
 }
 
 #[tauri::command]
@@ -313,6 +332,7 @@ pub fn sync_profile(
 
 #[tauri::command]
 pub fn launch_profile(
+    app: tauri::AppHandle,
     state: State<'_, LauncherState>,
     profile_id: String,
 ) -> Result<LaunchProfileResult, LauncherError> {
@@ -371,7 +391,8 @@ pub fn launch_profile(
         0
     };
 
-    let launch_res = bedrock::launch_bedrock_runtime(&target_version, &profile_id, synced_packs)?;
+    let launch_res =
+        bedrock::launch_bedrock_runtime(&target_version, &profile_id, synced_packs, Some(&app))?;
     state.db.record_profile_launch(&profile_id)?;
     Ok(launch_res)
 }
