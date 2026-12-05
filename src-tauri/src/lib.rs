@@ -1,3 +1,4 @@
+pub mod android_companion;
 pub mod bedrock;
 pub mod commands;
 pub mod db;
@@ -57,15 +58,45 @@ fn resolve_launcher_data_dir() -> PathBuf {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(android_companion::init())
         .setup(|app| {
+            #[cfg(target_os = "android")]
+            let data_dir = app
+                .path()
+                .app_local_data_dir()
+                .unwrap_or_else(|_| resolve_launcher_data_dir());
+            #[cfg(not(target_os = "android"))]
             let data_dir = resolve_launcher_data_dir();
             std::fs::create_dir_all(&data_dir)?;
             let db_path = data_dir.join("veinry-launcher.db");
             let db = LauncherDb::open(&db_path).map_err(|e| std::io::Error::other(e.to_string()))?;
 
             // Perform initial background-safe system scan
-            let _ = bedrock::scan_and_sync_bedrock_versions_with_data_dir(&db, Some(&data_dir));
-            let _ = xbox_auth::scan_local_windows_xbox_accounts(&db);
+            #[cfg(target_os = "android")]
+            {
+                if let Some(mc) = android_companion::get_minecraft_info(app.handle())
+                    && mc.installed
+                {
+                    let ver = mc.version_name.unwrap_or_else(|| "latest".to_string());
+                    let _ = db.upsert_bedrock_version(
+                        "android-mcpe",
+                        &ver,
+                        &ver,
+                        &format!("Minecraft Bedrock {ver} (Android)"),
+                        models::BedrockRuntimeKind::Android,
+                        "android://com.mojang.minecraftpe",
+                        Some("com.mojang.minecraftpe"),
+                        None,
+                        true,
+                        "system_android",
+                    );
+                }
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                let _ = bedrock::scan_and_sync_bedrock_versions_with_data_dir(&db, Some(&data_dir));
+                let _ = xbox_auth::scan_local_windows_xbox_accounts(&db);
+            }
 
             // Backfill isolated instance folders for legacy profiles (e.g. older Default Bedrock rows)
             let instances_root = data_dir.join("instances");
@@ -159,6 +190,8 @@ pub fn run() {
             commands::get_linux_engine_status,
             commands::setup_linux_engine,
             commands::start_xodus_login,
+            commands::get_android_minecraft_info,
+            commands::import_pack_to_android,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Veinry Tauri application");

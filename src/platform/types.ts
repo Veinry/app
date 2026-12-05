@@ -11,7 +11,13 @@ export interface PlatformCapabilities {
   runtimeLabel: string;
 }
 
-export type BedrockRuntimeKind = 'gdk' | 'uwp' | 'preview' | 'linux_winegdk' | 'linux_mcpelauncher';
+export type BedrockRuntimeKind =
+  | 'gdk'
+  | 'uwp'
+  | 'preview'
+  | 'linux_winegdk'
+  | 'linux_mcpelauncher'
+  | 'android';
 
 export interface BedrockInstallation {
   id: string;
@@ -302,6 +308,12 @@ export interface LinuxEngineProgress {
   percent: number | null;
 }
 
+export interface AndroidMinecraftInfo {
+  installed: boolean;
+  versionName: string | null;
+  packageName: string;
+}
+
 export interface LauncherBridge {
   getLauncherStatus(): Promise<LauncherStatus>;
   scanBedrockVersions(): Promise<BedrockInstallation[]>;
@@ -362,6 +374,8 @@ export interface LauncherBridge {
   getLinuxEngineStatus?(): Promise<LinuxEngineStatus>;
   setupLinuxEngine?(): Promise<LinuxEngineStatus>;
   startXodusLogin?(): Promise<LinuxEngineStatus>;
+  getAndroidMinecraftInfo?(): Promise<AndroidMinecraftInfo | null>;
+  importPackToAndroid?(packId: string): Promise<void>;
 }
 
 export interface PlatformBridge {

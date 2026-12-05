@@ -17,11 +17,10 @@ tauri-build = { version = "2", features = [] }
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 directories = "6"
-discord-rich-presence = "1.1"
 miniz_oxide = "0.9"
 futures-util = "0.3"
 hex = "0.4"
-reqwest = { version = "0.12", features = ["json", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "charset", "http2"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -31,6 +30,13 @@ thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+discord-rich-presence = "1.1"
+reqwest = { version = "0.12", default-features = false, features = ["default-tls", "json", "stream", "charset", "http2"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "charset", "http2"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 openssl = "0.10"

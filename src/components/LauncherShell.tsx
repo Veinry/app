@@ -158,45 +158,47 @@ export function LauncherShell({ children }: { children: ReactNode }) {
 
         {/* Bottom Sidebar Accounts (Minimal Playing As + Veinry Sign In) */}
         <div className="relative shrink-0 space-y-2 border-t-2 border-border p-3" ref={userMenuRef}>
-          {/* Single Minecraft / Xbox "Playing as" Button */}
-          <button
-            type="button"
-            aria-label="Playing as Minecraft account"
-            onClick={() => setXboxModalOpen(true)}
-            className={`mc-panel-muted flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left transition ${
-              hasAnyMcAuth
-                ? 'hover:border-accent/60'
-                : 'border-status-exp/50 hover:border-accent'
-            }`}
-          >
-            <div
-              className={`mc-slot flex h-8 w-8 shrink-0 items-center justify-center ${
-                hasAnyMcAuth ? 'text-status-ok' : 'text-status-exp'
+          {/* Single Minecraft / Xbox "Playing as" Button (Desktop only; Android Play Store app manages its own account) */}
+          {capabilities.platform !== 'android' && (
+            <button
+              type="button"
+              aria-label="Playing as Minecraft account"
+              onClick={() => setXboxModalOpen(true)}
+              className={`mc-panel-muted flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left transition ${
+                hasAnyMcAuth
+                  ? 'hover:border-accent/60'
+                  : 'border-status-exp/50 hover:border-accent'
               }`}
             >
-              {hasAnyMcAuth ? (
-                <Gamepad2 className="h-4 w-4" />
-              ) : (
-                <UserCheck className="h-4 w-4" />
-              )}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="font-mono text-[10px] font-bold text-muted uppercase">
-                {isXboxLoggedIn
-                  ? 'Playing as'
-                  : hasLinuxStore
-                    ? 'Store Linked'
-                    : 'Minecraft Account'}
+              <div
+                className={`mc-slot flex h-8 w-8 shrink-0 items-center justify-center ${
+                  hasAnyMcAuth ? 'text-status-ok' : 'text-status-exp'
+                }`}
+              >
+                {hasAnyMcAuth ? (
+                  <Gamepad2 className="h-4 w-4" />
+                ) : (
+                  <UserCheck className="h-4 w-4" />
+                )}
               </div>
-              <div className="truncate text-xs font-extrabold text-main">
-                {isXboxLoggedIn && activeXboxAccount
-                  ? activeXboxAccount.gamertag
-                  : hasLinuxStore
-                    ? 'Microsoft Store (Xodus)'
-                    : 'Sign in required'}
+              <div className="min-w-0 flex-1">
+                <div className="font-mono text-[10px] font-bold text-muted uppercase">
+                  {isXboxLoggedIn
+                    ? 'Playing as'
+                    : hasLinuxStore
+                      ? 'Store Linked'
+                      : 'Minecraft Account'}
+                </div>
+                <div className="truncate text-xs font-extrabold text-main">
+                  {isXboxLoggedIn && activeXboxAccount
+                    ? activeXboxAccount.gamertag
+                    : hasLinuxStore
+                      ? 'Microsoft Store (Xodus)'
+                      : 'Sign in required'}
+                </div>
               </div>
-            </div>
-          </button>
+            </button>
+          )}
 
           {/* Veinry Hub Account Button / Menu */}
           {authStatus === 'authenticated' && user ? (

@@ -57,9 +57,39 @@ pub fn get_launcher_status(state: State<'_, LauncherState>) -> Result<LauncherSt
 
 #[tauri::command]
 pub fn scan_bedrock_versions(
+    app: tauri::AppHandle,
     state: State<'_, LauncherState>,
 ) -> Result<Vec<BedrockInstallation>, LauncherError> {
-    bedrock::scan_and_sync_bedrock_versions_with_data_dir(&state.db, Some(&state.data_dir))
+    #[cfg(target_os = "android")]
+    {
+        let mut keep_ids = Vec::new();
+        if let Some(mc) = crate::android_companion::get_minecraft_info(&app)
+            && mc.installed
+        {
+            let ver = mc.version_name.unwrap_or_else(|| "latest".to_string());
+            let id = "android-mcpe".to_string();
+            state.db.upsert_bedrock_version(
+                &id,
+                &ver,
+                &ver,
+                &format!("Minecraft Bedrock {ver} (Android)"),
+                BedrockRuntimeKind::Android,
+                "android://com.mojang.minecraftpe",
+                Some("com.mojang.minecraftpe"),
+                None,
+                true,
+                "system_android",
+            )?;
+            keep_ids.push(id);
+        }
+        state.db.clear_stale_system_versions(&keep_ids)?;
+        state.db.list_bedrock_versions()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        bedrock::scan_and_sync_bedrock_versions_with_data_dir(&state.db, Some(&state.data_dir))
+    }
 }
 
 #[tauri::command]
@@ -416,8 +446,8 @@ pub async fn launch_profile(
     })?;
 
     // On Linux, Xodus or Xbox Live auth is required locally by the launcher.
-    // On Windows, Microsoft Store & Gaming Services enforce game ownership natively when the official binary starts.
-    #[cfg(not(target_os = "windows"))]
+    // On Windows & Android, the platform store / official app handles ownership natively.
+    #[cfg(not(any(target_os = "windows", target_os = "android")))]
     {
         if target_version.runtime_kind == BedrockRuntimeKind::LinuxMcpelauncher {
             let _account = xbox_auth::require_authenticated_xbox_account(&state.db)?;
@@ -513,6 +543,7 @@ pub fn list_local_packs(state: State<'_, LauncherState>) -> Result<Vec<LocalPack
 
 #[tauri::command]
 pub async fn download_and_install_pack(
+    app: tauri::AppHandle,
     state: State<'_, LauncherState>,
     request: DownloadInstallRequest,
 ) -> Result<LocalPack, LauncherError> {
@@ -520,6 +551,13 @@ pub async fn download_and_install_pack(
     let pack =
         pack_manager::download_and_install_pack(&state.http, &state.db, &state.data_dir, request)
             .await?;
+    #[cfg(target_os = "android")]
+    {
+        let import_path = pack_manager::prepare_android_import_file(&state.data_dir, &pack)?;
+        crate::android_companion::import_pack(&app, &import_path)?;
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = app;
     if let Some(pid) = profile_id.as_deref() {
         sync_profile_instance_dir_if_present(&state.db, &state.data_dir, pid);
     }
@@ -528,6 +566,7 @@ pub async fn download_and_install_pack(
 
 #[tauri::command]
 pub fn import_local_pack_file(
+    app: tauri::AppHandle,
     state: State<'_, LauncherState>,
     file_path: String,
     project_type_hint: Option<String>,
@@ -540,6 +579,13 @@ pub fn import_local_pack_file(
         project_type_hint.as_deref(),
         profile_id.as_deref(),
     )?;
+    #[cfg(target_os = "android")]
+    {
+        let import_path = pack_manager::prepare_android_import_file(&state.data_dir, &pack)?;
+        crate::android_companion::import_pack(&app, &import_path)?;
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = app;
     if let Some(pid) = profile_id.as_deref() {
         sync_profile_instance_dir_if_present(&state.db, &state.data_dir, pid);
     }
@@ -580,6 +626,7 @@ fn read_decoded_header(request: &tauri::ipc::Request<'_>, name: &str) -> Option<
 
 #[tauri::command]
 pub fn import_local_pack_bytes(
+    app: tauri::AppHandle,
     state: State<'_, LauncherState>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<LocalPack, LauncherError> {
@@ -606,6 +653,13 @@ pub fn import_local_pack_bytes(
         skin_model.as_deref(),
         profile_id.as_deref(),
     )?;
+    #[cfg(target_os = "android")]
+    {
+        let import_path = pack_manager::prepare_android_import_file(&state.data_dir, &pack)?;
+        crate::android_companion::import_pack(&app, &import_path)?;
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = app;
     if let Some(pid) = profile_id.as_deref() {
         sync_profile_instance_dir_if_present(&state.db, &state.data_dir, pid);
     }
@@ -674,11 +728,19 @@ pub fn open_path_in_explorer(path: String) -> Result<(), LauncherError> {
     {
         std::process::Command::new("open").arg(&target).spawn()?;
     }
+    #[cfg(target_os = "android")]
+    {
+        return Err(LauncherError::Validation(format!(
+            "App files are stored in Android sandbox: {}",
+            target.display()
+        )));
+    }
+    #[allow(unreachable_code)]
     Ok(())
 }
 
 #[tauri::command]
-pub fn open_external_url(url: String) -> Result<(), LauncherError> {
+pub fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), LauncherError> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err(LauncherError::Validation(
             "Only http:// and https:// URLs are supported.".to_string(),
@@ -686,17 +748,24 @@ pub fn open_external_url(url: String) -> Result<(), LauncherError> {
     }
     #[cfg(target_os = "windows")]
     {
+        let _ = app;
         std::process::Command::new("cmd")
             .args(["/C", "start", "", &url])
             .spawn()?;
     }
     #[cfg(target_os = "linux")]
     {
+        let _ = app;
         std::process::Command::new("xdg-open").arg(&url).spawn()?;
     }
     #[cfg(target_os = "macos")]
     {
+        let _ = app;
         std::process::Command::new("open").arg(&url).spawn()?;
+    }
+    #[cfg(target_os = "android")]
+    {
+        crate::android_companion::open_url(&app, &url)?;
     }
     Ok(())
 }
@@ -980,4 +1049,26 @@ pub async fn start_xodus_login(
     state: State<'_, LauncherState>,
 ) -> Result<LinuxEngineStatus, LauncherError> {
     bedrock::start_xodus_login(&state.http, &state.db, &state.data_dir).await
+}
+
+#[tauri::command]
+pub fn get_android_minecraft_info(
+    app: tauri::AppHandle,
+) -> Option<crate::android_companion::AndroidMinecraftInfo> {
+    crate::android_companion::get_minecraft_info(&app)
+}
+
+#[tauri::command]
+pub fn import_pack_to_android(
+    app: tauri::AppHandle,
+    state: State<'_, LauncherState>,
+    pack_id: String,
+) -> Result<(), LauncherError> {
+    let packs = state.db.list_local_packs()?;
+    let pack = packs
+        .into_iter()
+        .find(|p| p.id == pack_id)
+        .ok_or_else(|| LauncherError::NotFound("Local pack not found".to_string()))?;
+    let import_path = pack_manager::prepare_android_import_file(&state.data_dir, &pack)?;
+    crate::android_companion::import_pack(&app, &import_path)
 }

@@ -8,7 +8,9 @@ use std::process::Command;
 
 use directories::BaseDirs;
 use futures_util::StreamExt;
-use tauri::{Emitter, Manager};
+#[cfg(not(target_os = "android"))]
+use tauri::Manager;
+use tauri::Emitter;
 use zip::ZipArchive;
 
 #[cfg(target_os = "windows")]
@@ -956,6 +958,7 @@ pub async fn download_uwp_appx(
     )
 }
 
+#[cfg(not(target_os = "android"))]
 pub fn apply_window_on_game_launch(handle: &tauri::AppHandle, on_game_launch: &str) {
     if let Some(win) = handle.get_webview_window("main") {
         match on_game_launch {
@@ -970,6 +973,10 @@ pub fn apply_window_on_game_launch(handle: &tauri::AppHandle, on_game_launch: &s
     }
 }
 
+#[cfg(target_os = "android")]
+pub fn apply_window_on_game_launch(_handle: &tauri::AppHandle, _on_game_launch: &str) {}
+
+#[cfg(not(target_os = "android"))]
 pub fn restore_window_on_game_exit(handle: &tauri::AppHandle, on_game_launch: &str) {
     if let Some(win) = handle.get_webview_window("main") {
         match on_game_launch {
@@ -986,6 +993,9 @@ pub fn restore_window_on_game_exit(handle: &tauri::AppHandle, on_game_launch: &s
         }
     }
 }
+
+#[cfg(target_os = "android")]
+pub fn restore_window_on_game_exit(_handle: &tauri::AppHandle, _on_game_launch: &str) {}
 
 #[cfg(target_os = "windows")]
 pub fn launch_windows_runtime(

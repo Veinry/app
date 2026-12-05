@@ -21,12 +21,11 @@ use crate::{
 };
 
 use super::{
-    catalog::{
-        normalize_preview_bedrock_version, normalize_windows_bedrock_version,
-        read_version_from_install_dir,
-    },
+    catalog::read_version_from_install_dir,
     windows::{apply_window_on_game_launch, emit_download_progress, restore_window_on_game_exit},
 };
+#[cfg(target_os = "linux")]
+use super::catalog::{normalize_preview_bedrock_version, normalize_windows_bedrock_version};
 
 pub const WINEGDK_BUILD_REV: &str = "wow64-archs-native29";
 pub const WINEGDK_ARCHIVE_URL: &str = "https://github.com/Wyze3306/BedrockOnLinux/releases/download/files/GDK-Proton-xuser-wow64-archs-native29.tar.gz";

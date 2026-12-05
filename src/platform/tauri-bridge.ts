@@ -1,4 +1,5 @@
 import type {
+  AndroidMinecraftInfo,
   AppInfo,
   BedrockInstallation,
   BedrockVersionCatalog,
@@ -263,6 +264,14 @@ export class TauriLauncherBridge implements LauncherBridge {
 
   startXodusLogin(): Promise<LinuxEngineStatus> {
     return invokeTauri<LinuxEngineStatus>('start_xodus_login');
+  }
+
+  getAndroidMinecraftInfo(): Promise<AndroidMinecraftInfo | null> {
+    return invokeTauri<AndroidMinecraftInfo | null>('get_android_minecraft_info');
+  }
+
+  importPackToAndroid(packId: string): Promise<void> {
+    return invokeTauri<void>('import_pack_to_android', { packId });
   }
 }
 

@@ -164,6 +164,8 @@ function runtimeBadgeLabel(kind: BedrockRuntimeKind | string): string {
       return 'WINEGDK';
     case 'linux_mcpelauncher':
       return 'LINUX';
+    case 'android':
+      return 'ANDROID';
     default:
       return String(kind || '').trim().toUpperCase();
   }
@@ -485,7 +487,7 @@ export function ProfilesPage({
     );
 
     if (
-      capabilities.platform !== 'windows' &&
+      capabilities.platform === 'linux' &&
       !hasLinuxStoreAuth &&
       (!activeAcc || !activeAcc.has_oauth_session)
     ) {
@@ -1087,6 +1089,36 @@ export function ProfilesPage({
                           </div>
 
                           <div className="flex items-center gap-2.5 shrink-0">
+                            {capabilities.platform === 'android' && launcher.importPackToAndroid && (
+                              <button
+                                type="button"
+                                disabled={busyAction !== null}
+                                onClick={() => {
+                                  setBusyAction(`android_import:${p.id}`);
+                                  void launcher
+                                    .importPackToAndroid?.(p.id)
+                                    .then(() => {
+                                      setNotice({
+                                        tone: 'ok',
+                                        text: `Sent "${p.project_name || p.file_name}" to Minecraft.`,
+                                      });
+                                    })
+                                    .catch((err) => {
+                                      setNotice({
+                                        tone: 'err',
+                                        text:
+                                          err instanceof Error
+                                            ? err.message
+                                            : 'Failed to send pack to Minecraft.',
+                                      });
+                                    })
+                                    .finally(() => setBusyAction(null));
+                                }}
+                                className="mc-btn cursor-pointer px-2.5 py-1 text-xs font-bold text-accent"
+                              >
+                                Send to Minecraft
+                              </button>
+                            )}
                             <button
                               type="button"
                               role="switch"

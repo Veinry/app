@@ -39,12 +39,17 @@ pub use windows::{
 };
 
 pub fn default_runtime_kind_for_os(is_preview: bool) -> BedrockRuntimeKind {
+    #[cfg(target_os = "android")]
+    {
+        let _ = is_preview;
+        BedrockRuntimeKind::Android
+    }
     #[cfg(target_os = "linux")]
     {
         let _ = is_preview;
         BedrockRuntimeKind::LinuxWineGdk
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
     {
         if is_preview {
             BedrockRuntimeKind::Preview
@@ -117,7 +122,14 @@ pub fn resolve_com_mojang_for_version_in_data_dir(
                 data_dir.map(linux::linux_gdk_com_mojang_dir)
             }
             BedrockRuntimeKind::LinuxMcpelauncher => linux::default_mcpelauncher_com_mojang_dir(),
+            BedrockRuntimeKind::Android => None,
         };
+    }
+
+    #[cfg(target_os = "android")]
+    {
+        let _ = data_dir;
+        None
     }
 
     #[cfg(target_os = "linux")]
@@ -131,7 +143,7 @@ pub fn resolve_com_mojang_for_version_in_data_dir(
         linux::default_mcpelauncher_com_mojang_dir()
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
     {
         let _ = data_dir;
         default_gdk_com_mojang_dir().or_else(|| default_uwp_com_mojang_dir(false))
@@ -301,7 +313,27 @@ pub fn launch_bedrock_runtime(
         )
     }
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "android")]
+    {
+        let _ = (exec, data_dir, on_game_launch);
+        let handle = app.ok_or_else(|| {
+            LauncherError::Runtime("AppHandle unavailable for Android launch.".to_string())
+        })?;
+        crate::android_companion::launch_minecraft(handle)?;
+        if let Some(rpc) = discord_rpc {
+            rpc.set_playing(instance_name, &version.version, enabled_pack_count);
+        }
+        Ok(LaunchProfileResult {
+            profile_id: profile_id.to_string(),
+            version_used: version.version.clone(),
+            runtime_kind: BedrockRuntimeKind::Android,
+            launched_command: "android:com.mojang.minecraftpe".to_string(),
+            pid: None,
+            synced_packs,
+        })
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "android")))]
     {
         linux::launch_linux_runtime(
             version,

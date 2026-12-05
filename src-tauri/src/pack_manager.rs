@@ -977,6 +977,72 @@ pub fn sync_instance_dir_only(
     sync_profile_dir_internal(db, data_dir, profile_id, &inst_com_mojang, false, false)
 }
 
+fn zip_dir_recursive(
+    base_dir: &Path,
+    current_dir: &Path,
+    writer: &mut zip::ZipWriter<std::fs::File>,
+    options: zip::write::SimpleFileOptions,
+) -> Result<(), LauncherError> {
+    for entry in std::fs::read_dir(current_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let rel = path
+            .strip_prefix(base_dir)
+            .map_err(|e| LauncherError::Runtime(e.to_string()))?;
+        let rel_str = rel.to_string_lossy().replace('\\', "/");
+        if path.is_dir() {
+            writer.add_directory(format!("{rel_str}/"), options)?;
+            zip_dir_recursive(base_dir, &path, writer, options)?;
+        } else if path.is_file() {
+            writer.start_file(rel_str, options)?;
+            let mut f = std::fs::File::open(&path)?;
+            std::io::copy(&mut f, writer)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn prepare_android_import_file(data_dir: &Path, pack: &LocalPack) -> Result<PathBuf, LauncherError> {
+    let src = PathBuf::from(&pack.file_path);
+    let lower = pack.file_name.to_ascii_lowercase();
+    if lower.ends_with(".mcpack")
+        || lower.ends_with(".mcaddon")
+        || lower.ends_with(".mcworld")
+        || lower.ends_with(".mctemplate")
+    {
+        return Ok(src);
+    }
+
+    // PNG skin (or .zip): zip the prepared library payload into a .mcpack archive so
+    // com.mojang.minecraftpe's Intent filter accepts it directly via FileProvider.
+    let lib_dir = data_dir.join("library").join(&pack.sha256);
+    if lib_dir.is_dir() {
+        let stem = Path::new(&pack.file_name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(slugify)
+            .unwrap_or_else(|| "veinry-pack".to_string());
+        let dest = data_dir
+            .join("packs")
+            .join(&pack.sha256)
+            .join(format!("{stem}.mcpack"));
+        if !dest.is_file() {
+            if let Some(parent) = dest.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let file = std::fs::File::create(&dest)?;
+            let mut writer = zip::ZipWriter::new(file);
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zip_dir_recursive(&lib_dir, &lib_dir, &mut writer, options)?;
+            writer.finish()?;
+        }
+        return Ok(dest);
+    }
+
+    Ok(src)
+}
+
 pub fn sync_worlds_to_user_com_mojang(
     db: &LauncherDb,
     data_dir: &Path,

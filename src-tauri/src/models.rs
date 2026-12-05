@@ -8,6 +8,7 @@ pub enum BedrockRuntimeKind {
     Preview,
     LinuxWineGdk,
     LinuxMcpelauncher,
+    Android,
 }
 
 impl BedrockRuntimeKind {
@@ -18,6 +19,7 @@ impl BedrockRuntimeKind {
             BedrockRuntimeKind::Preview => "preview",
             BedrockRuntimeKind::LinuxWineGdk => "linux_winegdk",
             BedrockRuntimeKind::LinuxMcpelauncher => "linux_mcpelauncher",
+            BedrockRuntimeKind::Android => "android",
         }
     }
 
@@ -27,6 +29,7 @@ impl BedrockRuntimeKind {
             "preview" => BedrockRuntimeKind::Preview,
             "linux_winegdk" => BedrockRuntimeKind::LinuxWineGdk,
             "linux_mcpelauncher" => BedrockRuntimeKind::LinuxMcpelauncher,
+            "android" => BedrockRuntimeKind::Android,
             _ => BedrockRuntimeKind::Gdk,
         }
     }

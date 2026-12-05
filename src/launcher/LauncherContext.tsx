@@ -444,40 +444,49 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         );
 
         if (!hasInstalledVersion && targetProfile) {
-          if (capabilities.platform === 'linux' && linuxEngineStatus && !linuxEngineStatus.ready) {
-            throw new Error(
-              'Linux WineGDK engine is not installed yet. Open Settings -> Linux WineGDK Engine and click Install Linux Engine first.',
-            );
-          }
+          if (capabilities.platform === 'android') {
+            const scanned = await launcher.scanBedrockVersions();
+            if (scanned.length === 0) {
+              throw new Error(
+                'Minecraft: Bedrock Edition (com.mojang.minecraftpe) was not detected on this Android device.',
+              );
+            }
+          } else {
+            if (capabilities.platform === 'linux' && linuxEngineStatus && !linuxEngineStatus.ready) {
+              throw new Error(
+                'Linux WineGDK engine is not installed yet. Open Settings -> Linux WineGDK Engine and click Install Linux Engine first.',
+              );
+            }
 
-          const channel = inferBedrockChannel(
-            targetProfile.bedrock_version,
-            targetProfile.version_id,
-          );
-          const versionLabel = `${channel === 'preview' ? 'Preview ' : ''}${targetProfile.bedrock_version}`;
-          setProvisioningInstances((prev) => ({
-            ...prev,
-            [targetId]: {
-              instanceName: targetProfile.name,
-              version: targetProfile.bedrock_version,
-              channel,
-              stage: 'resolving',
-              percent: null,
-              message: `Downloading ${versionLabel} before launch...`,
-            },
-          }));
-          try {
-            const dl = await launcher.downloadBedrockVersion({
-              version: targetProfile.bedrock_version,
-              channel,
-            });
-            await launcher.updateProfile(targetId, { version_id: dl.id });
-          } finally {
-            setProvisioningInstances((prev) => {
-              const next = { ...prev };
-              delete next[targetId];
-              return next;
-            });
+            const channel = inferBedrockChannel(
+              targetProfile.bedrock_version,
+              targetProfile.version_id,
+            );
+            const versionLabel = `${channel === 'preview' ? 'Preview ' : ''}${targetProfile.bedrock_version}`;
+            setProvisioningInstances((prev) => ({
+              ...prev,
+              [targetId]: {
+                instanceName: targetProfile.name,
+                version: targetProfile.bedrock_version,
+                channel,
+                stage: 'resolving',
+                percent: null,
+                message: `Downloading ${versionLabel} before launch...`,
+              },
+            }));
+            try {
+              const dl = await launcher.downloadBedrockVersion({
+                version: targetProfile.bedrock_version,
+                channel,
+              });
+              await launcher.updateProfile(targetId, { version_id: dl.id });
+            } finally {
+              setProvisioningInstances((prev) => {
+                const next = { ...prev };
+                delete next[targetId];
+                return next;
+              });
+            }
           }
         }
 

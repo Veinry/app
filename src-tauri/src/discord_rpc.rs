@@ -1,12 +1,13 @@
+use std::sync::{Arc, Mutex};
+
+#[cfg(not(target_os = "android"))]
 use std::{
-    sync::{
-        Arc, Mutex,
-        mpsc::{self, Sender},
-    },
+    sync::mpsc::{self, Sender},
     thread,
     time::{SystemTime, UNIX_EPOCH},
 };
 
+#[cfg(not(target_os = "android"))]
 use discord_rich_presence::{
     DiscordIpc, DiscordIpcClient,
     activity::{Activity, ActivityType, Assets, Button, Timestamps},
@@ -18,7 +19,9 @@ const KV_DISCORD_RPC_ENABLED: &str = "discord_rpc_enabled";
 const KV_DISCORD_RPC_CLIENT_ID: &str = "discord_rpc_client_id";
 /// Built-in public Discord Application ID for Veinry Desktop Launcher.
 const DEFAULT_VEINRY_DISCORD_CLIENT_ID: &str = "1578695959490072716";
+#[cfg(not(target_os = "android"))]
 const VEINRY_LARGE_IMAGE_URL: &str = "https://cdn.veinry.com/brand/app/desktop-256x256.png";
+#[cfg(not(target_os = "android"))]
 const VEINRY_WEBSITE_URL: &str = "https://veinry.com";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,9 +44,11 @@ struct RpcRuntimeInfo {
     connected: bool,
     activity_state: String,
     detail: Option<String>,
+    #[allow(dead_code)]
     desired: DiscordActivityState,
 }
 
+#[cfg(not(target_os = "android"))]
 enum RpcCmd {
     SetActivity(DiscordActivityState),
     Reconfigure {
@@ -55,10 +60,12 @@ enum RpcCmd {
 
 #[derive(Clone)]
 pub struct DiscordRpcManager {
+    #[cfg(not(target_os = "android"))]
     tx: Sender<RpcCmd>,
     info: Arc<Mutex<RpcRuntimeInfo>>,
 }
 
+#[cfg(not(target_os = "android"))]
 fn unix_secs_now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -143,6 +150,21 @@ pub fn format_activity_texts(state: &DiscordActivityState) -> (String, String, &
 }
 
 impl DiscordRpcManager {
+    #[cfg(target_os = "android")]
+    pub fn new(_db: &LauncherDb) -> Self {
+        Self {
+            info: Arc::new(Mutex::new(RpcRuntimeInfo {
+                enabled: false,
+                client_id: None,
+                connected: false,
+                activity_state: "unsupported".to_string(),
+                detail: Some("Discord Rich Presence is only available on desktop.".to_string()),
+                desired: DiscordActivityState::Idle,
+            })),
+        }
+    }
+
+    #[cfg(not(target_os = "android"))]
     pub fn new(db: &LauncherDb) -> Self {
         let (enabled, client_id) = resolve_discord_rpc_config(db);
         let (tx, rx) = mpsc::channel::<RpcCmd>();
@@ -341,18 +363,23 @@ impl DiscordRpcManager {
     }
 
     pub fn set_idle(&self) {
+        #[cfg(not(target_os = "android"))]
         let _ = self.tx.send(RpcCmd::SetActivity(DiscordActivityState::Idle));
     }
 
     pub fn set_downloading(&self, version: &str) {
+        #[cfg(not(target_os = "android"))]
         let _ = self
             .tx
             .send(RpcCmd::SetActivity(DiscordActivityState::Downloading {
                 version: version.to_string(),
             }));
+        #[cfg(target_os = "android")]
+        let _ = version;
     }
 
     pub fn set_playing(&self, instance_name: &str, version: &str, enabled_pack_count: usize) {
+        #[cfg(not(target_os = "android"))]
         let _ = self
             .tx
             .send(RpcCmd::SetActivity(DiscordActivityState::Playing {
@@ -360,13 +387,19 @@ impl DiscordRpcManager {
                 version: version.to_string(),
                 enabled_pack_count,
             }));
+        #[cfg(target_os = "android")]
+        let _ = (instance_name, version, enabled_pack_count);
     }
 
     pub fn reconfigure(&self, enabled: bool, client_id: Option<String>) {
+        #[cfg(not(target_os = "android"))]
         let _ = self.tx.send(RpcCmd::Reconfigure { enabled, client_id });
+        #[cfg(target_os = "android")]
+        let _ = (enabled, client_id);
     }
 
     pub fn reconnect(&self) {
+        #[cfg(not(target_os = "android"))]
         let _ = self.tx.send(RpcCmd::Reconnect);
     }
 

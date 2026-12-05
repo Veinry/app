@@ -46,6 +46,8 @@ function runtimeBadgeLabel(kind: BedrockRuntimeKind | string): string {
       return 'WINEGDK';
     case 'linux_mcpelauncher':
       return 'LINUX';
+    case 'android':
+      return 'ANDROID';
     default:
       return String(kind || '').trim().toUpperCase();
   }
@@ -269,7 +271,8 @@ export function LauncherSettingsPage() {
         </p>
       </div>
 
-      {/* Minecraft / Xbox Account */}
+      {/* Minecraft / Xbox Account (Desktop only; Android uses Play Store Minecraft) */}
+      {capabilities.platform !== 'android' && (
       <section className="mc-panel overflow-hidden">
         <div className="flex items-center justify-between gap-3 border-b-2 border-border px-5 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -322,6 +325,7 @@ export function LauncherSettingsPage() {
           )}
         </div>
       </section>
+      )}
 
       {/* Launcher Behavior */}
       <section className="mc-panel">
@@ -739,7 +743,8 @@ export function LauncherSettingsPage() {
         </div>
       </section>
 
-      {/* Discord Rich Presence (RPC) */}
+      {/* Discord Rich Presence (RPC) (Desktop only) */}
+      {capabilities.platform !== 'android' && (
       <section className="mc-panel overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-border px-5 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -822,6 +827,7 @@ export function LauncherSettingsPage() {
           )}
         </div>
       </section>
+      )}
 
       {/* Veinry Account */}
       <section className="mc-panel overflow-hidden">
