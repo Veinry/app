@@ -338,6 +338,27 @@ function createMockLauncherBridge(): LauncherBridge {
     removePackFromProfile: vi.fn(async () => {}),
     inspectProfileConflicts: vi.fn(async () => buildConflicts()),
     openPathInExplorer: vi.fn(async () => {}),
+    getDiscordRpcStatus: vi.fn(async () => ({
+      enabled: true,
+      client_id: '1578695959490072716',
+      connected: true,
+      activity_state: 'idle',
+      detail: 'Browsing Veinry — Idling in Launcher',
+    })),
+    setDiscordRpcSettings: vi.fn(async (enabled, clientId) => ({
+      enabled,
+      client_id: clientId ?? '1578695959490072716',
+      connected: enabled,
+      activity_state: enabled ? 'idle' : 'disabled',
+      detail: enabled ? 'Browsing Veinry — Idling in Launcher' : null,
+    })),
+    reconnectDiscordRpc: vi.fn(async () => ({
+      enabled: true,
+      client_id: '1578695959490072716',
+      connected: true,
+      activity_state: 'idle',
+      detail: 'Browsing Veinry — Idling in Launcher',
+    })),
   };
 }
 
@@ -571,6 +592,17 @@ describe('Veinry Desktop Launcher (Profiles, Multi-Version, Xbox Auth, Install-t
     fireEvent.click(screen.getByRole('button', { name: 'Snapshot Version' }));
     await waitFor(() => {
       expect(launcher.snapshotBedrockVersion).toHaveBeenCalledWith('sys-gdk-26.65');
+    });
+
+    // Discord Activity zero-config toggle in Settings
+    expect(screen.getByRole('heading', { name: 'Discord Activity' })).toBeInTheDocument();
+    expect(screen.getByText('Connected')).toBeInTheDocument();
+    const discordToggle = screen.getByRole('switch', { name: 'Enable Discord Activity' });
+    expect(discordToggle).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(discordToggle);
+    await waitFor(() => {
+      expect(launcher.setDiscordRpcSettings).toHaveBeenCalledWith(false, '1578695959490072716');
+      expect(screen.getByText('Disabled')).toBeInTheDocument();
     });
   });
 
