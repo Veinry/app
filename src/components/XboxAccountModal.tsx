@@ -23,8 +23,6 @@ export function XboxAccountModal({
   const launcher = bridge.launcher;
   const { xboxAccounts, refreshLauncher, setNotice } = useLauncher();
 
-  const [clientId, setClientId] = useState('');
-  const [showClientIdConfig, setShowClientIdConfig] = useState(false);
   const [busy, setBusy] = useState(false);
   const [deviceCodeSession, setDeviceCodeSession] = useState<XboxDeviceCodeSession | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -35,13 +33,7 @@ export function XboxAccountModal({
     if (!open || !launcher) return;
     setDeviceCodeSession(null);
     setStatusMessage(null);
-    setShowClientIdConfig(false);
-    if (!isLinux) {
-      void launcher.getXboxClientId().then((id) => {
-        setClientId(id ?? '');
-      });
-    }
-  }, [isLinux, launcher, open]);
+  }, [launcher, open]);
 
   useEffect(() => {
     if (!open || !launcher || !deviceCodeSession) return;
@@ -101,14 +93,10 @@ export function XboxAccountModal({
         return;
       }
 
-      await launcher.setXboxClientId(clientId.trim() || null);
       const session = await launcher.startXboxDeviceCode();
       setDeviceCodeSession(session);
       setStatusMessage('Enter the code above on microsoft.com/link to continue.');
     } catch (err) {
-      if (!isLinux) {
-        setShowClientIdConfig(true);
-      }
       setStatusMessage(
         err instanceof Error ? err.message : 'Unable to start Microsoft sign-in.',
       );
@@ -245,45 +233,18 @@ export function XboxAccountModal({
             </div>
           </div>
         ) : (
-          <div className="space-y-3">
-            {!isLinux && showClientIdConfig && (
-              <div>
-                <label className="block font-mono text-[10px] font-bold text-muted uppercase">
-                  Microsoft App Client ID
-                </label>
-                <input
-                  type="text"
-                  value={clientId}
-                  onChange={(e) => setClientId(e.target.value)}
-                  placeholder="00000000-0000-0000-0000-000000000000"
-                  className="mc-input mt-1 w-full px-3 py-2 font-mono text-xs"
-                />
-              </div>
-            )}
-
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleStartSignIn()}
-              className="mc-btn-accent w-full cursor-pointer py-2.5 text-xs font-extrabold uppercase tracking-wide disabled:opacity-60"
-            >
-              {busy
-                ? isLinux
-                  ? 'Waiting for Microsoft Sign-In...'
-                  : 'Connecting...'
-                : 'Sign in with Microsoft'}
-            </button>
-
-            {!isLinux && !showClientIdConfig && (
-              <button
-                type="button"
-                onClick={() => setShowClientIdConfig(true)}
-                className="block w-full cursor-pointer text-center font-mono text-[11px] text-muted hover:text-accent"
-              >
-                Configure custom Client ID
-              </button>
-            )}
-          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleStartSignIn()}
+            className="mc-btn-accent w-full cursor-pointer py-2.5 text-xs font-extrabold uppercase tracking-wide disabled:opacity-60"
+          >
+            {busy
+              ? isLinux
+                ? 'Waiting for Microsoft Sign-In...'
+                : 'Connecting...'
+              : 'Sign in with Microsoft'}
+          </button>
         )}
 
         {statusMessage && <p className="text-xs text-logo-secondary">{statusMessage}</p>}
