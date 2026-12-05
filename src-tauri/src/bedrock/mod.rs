@@ -1,5 +1,7 @@
 pub mod catalog;
 pub mod linux;
+pub mod linux_gameinput;
+pub mod linux_preauth;
 pub mod windows;
 
 use std::path::{Path, PathBuf};
@@ -224,6 +226,7 @@ pub async fn download_and_register_version(
             #[cfg(target_os = "linux")]
             {
                 linux::download_linux_gdk_msixvc(
+                    http,
                     db,
                     data_dir,
                     &versions_cache_dir,

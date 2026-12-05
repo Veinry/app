@@ -46,4 +46,25 @@ fn detects_local_bedrock_runtime_and_xbox_folders_cleanly() {
             }
         }
     }
+
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(base) = directories::BaseDirs::new() {
+            let msi_game_dir = base
+                .data_local_dir()
+                .join("veinry/versions/linux-gdk-release-26.65");
+            if msi_game_dir.join("Installers/GameInputRedist.msi").is_file() {
+                let tmp = tempfile::tempdir().expect("tempdir");
+                let ok = bedrock::linux_gameinput::install_gameinput_from_msi(
+                    tmp.path(),
+                    &msi_game_dir,
+                )
+                .expect("GameInputRedist.msi extraction should not error");
+                assert!(
+                    ok,
+                    "Expected GameInputRedist.dll and GameInputRedistService.exe to be extracted from real MSI"
+                );
+            }
+        }
+    }
 }

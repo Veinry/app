@@ -394,7 +394,7 @@ pub fn sync_profile(
 }
 
 #[tauri::command]
-pub fn launch_profile(
+pub async fn launch_profile(
     app: tauri::AppHandle,
     state: State<'_, LauncherState>,
     profile_id: String,
@@ -429,9 +429,16 @@ pub fn launch_profile(
                 .all(|a| !a.has_oauth_session)
         {
             return Err(LauncherError::XboxAuth(
-                "Sign in with Microsoft Store (Xodus) or Xbox Live before launching Bedrock on Linux."
+                "Sign in with Microsoft before launching Bedrock on Linux."
                     .to_string(),
             ));
+        }
+
+        if target_version.runtime_kind == BedrockRuntimeKind::LinuxWineGdk
+            && bedrock::linux::is_xodus_authenticated(&state.data_dir)
+        {
+            let _ = bedrock::linux_preauth::ensure_winegdk_preauth(&state.http, &state.data_dir)
+                .await;
         }
     }
 

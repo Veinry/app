@@ -701,15 +701,16 @@ fn configure_xodus_env(cmd: &mut Command, data_dir: &Path) -> Result<(), Launche
 
 pub const MSA_XBL_CLIENT_ID: &str = "0000000040159362";
 
-#[derive(serde::Deserialize)]
-struct XodusXblTicketResponse {
-    user_token: String,
+#[derive(serde::Deserialize, Clone)]
+pub struct XodusXblTicketResponse {
+    pub user_token: String,
     #[serde(default)]
-    #[allow(dead_code)]
-    device_rps: String,
+    pub device_rps: String,
 }
 
-pub async fn fetch_xodus_xbl_ticket(data_dir: &Path) -> Result<String, LauncherError> {
+pub async fn fetch_xodus_xbl_tickets(
+    data_dir: &Path,
+) -> Result<XodusXblTicketResponse, LauncherError> {
     let bin = xodus_bin_path(data_dir);
     if !bin.is_file() {
         return Err(LauncherError::Runtime(
@@ -717,7 +718,7 @@ pub async fn fetch_xodus_xbl_ticket(data_dir: &Path) -> Result<String, LauncherE
         ));
     }
     let data_dir_clone = data_dir.to_path_buf();
-    tokio::task::spawn_blocking(move || -> Result<String, LauncherError> {
+    tokio::task::spawn_blocking(move || -> Result<XodusXblTicketResponse, LauncherError> {
         let mut cmd = Command::new(&bin);
         cmd.args(["xbl-ticket", "--client-id", MSA_XBL_CLIENT_ID]);
         configure_xodus_env(&mut cmd, &data_dir_clone)?;
@@ -738,10 +739,14 @@ pub async fn fetch_xodus_xbl_ticket(data_dir: &Path) -> Result<String, LauncherE
                 "xodus-cli xbl-ticket returned an empty user token.".to_string(),
             ));
         }
-        Ok(parsed.user_token)
+        Ok(parsed)
     })
     .await
     .map_err(|e| LauncherError::Runtime(format!("xbl-ticket task failed: {e}")))?
+}
+
+pub async fn fetch_xodus_xbl_ticket(data_dir: &Path) -> Result<String, LauncherError> {
+    Ok(fetch_xodus_xbl_tickets(data_dir).await?.user_token)
 }
 
 pub async fn refresh_xodus_xbox_account(
@@ -763,6 +768,7 @@ pub fn logout_xodus(data_dir: &Path) {
             let _ = cmd.output();
         }
     }
+    let _ = std::fs::remove_file(super::linux_preauth::preauth_device_json_path(data_dir));
     for sub in [
         home.join(".local/share/xodus-cli"),
         home.join(".cache/xodus-cli"),
@@ -883,7 +889,44 @@ fn find_game_root_under(dir: &Path) -> Option<PathBuf> {
     None
 }
 
+fn dir_size_bytes_recursive(path: &Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if let Ok(meta) = entry.metadata() {
+            if meta.is_dir() {
+                total = total.saturating_add(dir_size_bytes_recursive(&p));
+            } else if meta.is_file() {
+                total = total.saturating_add(meta.len());
+            }
+        }
+    }
+    total
+}
+
+async fn probe_msixvc_content_length(http: &reqwest::Client, urls: &[String]) -> Option<u64> {
+    for url in urls {
+        if let Ok(resp) = http
+            .head(url)
+            .header("User-Agent", "veinry-launcher/0.1")
+            .timeout(std::time::Duration::from_secs(6))
+            .send()
+            .await
+            && resp.status().is_success()
+            && let Some(len) = resp.content_length()
+            && len > 0
+        {
+            return Some(len);
+        }
+    }
+    None
+}
+
 pub async fn download_linux_gdk_msixvc(
+    http: &reqwest::Client,
     db: &LauncherDb,
     data_dir: &Path,
     versions_cache_dir: &Path,
@@ -905,7 +948,7 @@ pub async fn download_linux_gdk_msixvc(
     }
     if !is_xodus_authenticated(data_dir) {
         return Err(LauncherError::XboxAuth(
-            "Sign in with Microsoft Store (Xodus) in Settings -> Linux Engine before downloading Bedrock."
+            "Sign in with your Microsoft account before downloading Bedrock."
                 .to_string(),
         ));
     }
@@ -918,14 +961,48 @@ pub async fn download_linux_gdk_msixvc(
     let dest_dir = versions_cache_dir.join(format!("linux-gdk-{channel_str}-{clean_version}"));
     std::fs::create_dir_all(&dest_dir)?;
 
-    emit_download_progress(app, clean_version, channel_str, "downloading", 0, None);
+    let pkg_len = probe_msixvc_content_length(http, &urls).await;
+    // xodus-cli streaming keeps ~8% encrypted segment cache alongside unpacked files
+    let estimated_total = pkg_len.map(|len| len.saturating_mul(108) / 100);
+
+    emit_download_progress(app, clean_version, channel_str, "downloading", 0, estimated_total);
+
+    let done_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let done_clone = done_flag.clone();
+    let app_clone = app.cloned();
+    let dest_watch = dest_dir.clone();
+    let ver_watch = clean_version.to_string();
+    let chan_watch = channel_str.to_string();
+
+    let watcher = std::thread::spawn(move || {
+        let mut last_bytes = 0u64;
+        while !done_clone.load(std::sync::atomic::Ordering::Relaxed) {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            if done_clone.load(std::sync::atomic::Ordering::Relaxed) {
+                break;
+            }
+            let current = dir_size_bytes_recursive(&dest_watch);
+            if current != last_bytes && current > 0 {
+                last_bytes = current;
+                let capped_total = estimated_total.map(|t| t.max(current + 1));
+                emit_download_progress(
+                    app_clone.as_ref(),
+                    &ver_watch,
+                    &chan_watch,
+                    "downloading",
+                    current,
+                    capped_total,
+                );
+            }
+        }
+    });
 
     let data_dir_clone = data_dir.to_path_buf();
     let dest_dir_clone = dest_dir.clone();
     let urls_clone = urls.clone();
     let clean_ver_owned = clean_version.to_string();
 
-    let game_root = tokio::task::spawn_blocking(move || -> Result<PathBuf, LauncherError> {
+    let stream_res = tokio::task::spawn_blocking(move || -> Result<PathBuf, LauncherError> {
         let mut last_err = String::from("No CDN mirror succeeded.");
         for url in &urls_clone {
             let mut cmd = Command::new(&bin);
@@ -958,7 +1035,7 @@ pub async fn download_linux_gdk_msixvc(
                 || lower.contains("is it owned by the user")
             {
                 return Err(LauncherError::XboxAuth(
-                    "Your linked Microsoft Store (Xodus) account does not own Minecraft: Bedrock Edition."
+                    "Your linked Microsoft account does not own Minecraft: Bedrock Edition."
                         .to_string(),
                 ));
             }
@@ -983,7 +1060,12 @@ pub async fn download_linux_gdk_msixvc(
         )))
     })
     .await
-    .map_err(|e| LauncherError::Runtime(format!("Xodus download task failed: {e}")))??;
+    .map_err(|e| LauncherError::Runtime(format!("Xodus download task failed: {e}")));
+
+    done_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = watcher.join();
+
+    let game_root = stream_res??;
 
     emit_download_progress(app, clean_version, channel_str, "copying", 0, None);
     let _ = install_gdk_deps_to_game_dir(&game_root, data_dir);
@@ -1143,6 +1225,65 @@ fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
+fn ensure_cryptbase_in_prefix(data_dir: &Path) {
+    let engine_cryptbase = winegdk_dir(data_dir).join("files/lib/wine/x86_64-windows/cryptbase.dll");
+    let sys32 = linux_prefix_dir(data_dir).join("drive_c/windows/system32");
+    let dst = sys32.join("cryptbase.dll");
+    if engine_cryptbase.is_file() && sys32.is_dir() && !dst.is_file() {
+        let _ = std::fs::copy(&engine_cryptbase, &dst);
+    }
+}
+
+fn ensure_linux_launch_registry_prereqs(
+    data_dir: &Path,
+    has_gameinput: bool,
+    xodus_authed: bool,
+) {
+    let pfx = linux_prefix_dir(data_dir);
+    let mut reg = super::linux_gameinput::build_gameinput_and_hidraw_reg_entries(has_gameinput);
+    if xodus_authed {
+        reg.push_str(
+            "[HKEY_LOCAL_MACHINE\\Software\\Wine\\WineGDK]\r\n\
+             \"RefreshToken\"=\"xodus-xbl\"\r\n\r\n",
+        );
+    } else {
+        reg.push_str(
+            "[HKEY_LOCAL_MACHINE\\Software\\Wine\\WineGDK]\r\n\
+             \"RefreshToken\"=-\r\n\r\n",
+        );
+    }
+
+    let stamp_path = pfx.join(".veinry-launch-reg-v2.stamp");
+    let reg_hash = hex::encode(Sha256::digest(reg.as_bytes()));
+    if std::fs::read_to_string(&stamp_path)
+        .is_ok_and(|s| s.trim() == reg_hash)
+    {
+        return;
+    }
+
+    let reg_file = pfx.join(".veinry-launch-prereqs.reg");
+    if std::fs::write(&reg_file, &reg).is_ok()
+        && let Ok(mut reg_cmd) = build_winegdk_command(
+            data_dir,
+            &[
+                "regedit".to_string(),
+                "/S".to_string(),
+                reg_file.to_string_lossy().to_string(),
+            ],
+        )
+    {
+        reg_cmd
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .env("SDL_VIDEODRIVER", "dummy")
+            .env("WINEDEBUG", "-all");
+        if reg_cmd.output().is_ok_and(|o| o.status.success()) {
+            let _ = std::fs::write(&stamp_path, format!("{reg_hash}\n"));
+        }
+    }
+    let _ = std::fs::remove_file(&reg_file);
+}
+
 pub fn launch_linux_runtime(
     version: &BedrockInstallation,
     exec: &str,
@@ -1225,6 +1366,35 @@ pub fn launch_linux_runtime(
 
     let _ = install_gdk_deps_to_game_dir(&install_dir, d_dir);
 
+    let pfx = linux_prefix_dir(d_dir);
+    ensure_cryptbase_in_prefix(d_dir);
+    let has_gameinput = super::linux_gameinput::install_gameinput_from_msi(&pfx, &install_dir)
+        .unwrap_or(false);
+    let xodus_authed = is_xodus_authenticated(d_dir);
+    ensure_linux_launch_registry_prereqs(d_dir, has_gameinput, xodus_authed);
+
+    let preauth_file = super::linux_preauth::preauth_device_json_path(d_dir);
+    let preauth_win_path = preauth_file.is_file().then(|| {
+        format!(
+            "Z:{}",
+            preauth_file.to_string_lossy().replace('/', "\\")
+        )
+    });
+
+    let mut overrides = vec![
+        "cryptbase=n,b",
+        "vrclient=",
+        "vrclient_x64=",
+        "openvr_api=",
+        "wineopenxr=",
+        "amd_ags_x64=",
+    ];
+    if has_gameinput {
+        overrides.push("gameinput=d");
+    }
+    let dll_overrides = overrides.join(";");
+    let has_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+
     let (mut cmd, launched_cmd_desc) = if exe_is_encrypted(&exe_path) {
         let bin = xodus_bin_path(d_dir);
         if !bin.is_file() {
@@ -1297,6 +1467,9 @@ pub fn launch_linux_runtime(
                    tmp=$(mktemp \"$STAGE_DIR/mc-XXXXXX\")\n\
                    chmod 600 \"$tmp\"\n\
                    cat \"/proc/self/fd/$fd\" > \"$tmp\"\n\
+                   if command -v python3 >/dev/null 2>&1; then\n\
+                     python3 -c \"import struct,sys; f=open(sys.argv[1],'r+b'); h=f.read(1024); e=struct.unpack_from('<I',h,0x3c)[0] if h[:2]==b'MZ' else -1; opt=e+24 if e>0 and h[e:e+4]==b'PE\\x00\\x00' else -1; (f.seek(opt+72), f.write(struct.pack('<Q',0x1000000))) if opt>0 and struct.unpack_from('<H',h,opt)[0]==0x20b and struct.unpack_from('<Q',h,opt+72)[0]<0x1000000 else None\" \"$tmp\" || true\n\
+                   fi\n\
                    if [ -n \"$NEW_MAP\" ]; then NEW_MAP=\"$NEW_MAP|\"; fi\n\
                    NEW_MAP=\"${{NEW_MAP}}${{tmp}}:${{mapped}}\"\n\
                    ;;\n\
@@ -1320,7 +1493,6 @@ pub fn launch_linux_runtime(
         }
 
         let compat = linux_compat_dir(d_dir);
-        let pfx = linux_prefix_dir(d_dir);
         let steamcompat = linux_steamcompat_dir(d_dir);
         std::fs::create_dir_all(&pfx)?;
         std::fs::create_dir_all(&steamcompat)?;
@@ -1337,17 +1509,22 @@ pub fn launch_linux_runtime(
             .env("PROTONPATH", &engine)
             .env("PROTON_VERB", "run")
             .env("PROTON_USE_WOW64", "1")
+            .env("PROTON_ENABLE_WAYLAND", "0")
+            .env("PROTON_PREFER_SDL", "1")
             .env("STEAM_COMPAT_DATA_PATH", &compat)
             .env("STEAM_COMPAT_CLIENT_INSTALL_PATH", &steamcompat)
             .env("VKD3D_CONFIG", "force_raw_va_cbv")
-            .env(
-                "WINEDLLOVERRIDES",
-                "cryptbase=n,b;vrclient=;vrclient_x64=;openvr_api=;wineopenxr=;amd_ags_x64=",
-            )
+            .env("WINEDLLOVERRIDES", &dll_overrides)
             .env("WINEDEBUG", "-all")
             .env("MICROSOFT_WINDOWSAPPRUNTIME_BOOTSTRAP_INITIALIZE_SHOWUI", "0")
             .env("MICROSOFT_WINDOWSAPPRUNTIME_BOOTSTRAP_INITIALIZE_FAILFAST", "0")
             .env("MICROSOFT_WINDOWSAPPRUNTIME_DEPLOYMENT_INITIALIZE_ONERRORSHOWUI", "0");
+        if has_wayland {
+            c.env("WINE_DISABLE_VULKAN_OPWR", "1");
+        }
+        if let Some(ref preauth) = preauth_win_path {
+            c.env("WINEGDK_PREAUTH_DEVICE", preauth);
+        }
 
         (
             c,
@@ -1359,11 +1536,16 @@ pub fn launch_linux_runtime(
         )
     } else {
         let mut c = build_winegdk_command(d_dir, &[exe_path.to_string_lossy().to_string()])?;
-        c.env(
-            "WINEDLLOVERRIDES",
-            "cryptbase=n,b;vrclient=;vrclient_x64=;openvr_api=;wineopenxr=;amd_ags_x64=",
-        )
-        .env("WINEDEBUG", "-all");
+        c.env("PROTON_ENABLE_WAYLAND", "0")
+            .env("PROTON_PREFER_SDL", "1")
+            .env("WINEDLLOVERRIDES", &dll_overrides)
+            .env("WINEDEBUG", "-all");
+        if has_wayland {
+            c.env("WINE_DISABLE_VULKAN_OPWR", "1");
+        }
+        if let Some(ref preauth) = preauth_win_path {
+            c.env("WINEGDK_PREAUTH_DEVICE", preauth);
+        }
         (c, format!("WineGDK {}", exe_path.display()))
     };
 
