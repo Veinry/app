@@ -331,6 +331,13 @@ function createMockLauncherBridge(): LauncherBridge {
       return newPack;
     }),
     importLocalPackFile: vi.fn(async () => packs[0]),
+    importLocalPackBytes: vi.fn(async (fileName: string) => ({
+      ...packs[0],
+      id: 'pack-imported',
+      file_name: fileName,
+      project_name: fileName,
+      project_type: fileName.endsWith('.png') ? 'skins' : 'resource-packs',
+    })),
     addPackToProfile: vi.fn(async () => {}),
     toggleProfilePack: vi.fn(async (_pid, packId, enabled) => {
       profilePacks = profilePacks.map((pp) => (pp.packId === packId ? { ...pp, enabled } : pp));
@@ -358,6 +365,36 @@ function createMockLauncherBridge(): LauncherBridge {
       connected: true,
       activity_state: 'idle',
       detail: 'Browsing Veinry — Idling in Launcher',
+    })),
+    getLauncherPreferences: vi.fn(async () => ({
+      on_game_launch: 'keep' as const,
+      startup_page: '/' as const,
+    })),
+    setLauncherPreferences: vi.fn(async (on_game_launch, startup_page) => ({
+      on_game_launch,
+      startup_page,
+    })),
+    getStorageStats: vi.fn(async () => ({
+      data_dir: 'C:\\Users\\Test\\AppData\\Local\\Veinry',
+      default_data_dir: 'C:\\Users\\Test\\AppData\\Local\\Veinry',
+      custom_data_dir: null,
+      versions_bytes: 1_500_000_000,
+      packs_bytes: 12_000_000,
+      instances_bytes: 4_000_000,
+      temp_downloads_bytes: 0,
+      unused_packs_count: 1,
+      unused_packs_bytes: 4096,
+    })),
+    clearUnusedCache: vi.fn(async () => ({
+      freed_bytes: 4096,
+      removed_packs_count: 1,
+    })),
+    removeLocalPack: vi.fn(async () => {}),
+    setCustomDataDir: vi.fn(async (dir) => dir),
+    getAppInfo: vi.fn(async () => ({
+      version: '0.1.0',
+      platform: 'windows',
+      db_path: 'C:\\Users\\Test\\AppData\\Local\\Veinry\\veinry-launcher.db',
     })),
   };
 }
@@ -523,6 +560,26 @@ describe('Veinry Desktop Launcher (Profiles, Multi-Version, Xbox Auth, Install-t
     fireEvent.click(within(delDialog).getByRole('button', { name: 'Delete Instance' }));
     await waitFor(() => {
       expect(launcher.deleteProfile).toHaveBeenCalledWith('prof-2');
+      expect(screen.getByText(/Deleted instance "Legacy 1\.21 Realm"\./i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Import Pack' })).toBeInTheDocument();
+    });
+
+    // Import external pack (including PNG skin with Slim model) directly from the Instances view
+    fireEvent.click(screen.getByRole('button', { name: 'Import Pack' }));
+    const importDialog = screen.getByRole('dialog', { name: 'Import External Pack' });
+    const fileInput = within(importDialog).getByLabelText('Select pack files') as HTMLInputElement;
+    const skinFile = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'external-alex.png', {
+      type: 'image/png',
+    });
+    fireEvent.change(fileInput, { target: { files: [skinFile] } });
+    fireEvent.click(within(importDialog).getByRole('button', { name: 'Slim (Alex)' }));
+    fireEvent.click(within(importDialog).getByRole('button', { name: 'Import & Sync' }));
+    await waitFor(() => {
+      expect(launcher.importLocalPackBytes).toHaveBeenCalledWith(
+        'external-alex.png',
+        expect.any(Uint8Array),
+        expect.objectContaining({ profileId: 'prof-1', skinModel: 'slim' }),
+      );
     });
 
     // Click "Playing as" card in sidebar to open simplified Microsoft / Xbox account modal and trigger Device Code flow
@@ -603,6 +660,26 @@ describe('Veinry Desktop Launcher (Profiles, Multi-Version, Xbox Auth, Install-t
     await waitFor(() => {
       expect(launcher.setDiscordRpcSettings).toHaveBeenCalledWith(false, '1578695959490072716');
       expect(screen.getByText('Disabled')).toBeInTheDocument();
+    });
+
+    // Launcher Behavior, Storage & Cache, and About & Diagnostics (no Local Pack Library list in Settings)
+    expect(screen.getByRole('heading', { name: 'Launcher Behavior' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Storage & Cache/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Local Pack Library/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /About & Diagnostics/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Action on Game Launch' }));
+    const launchListbox = screen.getByRole('listbox', { name: 'Action on Game Launch' });
+    fireEvent.click(within(launchListbox).getByRole('option', { name: 'Minimize to taskbar' }));
+    await waitFor(() => {
+      expect(launcher.setLauncherPreferences).toHaveBeenCalledWith('minimize', '/');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Unused Cache' }));
+    const clearDialog = screen.getByRole('dialog', { name: 'Clear Unused Cache' });
+    fireEvent.click(within(clearDialog).getByRole('button', { name: 'Clear Cache' }));
+    await waitFor(() => {
+      expect(launcher.clearUnusedCache).toHaveBeenCalled();
     });
   });
 
