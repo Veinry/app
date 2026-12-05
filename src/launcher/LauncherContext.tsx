@@ -13,6 +13,7 @@ import type {
   DownloadInstallInput,
   LauncherStatus,
   LaunchProfileResult,
+  LinuxEngineStatus,
   LocalPack,
   ProfileConflictReport,
   ProfileSummary,
@@ -66,6 +67,7 @@ export interface LauncherContextValue {
   versions: BedrockInstallation[];
   xboxAccounts: XboxAccount[];
   activeXboxAccount: XboxAccount | null;
+  linuxEngineStatus: LinuxEngineStatus | null;
   localPacks: LocalPack[];
   loading: boolean;
   busyAction: string | null;
@@ -117,6 +119,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   );
   const [versions, setVersions] = useState<BedrockInstallation[]>([]);
   const [xboxAccounts, setXboxAccounts] = useState<XboxAccount[]>([]);
+  const [linuxEngineStatus, setLinuxEngineStatus] = useState<LinuxEngineStatus | null>(null);
   const [localPacks, setLocalPacks] = useState<LocalPack[]>([]);
   const [loading, setLoading] = useState<boolean>(enabled);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -137,17 +140,21 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       return;
     }
     try {
-      const [st, profs, packs, accs] = await Promise.all([
+      const [st, profs, packs, accs, linuxSt] = await Promise.all([
         launcher.getLauncherStatus(),
         launcher.listProfiles(),
         launcher.listLocalPacks(),
         launcher.listXboxAccounts(),
+        capabilities.platform === 'linux' && launcher.getLinuxEngineStatus
+          ? launcher.getLinuxEngineStatus().catch(() => null)
+          : Promise.resolve(null),
       ]);
       setStatus(st);
       setProfiles(profs);
       setVersions(st.detected_versions);
       setLocalPacks(packs);
       setXboxAccounts(accs);
+      setLinuxEngineStatus(linuxSt);
 
       setActiveProfileIdState((curr) => {
         const validCurr = curr && profs.some((p) => p.id === curr) ? curr : null;
@@ -167,7 +174,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [enabled, launcher]);
+  }, [capabilities.platform, enabled, launcher]);
 
   useEffect(() => {
     void refreshLauncher();
@@ -451,6 +458,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       versions,
       xboxAccounts,
       activeXboxAccount,
+      linuxEngineStatus,
       localPacks,
       loading,
       busyAction,
@@ -472,6 +480,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       gameStates,
       installProjectVersion,
       launchActiveProfile,
+      linuxEngineStatus,
       loading,
       localPacks,
       notice,

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   Activity,
+  CheckCircle2,
+  Cpu,
+  Download,
   ExternalLink,
   FolderOpen,
   Gamepad2,
@@ -24,6 +27,8 @@ import type {
   BedrockRuntimeKind,
   DiscordRpcStatus,
   LauncherPreferences,
+  LinuxEngineProgress,
+  LinuxEngineStatus,
   OnGameLaunchAction,
   StartupPageRoute,
   StorageStats,
@@ -38,6 +43,8 @@ function runtimeBadgeLabel(kind: BedrockRuntimeKind): string {
       return 'UWP';
     case 'preview':
       return 'PREVIEW';
+    case 'linux_winegdk':
+      return 'WINEGDK';
     case 'linux_mcpelauncher':
       return 'LINUX';
   }
@@ -89,6 +96,11 @@ export function LauncherSettingsPage() {
   const [discordStatus, setDiscordStatus] = useState<DiscordRpcStatus | null>(null);
   const [discordSaving, setDiscordSaving] = useState(false);
 
+  // Linux WineGDK Engine
+  const [linuxEngine, setLinuxEngine] = useState<LinuxEngineStatus | null>(null);
+  const [linuxEngineBusy, setLinuxEngineBusy] = useState<'setup' | 'login' | null>(null);
+  const [linuxEngineProgress, setLinuxEngineProgress] = useState<LinuxEngineProgress | null>(null);
+
   const isXboxLoggedIn = Boolean(activeXboxAccount && activeXboxAccount.has_oauth_session);
   const launcher = bridge.launcher;
 
@@ -138,11 +150,42 @@ export function LauncherSettingsPage() {
         })
         .catch(() => {});
     }
+    if (capabilities.platform === 'linux' && launcher.getLinuxEngineStatus) {
+      void launcher
+        .getLinuxEngineStatus()
+        .then((st) => {
+          if (active) setLinuxEngine(st);
+        })
+        .catch(() => {});
+    }
+
+    let unlistenEngine: (() => void) | null = null;
+    if (
+      capabilities.platform === 'linux' &&
+      typeof window !== 'undefined' &&
+      '__TAURI_INTERNALS__' in window
+    ) {
+      void import('@tauri-apps/api/event')
+        .then(({ listen }) =>
+          listen<LinuxEngineProgress>('linux-engine-progress', (event) => {
+            if (active) setLinuxEngineProgress(event.payload);
+          }),
+        )
+        .then((fn) => {
+          if (active) {
+            unlistenEngine = fn;
+          } else {
+            fn();
+          }
+        })
+        .catch(() => {});
+    }
 
     return () => {
       active = false;
+      unlistenEngine?.();
     };
-  }, [launcher]);
+  }, [capabilities.platform, launcher]);
 
   const handleUpdatePrefs = async (
     nextLaunch: OnGameLaunchAction,
@@ -317,6 +360,204 @@ export function LauncherSettingsPage() {
           </div>
         </div>
       </section>
+
+      {/* Linux WineGDK Engine */}
+      {capabilities.platform === 'linux' && (
+        <section className="mc-panel overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-border px-5 py-3.5">
+            <div className="flex items-center gap-2.5">
+              <Cpu className="h-4 w-4 text-accent" />
+              <h2 className="text-sm font-extrabold uppercase tracking-wide text-main">
+                Linux WineGDK Engine
+              </h2>
+            </div>
+
+            {linuxEngine && (
+              <span
+                className={`mc-slot px-2 py-0.5 font-mono text-[11px] font-bold ${
+                  linuxEngine.ready ? 'text-status-ok' : 'text-logo-secondary'
+                }`}
+              >
+                {linuxEngine.ready
+                  ? 'Engine Ready'
+                  : !linuxEngine.supported
+                    ? 'Unsupported Arch'
+                    : 'Setup Required'}
+              </span>
+            )}
+          </div>
+
+          <div className="space-y-4 p-5">
+            <p className="text-xs text-muted">
+              Runs official Windows GDK Bedrock builds natively on Linux via WineGDK and Xodus
+              MSIXVC decryption (requires a Microsoft account that owns Minecraft for Windows).
+            </p>
+
+            {linuxEngine && (
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="mc-slot p-2.5 space-y-1">
+                  <div className="font-mono text-[10px] font-bold text-muted uppercase">
+                    WineGDK
+                  </div>
+                  <div
+                    className={`font-mono text-xs font-extrabold ${
+                      linuxEngine.winegdk_installed ? 'text-status-ok' : 'text-main'
+                    }`}
+                  >
+                    {linuxEngine.winegdk_installed ? linuxEngine.winegdk_rev : 'Not installed'}
+                  </div>
+                </div>
+
+                <div className="mc-slot p-2.5 space-y-1">
+                  <div className="font-mono text-[10px] font-bold text-muted uppercase">
+                    Xodus CLI
+                  </div>
+                  <div
+                    className={`font-mono text-xs font-extrabold ${
+                      linuxEngine.xodus_installed ? 'text-status-ok' : 'text-main'
+                    }`}
+                  >
+                    {linuxEngine.xodus_installed ? linuxEngine.xodus_rev : 'Not installed'}
+                  </div>
+                </div>
+
+                <div className="mc-slot p-2.5 space-y-1">
+                  <div className="font-mono text-[10px] font-bold text-muted uppercase">
+                    GDK Runtime DLLs
+                  </div>
+                  <div
+                    className={`font-mono text-xs font-extrabold ${
+                      linuxEngine.gdk_deps_installed ? 'text-status-ok' : 'text-main'
+                    }`}
+                  >
+                    {linuxEngine.gdk_deps_installed ? 'Verified' : 'Missing'}
+                  </div>
+                </div>
+
+                <div className="mc-slot p-2.5 space-y-1">
+                  <div className="font-mono text-[10px] font-bold text-muted uppercase">
+                    Microsoft Store (Xodus)
+                  </div>
+                  <div
+                    className={`font-mono text-xs font-extrabold ${
+                      linuxEngine.xodus_authenticated ? 'text-status-ok' : 'text-logo-secondary'
+                    }`}
+                  >
+                    {linuxEngine.xodus_authenticated ? 'Signed In' : 'Sign-In Required'}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {linuxEngineBusy === 'setup' && linuxEngineProgress && (
+              <div className="mc-slot p-3 space-y-1.5">
+                <div className="flex items-center justify-between font-mono text-[11px] font-bold text-main">
+                  <span>
+                    {linuxEngineProgress.component} ({linuxEngineProgress.stage})
+                  </span>
+                  {linuxEngineProgress.percent !== null && (
+                    <span>{linuxEngineProgress.percent}%</span>
+                  )}
+                </div>
+                {linuxEngineProgress.percent !== null && (
+                  <div className="h-2 w-full overflow-hidden bg-icon-bg">
+                    <div
+                      className="h-full bg-accent transition-all"
+                      style={{ width: `${linuxEngineProgress.percent}%` }}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {launcher?.setupLinuxEngine && (
+                <button
+                  type="button"
+                  disabled={linuxEngineBusy !== null || (linuxEngine ? !linuxEngine.supported : false)}
+                  onClick={() => {
+                    setLinuxEngineBusy('setup');
+                    setLinuxEngineProgress(null);
+                    void launcher
+                      .setupLinuxEngine?.()
+                      .then(async (next) => {
+                        setLinuxEngine(next);
+                        await refreshLauncher();
+                        setNotice({
+                          tone: 'ok',
+                          text: 'Linux WineGDK engine setup complete.',
+                        });
+                      })
+                      .catch((err) => {
+                        setNotice({
+                          tone: 'err',
+                          text:
+                            err instanceof Error ? err.message : 'Linux engine setup failed.',
+                        });
+                      })
+                      .finally(() => setLinuxEngineBusy(null));
+                  }}
+                  className="mc-btn-accent cursor-pointer px-4 py-2 text-xs font-extrabold uppercase disabled:opacity-50"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>
+                    {linuxEngineBusy === 'setup'
+                      ? 'Setting Up Engine...'
+                      : linuxEngine?.ready
+                        ? 'Verify / Repair Engine'
+                        : 'Install Linux Engine'}
+                  </span>
+                </button>
+              )}
+
+              {launcher?.startXodusLogin && (
+                <button
+                  type="button"
+                  disabled={
+                    linuxEngineBusy !== null ||
+                    !linuxEngine?.xodus_installed
+                  }
+                  onClick={() => {
+                    setLinuxEngineBusy('login');
+                    void launcher
+                      .startXodusLogin?.()
+                      .then(async (next) => {
+                        setLinuxEngine(next);
+                        await refreshLauncher();
+                        setNotice({
+                          tone: 'ok',
+                          text: 'Microsoft Store (Xodus) account linked for Linux downloads.',
+                        });
+                      })
+                      .catch((err) => {
+                        setNotice({
+                          tone: 'err',
+                          text:
+                            err instanceof Error ? err.message : 'Xodus sign-in failed.',
+                        });
+                      })
+                      .finally(() => setLinuxEngineBusy(null));
+                  }}
+                  className="mc-btn cursor-pointer px-4 py-2 text-xs font-bold disabled:opacity-50"
+                >
+                  {linuxEngine?.xodus_authenticated ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 text-status-ok" />
+                  ) : (
+                    <User className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {linuxEngineBusy === 'login'
+                      ? 'Waiting for Store Sign-In...'
+                      : linuxEngine?.xodus_authenticated
+                        ? 'Re-link Store Account (Xodus)'
+                        : 'Sign In Microsoft Store (Xodus)'}
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Storage, Cache & Cached Versions */}
       <section className="mc-panel overflow-hidden">

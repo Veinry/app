@@ -7,12 +7,12 @@ use crate::{
     LauncherState, bedrock, discord_rpc,
     error::LauncherError,
     models::{
-        AppInfo, BedrockInstallation, BedrockVersionCatalog, CacheCleanupResult,
-        CreateProfileInput, DiscordRpcStatus, DownloadBedrockVersionInput, DownloadInstallRequest,
-        LaunchProfileResult, LauncherPreferences, LauncherStatus, LocalPack,
-        ProfileConflictReport, ProfileDetail, ProfileSummary, RegisterVersionInput, StorageStats,
-        SyncProfileResult, UpdateProfileInput, XboxAccount, XboxDeviceCodePollResult,
-        XboxDeviceCodeSession,
+        AppInfo, BedrockInstallation, BedrockRuntimeKind, BedrockVersionCatalog,
+        CacheCleanupResult, CreateProfileInput, DiscordRpcStatus, DownloadBedrockVersionInput,
+        DownloadInstallRequest, LaunchProfileResult, LauncherPreferences, LauncherStatus,
+        LinuxEngineStatus, LocalPack, ProfileConflictReport, ProfileDetail, ProfileSummary,
+        RegisterVersionInput, StorageStats, SyncProfileResult, UpdateProfileInput, XboxAccount,
+        XboxDeviceCodePollResult, XboxDeviceCodeSession,
     },
     pack_manager, xbox_auth,
 };
@@ -41,8 +41,9 @@ pub fn get_launcher_status(state: State<'_, LauncherState>) -> Result<LauncherSt
     let active_xbox_account = accounts.into_iter().find(|a| a.is_active);
     let active_profile_id = state.db.get_kv("active_profile_id")?;
     let active_version = detected_versions.iter().find(|v| v.is_active).or(detected_versions.first());
-    let active_com_mojang = bedrock::resolve_com_mojang_for_version(active_version)
-        .map(|p| p.to_string_lossy().to_string());
+    let active_com_mojang =
+        bedrock::resolve_com_mojang_for_version_in_data_dir(active_version, Some(&state.data_dir))
+            .map(|p| p.to_string_lossy().to_string());
 
     Ok(LauncherStatus {
         data_dir: state.data_dir.to_string_lossy().to_string(),
@@ -58,7 +59,7 @@ pub fn get_launcher_status(state: State<'_, LauncherState>) -> Result<LauncherSt
 pub fn scan_bedrock_versions(
     state: State<'_, LauncherState>,
 ) -> Result<Vec<BedrockInstallation>, LauncherError> {
-    bedrock::scan_and_sync_bedrock_versions(&state.db)
+    bedrock::scan_and_sync_bedrock_versions_with_data_dir(&state.db, Some(&state.data_dir))
 }
 
 #[tauri::command]
@@ -148,12 +149,11 @@ pub async fn download_bedrock_version(
     state: State<'_, LauncherState>,
     input: DownloadBedrockVersionInput,
 ) -> Result<BedrockInstallation, LauncherError> {
-    let cache_dir = state.data_dir.join("versions");
     state.discord_rpc.set_downloading(&input.version);
     let res = bedrock::download_and_register_version(
         &state.http,
         &state.db,
-        &cache_dir,
+        &state.data_dir,
         input,
         Some(&app),
     )
@@ -302,8 +302,11 @@ pub fn get_profile_detail(
         profile.version_id.as_deref(),
         &profile.bedrock_version,
     )?;
-    let target_com_mojang = bedrock::resolve_com_mojang_for_version(target_version.as_ref())
-        .map(|p| p.to_string_lossy().to_string());
+    let target_com_mojang = bedrock::resolve_com_mojang_for_version_in_data_dir(
+        target_version.as_ref(),
+        Some(&state.data_dir),
+    )
+    .map(|p| p.to_string_lossy().to_string());
 
     Ok(ProfileDetail {
         profile,
@@ -355,17 +358,21 @@ pub fn sync_profile(
         )?;
     }
 
-    let com_mojang = bedrock::resolve_com_mojang_for_version(target_version.as_ref())
-        .ok_or_else(|| {
-            LauncherError::Runtime(
-                "Could not locate a Minecraft Bedrock com.mojang directory on this device."
-                    .to_string(),
-            )
-        })?;
+    let com_mojang = bedrock::resolve_com_mojang_for_version_in_data_dir(
+        target_version.as_ref(),
+        Some(&state.data_dir),
+    )
+    .ok_or_else(|| {
+        LauncherError::Runtime(
+            "Could not locate a Minecraft Bedrock com.mojang directory on this device."
+                .to_string(),
+        )
+    })?;
     let res =
         pack_manager::sync_profile_to_com_mojang(&state.db, &state.data_dir, &profile_id, &com_mojang)?;
 
-    if let Some(user_worlds_dir) = bedrock::gdk_user_worlds_com_mojang_dir(None)
+    if let Some(user_worlds_dir) =
+        bedrock::resolve_user_worlds_com_mojang_dir(target_version.as_ref(), Some(&state.data_dir))
         && user_worlds_dir != com_mojang
     {
         let _ = pack_manager::sync_worlds_to_user_com_mojang(
@@ -385,11 +392,6 @@ pub fn launch_profile(
     state: State<'_, LauncherState>,
     profile_id: String,
 ) -> Result<LaunchProfileResult, LauncherError> {
-    // On Linux (WineGDK / mcpelauncher), Microsoft/Xbox Live auth is required locally by the launcher.
-    // On Windows, Microsoft Store & Gaming Services enforce game ownership natively when the official binary starts.
-    #[cfg(not(target_os = "windows"))]
-    let _account = xbox_auth::require_authenticated_xbox_account(&state.db)?;
-
     let profile = state
         .db
         .get_profile_summary(&profile_id)?
@@ -405,6 +407,26 @@ pub fn launch_profile(
                 .to_string(),
         )
     })?;
+
+    // On Linux, Xodus or Xbox Live auth is required locally by the launcher.
+    // On Windows, Microsoft Store & Gaming Services enforce game ownership natively when the official binary starts.
+    #[cfg(not(target_os = "windows"))]
+    {
+        if target_version.runtime_kind == BedrockRuntimeKind::LinuxMcpelauncher {
+            let _account = xbox_auth::require_authenticated_xbox_account(&state.db)?;
+        } else if !bedrock::linux::is_xodus_authenticated(&state.data_dir)
+            && state
+                .db
+                .list_xbox_accounts()?
+                .into_iter()
+                .all(|a| !a.has_oauth_session)
+        {
+            return Err(LauncherError::XboxAuth(
+                "Sign in with Microsoft Store (Xodus) or Xbox Live before launching Bedrock on Linux."
+                    .to_string(),
+            ));
+        }
+    }
 
     let conflicts = pack_manager::analyze_profile_conflicts(&state.db, &profile_id)?;
     if !conflicts.duplicate_uuids.is_empty() {
@@ -423,17 +445,20 @@ pub fn launch_profile(
         )?;
     }
 
-    let synced_packs = if let Some(com_mojang) =
-        bedrock::resolve_com_mojang_for_version(Some(&target_version))
-    {
+    let synced_packs = if let Some(com_mojang) = bedrock::resolve_com_mojang_for_version_in_data_dir(
+        Some(&target_version),
+        Some(&state.data_dir),
+    ) {
         let res = pack_manager::sync_profile_to_com_mojang(
             &state.db,
             &state.data_dir,
             &profile_id,
             &com_mojang,
         )?;
-        if let Some(user_worlds_dir) = bedrock::gdk_user_worlds_com_mojang_dir(None)
-            && user_worlds_dir != com_mojang
+        if let Some(user_worlds_dir) = bedrock::resolve_user_worlds_com_mojang_dir(
+            Some(&target_version),
+            Some(&state.data_dir),
+        ) && user_worlds_dir != com_mojang
         {
             let _ = pack_manager::sync_worlds_to_user_com_mojang(
                 &state.db,
@@ -454,6 +479,7 @@ pub fn launch_profile(
 
     let launch_res = bedrock::launch_bedrock_runtime(
         &target_version,
+        Some(&state.data_dir),
         &profile_id,
         &profile.name,
         profile.enabled_pack_count,
@@ -920,4 +946,24 @@ pub fn get_app_info(app: tauri::AppHandle, state: State<'_, LauncherState>) -> A
             .to_string_lossy()
             .to_string(),
     }
+}
+
+#[tauri::command]
+pub fn get_linux_engine_status(state: State<'_, LauncherState>) -> LinuxEngineStatus {
+    bedrock::get_linux_engine_status(&state.data_dir)
+}
+
+#[tauri::command]
+pub async fn setup_linux_engine(
+    app: tauri::AppHandle,
+    state: State<'_, LauncherState>,
+) -> Result<LinuxEngineStatus, LauncherError> {
+    bedrock::setup_linux_engine(&state.http, &state.data_dir, Some(&app)).await
+}
+
+#[tauri::command]
+pub async fn start_xodus_login(
+    state: State<'_, LauncherState>,
+) -> Result<LinuxEngineStatus, LauncherError> {
+    bedrock::start_xodus_login(&state.data_dir).await
 }

@@ -6,6 +6,7 @@ pub enum BedrockRuntimeKind {
     Gdk,
     Uwp,
     Preview,
+    LinuxWineGdk,
     LinuxMcpelauncher,
 }
 
@@ -15,6 +16,7 @@ impl BedrockRuntimeKind {
             BedrockRuntimeKind::Gdk => "gdk",
             BedrockRuntimeKind::Uwp => "uwp",
             BedrockRuntimeKind::Preview => "preview",
+            BedrockRuntimeKind::LinuxWineGdk => "linux_winegdk",
             BedrockRuntimeKind::LinuxMcpelauncher => "linux_mcpelauncher",
         }
     }
@@ -23,6 +25,7 @@ impl BedrockRuntimeKind {
         match raw {
             "uwp" => BedrockRuntimeKind::Uwp,
             "preview" => BedrockRuntimeKind::Preview,
+            "linux_winegdk" => BedrockRuntimeKind::LinuxWineGdk,
             "linux_mcpelauncher" => BedrockRuntimeKind::LinuxMcpelauncher,
             _ => BedrockRuntimeKind::Gdk,
         }
@@ -337,4 +340,29 @@ pub struct AppInfo {
     pub version: String,
     pub platform: String,
     pub db_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LinuxEngineStatus {
+    pub supported: bool,
+    pub ready: bool,
+    pub engine_dir: String,
+    pub winegdk_installed: bool,
+    pub winegdk_rev: String,
+    pub xodus_installed: bool,
+    pub xodus_rev: String,
+    pub xodus_authenticated: bool,
+    pub gdk_deps_installed: bool,
+    pub prefix_dir: String,
+    pub com_mojang_dir: String,
+    pub missing_components: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LinuxEngineProgress {
+    pub component: String,
+    pub stage: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub percent: Option<u8>,
 }

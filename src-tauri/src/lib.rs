@@ -64,7 +64,7 @@ pub fn run() {
             let db = LauncherDb::open(&db_path).map_err(|e| std::io::Error::other(e.to_string()))?;
 
             // Perform initial background-safe system scan
-            let _ = bedrock::scan_and_sync_bedrock_versions(&db);
+            let _ = bedrock::scan_and_sync_bedrock_versions_with_data_dir(&db, Some(&data_dir));
             let _ = xbox_auth::scan_local_windows_xbox_accounts(&db);
 
             // Backfill isolated instance folders for legacy profiles (e.g. older Default Bedrock rows)
@@ -156,6 +156,9 @@ pub fn run() {
             commands::remove_local_pack,
             commands::set_custom_data_dir,
             commands::get_app_info,
+            commands::get_linux_engine_status,
+            commands::setup_linux_engine,
+            commands::start_xodus_login,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Veinry Tauri application");

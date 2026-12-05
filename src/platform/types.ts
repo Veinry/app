@@ -11,7 +11,7 @@ export interface PlatformCapabilities {
   runtimeLabel: string;
 }
 
-export type BedrockRuntimeKind = 'gdk' | 'uwp' | 'preview' | 'linux_mcpelauncher';
+export type BedrockRuntimeKind = 'gdk' | 'uwp' | 'preview' | 'linux_winegdk' | 'linux_mcpelauncher';
 
 export interface BedrockInstallation {
   id: string;
@@ -279,6 +279,29 @@ export interface AppInfo {
   db_path: string;
 }
 
+export interface LinuxEngineStatus {
+  supported: boolean;
+  ready: boolean;
+  engine_dir: string;
+  winegdk_installed: boolean;
+  winegdk_rev: string;
+  xodus_installed: boolean;
+  xodus_rev: string;
+  xodus_authenticated: boolean;
+  gdk_deps_installed: boolean;
+  prefix_dir: string;
+  com_mojang_dir: string;
+  missing_components: string[];
+}
+
+export interface LinuxEngineProgress {
+  component: string;
+  stage: string;
+  downloaded_bytes: number;
+  total_bytes: number | null;
+  percent: number | null;
+}
+
 export interface LauncherBridge {
   getLauncherStatus(): Promise<LauncherStatus>;
   scanBedrockVersions(): Promise<BedrockInstallation[]>;
@@ -336,6 +359,9 @@ export interface LauncherBridge {
   removeLocalPack?(packId: string): Promise<void>;
   setCustomDataDir?(customDir: string | null): Promise<string | null>;
   getAppInfo?(): Promise<AppInfo>;
+  getLinuxEngineStatus?(): Promise<LinuxEngineStatus>;
+  setupLinuxEngine?(): Promise<LinuxEngineStatus>;
+  startXodusLogin?(): Promise<LinuxEngineStatus>;
 }
 
 export interface PlatformBridge {

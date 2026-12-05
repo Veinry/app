@@ -160,6 +160,8 @@ function runtimeBadgeLabel(kind: BedrockRuntimeKind): string {
       return 'UWP';
     case 'preview':
       return 'PREVIEW';
+    case 'linux_winegdk':
+      return 'WINEGDK';
     case 'linux_mcpelauncher':
       return 'LINUX';
   }
@@ -180,6 +182,7 @@ export function ProfilesPage({
     versions,
     localPacks,
     xboxAccounts,
+    linuxEngineStatus,
     provisioningInstances,
     gameStates,
     createInstance,
@@ -468,10 +471,15 @@ export function ProfilesPage({
 
   const handleLaunchInstance = async (profileId: string) => {
     const activeAcc = status?.active_xbox_account ?? xboxAccounts.find((a) => a.is_active) ?? null;
-    if (capabilities.platform !== 'windows' && (!activeAcc || !activeAcc.has_oauth_session)) {
+    const hasLinuxStoreAuth = Boolean(linuxEngineStatus?.xodus_authenticated);
+    if (
+      capabilities.platform !== 'windows' &&
+      !hasLinuxStoreAuth &&
+      (!activeAcc || !activeAcc.has_oauth_session)
+    ) {
       setNotice({
         tone: 'err',
-        text: 'Microsoft / Xbox Live sign-in is required to launch on this platform.',
+        text: 'Microsoft / Xbox Live sign-in (or Xodus Store sign-in in Settings) is required to launch on Linux.',
       });
       setXboxModalOpen(true);
       return;
@@ -653,7 +661,10 @@ export function ProfilesPage({
 
   const installedPackIds = new Set((profileDetail?.packs ?? []).map((entry) => entry.pack.id));
   const selectedSummary =
-    profiles.find((p) => p.id === selectedProfileId) ?? profileDetail?.profile ?? null;
+    profiles.find((p) => p.id === selectedProfileId) ??
+    (profileDetail?.profile && profiles.some((p) => p.id === profileDetail.profile.id)
+      ? profileDetail.profile
+      : null);
   const detailMatchesSelected = Boolean(
     profileDetail?.profile && selectedSummary && profileDetail.profile.id === selectedSummary.id,
   );
@@ -1599,6 +1610,9 @@ export function ProfilesPage({
             .deleteProfile(targetId)
             .then(async () => {
               setDeleteInstanceTarget(null);
+              if (profileDetail?.profile.id === targetId) {
+                setProfileDetail(null);
+              }
               await refreshLauncher();
               setNotice({ tone: 'ok', text: `Deleted instance "${targetName}".` });
             })

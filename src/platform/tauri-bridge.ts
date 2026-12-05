@@ -11,6 +11,7 @@ import type {
   LauncherPreferences,
   LauncherStatus,
   LaunchProfileResult,
+  LinuxEngineStatus,
   LocalPack,
   OnGameLaunchAction,
   PlatformBridge,
@@ -250,6 +251,18 @@ export class TauriLauncherBridge implements LauncherBridge {
 
   getAppInfo(): Promise<AppInfo> {
     return invokeTauri<AppInfo>('get_app_info');
+  }
+
+  getLinuxEngineStatus(): Promise<LinuxEngineStatus> {
+    return invokeTauri<LinuxEngineStatus>('get_linux_engine_status');
+  }
+
+  setupLinuxEngine(): Promise<LinuxEngineStatus> {
+    return invokeTauri<LinuxEngineStatus>('setup_linux_engine');
+  }
+
+  startXodusLogin(): Promise<LinuxEngineStatus> {
+    return invokeTauri<LinuxEngineStatus>('start_xodus_login');
   }
 }
 

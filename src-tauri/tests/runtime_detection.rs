@@ -4,6 +4,10 @@ use veinry_launcher_lib::{bedrock, db::LauncherDb, xbox_auth};
 fn detects_local_bedrock_runtime_and_xbox_folders_cleanly() {
     let db = LauncherDb::open_in_memory().expect("in-memory SQLite should open");
     let versions = bedrock::scan_and_sync_bedrock_versions(&db).expect("scan should succeed");
+    for v in &versions {
+        assert!(!v.version.is_empty());
+        assert!(!v.install_dir.is_empty());
+    }
 
     #[cfg(target_os = "windows")]
     {

@@ -396,6 +396,51 @@ function createMockLauncherBridge(): LauncherBridge {
       platform: 'windows',
       db_path: 'C:\\Users\\Test\\AppData\\Local\\Veinry\\veinry-launcher.db',
     })),
+    getLinuxEngineStatus: vi.fn(async () => ({
+      supported: true,
+      ready: false,
+      engine_dir: '/home/test/.local/share/Veinry/linux-engine',
+      winegdk_installed: false,
+      winegdk_rev: 'wow64-archs-native29',
+      xodus_installed: false,
+      xodus_rev: '64d39eb87a56-p15',
+      xodus_authenticated: false,
+      gdk_deps_installed: false,
+      prefix_dir: '/home/test/.local/share/Veinry/linux-engine/compatdata/pfx',
+      com_mojang_dir:
+        '/home/test/.local/share/Veinry/linux-engine/compatdata/pfx/drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang',
+      missing_components: ['winegdk', 'xodus', 'gdk_deps', 'wine_prefix'],
+    })),
+    setupLinuxEngine: vi.fn(async () => ({
+      supported: true,
+      ready: true,
+      engine_dir: '/home/test/.local/share/Veinry/linux-engine',
+      winegdk_installed: true,
+      winegdk_rev: 'wow64-archs-native29',
+      xodus_installed: true,
+      xodus_rev: '64d39eb87a56-p15',
+      xodus_authenticated: false,
+      gdk_deps_installed: true,
+      prefix_dir: '/home/test/.local/share/Veinry/linux-engine/compatdata/pfx',
+      com_mojang_dir:
+        '/home/test/.local/share/Veinry/linux-engine/compatdata/pfx/drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang',
+      missing_components: [],
+    })),
+    startXodusLogin: vi.fn(async () => ({
+      supported: true,
+      ready: true,
+      engine_dir: '/home/test/.local/share/Veinry/linux-engine',
+      winegdk_installed: true,
+      winegdk_rev: 'wow64-archs-native29',
+      xodus_installed: true,
+      xodus_rev: '64d39eb87a56-p15',
+      xodus_authenticated: true,
+      gdk_deps_installed: true,
+      prefix_dir: '/home/test/.local/share/Veinry/linux-engine/compatdata/pfx',
+      com_mojang_dir:
+        '/home/test/.local/share/Veinry/linux-engine/compatdata/pfx/drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang',
+      missing_components: [],
+    })),
   };
 }
 
@@ -858,6 +903,71 @@ describe('Veinry Desktop Launcher (Profiles, Multi-Version, Xbox Auth, Install-t
       expect(
         within(modal).getByText(/packaged Frost Knight \(slim\) as a Bedrock skin pack/i),
       ).toBeInTheDocument();
+    });
+  });
+
+  it('renders Linux WineGDK Engine setup and Xodus Store sign-in on Linux Settings and supports linux_winegdk launch', async () => {
+    const launcher = createMockLauncherBridge();
+    const baseStatus = await launcher.getLauncherStatus();
+    const linuxVersion: BedrockInstallation = {
+      id: 'dl-linux-release-26.65',
+      version: '26.65',
+      raw_version: '1.26.6501.0',
+      label: 'Minecraft Bedrock 26.65 (WineGDK)',
+      runtime_kind: 'linux_winegdk',
+      install_dir: '/home/test/.local/share/Veinry/versions/linux-gdk-release-26.65',
+      executable_path:
+        '/home/test/.local/share/Veinry/versions/linux-gdk-release-26.65/Minecraft.Windows.exe',
+      com_mojang_dir:
+        '/home/test/.local/share/Veinry/linux-engine/compatdata/pfx/drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang',
+      is_system_detected: false,
+      is_active: true,
+      source: 'downloaded',
+      created_at: '2026-12-05T00:00:00Z',
+    };
+    vi.mocked(launcher.getLauncherStatus).mockResolvedValue({
+      ...baseStatus,
+      detected_versions: [linuxVersion],
+    });
+    vi.mocked(launcher.getProfileDetail).mockResolvedValue({
+      profile: (await launcher.listProfiles())[0],
+      packs: [],
+      conflicts: {
+        has_errors: false,
+        duplicate_uuids: [],
+        missing_manifest_dependencies: [],
+        missing_project_dependencies: [],
+      },
+      target_version: linuxVersion,
+      target_com_mojang: linuxVersion.com_mojang_dir,
+    });
+
+    const bridge = new TauriPlatformBridge('linux', launcher);
+    window.history.replaceState(null, '', '/settings');
+
+    render(<App bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Linux WineGDK Engine' })).toBeInTheDocument();
+      expect(screen.getByText('Setup Required')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Install Linux Engine' }));
+    await waitFor(() => {
+      expect(launcher.setupLinuxEngine).toHaveBeenCalled();
+      expect(screen.getByText('Engine Ready')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign In Microsoft Store (Xodus)' }));
+    await waitFor(() => {
+      expect(launcher.startXodusLogin).toHaveBeenCalled();
+      expect(screen.getByText('Signed In')).toBeInTheDocument();
+    });
+
+    const launcherNav = screen.getByRole('navigation', { name: 'Primary Navigation' });
+    fireEvent.click(within(launcherNav).getByRole('link', { name: 'Instances' }));
+    await waitFor(() => {
+      expect(screen.getByText('WINEGDK')).toBeInTheDocument();
     });
   });
 });
