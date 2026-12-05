@@ -668,6 +668,8 @@ export function ProjectPage({
     </div>
   );
 
+  const isLauncherMode = capabilities.canManageProfiles && Boolean(bridge.launcher);
+
   const openDownloadModal = () => {
     const defaultBedrock = allGameVersions[0] ?? "all";
     setDownloadBedrockVersion(defaultBedrock);
@@ -675,7 +677,32 @@ export function ProjectPage({
     setSelectedMatchedVersionId("");
     setInstallFeedback(null);
     setDownloadModalOpen(true);
-    if (capabilities.canManageProfiles && bridge.launcher) {
+    if (isLauncherMode && bridge.launcher) {
+      void bridge.launcher
+        .listProfiles()
+        .then((profs) => {
+          setLauncherProfiles(profs);
+          if (profs.length > 0 && !selectedInstallProfileId) {
+            const preferred =
+              activeProfileId && profs.some((p) => p.id === activeProfileId)
+                ? activeProfileId
+                : profs[0].id;
+            setSelectedInstallProfileId(preferred);
+          }
+        })
+        .catch(() => {
+          setLauncherProfiles([]);
+        });
+    }
+  };
+
+  const openInstallModalForVersion = (ver: ProjectVersionItem) => {
+    setDownloadBedrockVersion("all");
+    setDownloadChannel("all");
+    setSelectedMatchedVersionId(ver.id);
+    setInstallFeedback(null);
+    setDownloadModalOpen(true);
+    if (isLauncherMode && bridge.launcher) {
       void bridge.launcher
         .listProfiles()
         .then((profs) => {
@@ -711,6 +738,7 @@ export function ProjectPage({
         version_id: ver.id,
         version_number: ver.version_number,
         icon_url: project.icon_url,
+        skin_model: project.project_type === "skins" ? skinModel : null,
         dependencies: ver.dependencies ?? [],
       });
       if (!projectRouteFetcher && project.status === "published") {
@@ -719,11 +747,11 @@ export function ProjectPage({
       const conflicts = await bridge.launcher.inspectProfileConflicts(selectedInstallProfileId);
       await refreshLauncher();
       const targetName =
-        launcherProfiles.find((p) => p.id === selectedInstallProfileId)?.name ?? "profile";
+        launcherProfiles.find((p) => p.id === selectedInstallProfileId)?.name ?? "instance";
       if (conflicts.duplicate_uuids.length > 0) {
         setInstallFeedback({
           tone: "warn",
-          text: `Installed to "${targetName}", but ${conflicts.duplicate_uuids.length} UUID conflict(s) were detected. Review in Bedrock Profiles before launching.`,
+          text: `Installed to "${targetName}", but ${conflicts.duplicate_uuids.length} UUID conflict(s) were detected. Review in Instances before launching.`,
         });
       } else if (
         conflicts.missing_manifest_dependencies.length > 0 ||
@@ -736,13 +764,16 @@ export function ProjectPage({
       } else {
         setInstallFeedback({
           tone: "ok",
-          text: `Verified SHA-256 & installed ${ver.version_number} into "${targetName}".`,
+          text:
+            project.project_type === "skins"
+              ? `Verified SHA-256 & packaged ${project.name} (${skinModel}) as a Bedrock skin pack in "${targetName}".`
+              : `Verified SHA-256 & installed ${ver.version_number} into "${targetName}".`,
         });
       }
     } catch (err) {
       setInstallFeedback({
         tone: "err",
-        text: err instanceof Error ? err.message : "Failed to install pack to profile.",
+        text: err instanceof Error ? err.message : "Failed to install pack to instance.",
       });
     } finally {
       setInstallingToProfile(false);
@@ -765,10 +796,14 @@ export function ProjectPage({
 
   return (
     <>
-      <div className="w-full space-y-5">
+      <div className="@container w-full space-y-4">
       {/* Sticky Compact Action Bar when scrolled past hero */}
       {showStickyBar && (
-        <div className="sticky top-2 z-20 mc-panel flex items-center justify-between gap-2.5 px-3.5 py-2 shadow-xl md:top-16 md:px-4 md:py-2.5">
+        <div
+          className={`sticky top-2 z-20 mc-panel flex items-center justify-between gap-2.5 px-3.5 py-2 shadow-xl ${
+            isLauncherMode ? '' : 'md:top-16 md:px-4 md:py-2.5'
+          }`}
+        >
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             {project.icon_url ? (
               <img
@@ -820,7 +855,16 @@ export function ProjectPage({
               </button>
             )}
             {latestVersion &&
-              (typeCaps.supportsVersions ? (
+              (isLauncherMode ? (
+                <button
+                  type="button"
+                  onClick={openDownloadModal}
+                  className="mc-btn-accent cursor-pointer px-3.5 py-1.5 text-sm font-extrabold md:px-4"
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                  <span>Install</span>
+                </button>
+              ) : typeCaps.supportsVersions ? (
                 <button
                   type="button"
                   onClick={openDownloadModal}
@@ -852,24 +896,24 @@ export function ProjectPage({
       )}
 
       {/* Frost Cobalt Bedrock Hero Card */}
-      <header ref={heroRef} className="mc-panel p-5 sm:p-7">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-          <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start">
+      <header ref={heroRef} className="mc-panel p-4 @lg:p-6">
+        <div className="flex flex-col gap-4 @2xl:flex-row @2xl:items-start @2xl:justify-between">
+          <div className="flex min-w-0 flex-col gap-3.5 @md:flex-row @md:items-start">
             {project.icon_url ? (
               <img
                 src={project.icon_url}
                 alt={project.name}
-                className="mc-slot h-20 w-20 shrink-0 object-cover sm:h-24 sm:w-24"
+                className="mc-slot h-16 w-16 shrink-0 object-cover @lg:h-24 @lg:w-24"
               />
             ) : (
-              <div className="mc-slot flex h-20 w-20 shrink-0 items-center justify-center font-mono text-3xl font-black text-accent uppercase sm:h-24 sm:w-24">
+              <div className="mc-slot flex h-16 w-16 shrink-0 items-center justify-center font-mono text-2xl font-black text-accent uppercase @lg:h-24 @lg:w-24 @lg:text-3xl">
                 {project.name.slice(0, 2)}
               </div>
             )}
 
-            <div className="min-w-0 space-y-2.5">
+            <div className="min-w-0 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-2xl font-black tracking-tight text-main sm:text-3xl">
+                <h1 className="text-xl font-black tracking-tight text-main @lg:text-3xl">
                   {project.name}
                 </h1>
                 {project.status !== "published" && (
@@ -928,10 +972,19 @@ export function ProjectPage({
             </div>
           </div>
 
-          {/* Primary Actions: Download + Follow */}
+          {/* Primary Actions: Install (Launcher) / Download (Web) + Follow */}
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             {latestVersion &&
-              (typeCaps.supportsVersions ? (
+              (isLauncherMode ? (
+                <button
+                  type="button"
+                  onClick={openDownloadModal}
+                  className="mc-btn-accent cursor-pointer px-5 py-2.5 text-sm font-extrabold"
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                  <span>Install</span>
+                </button>
+              ) : typeCaps.supportsVersions ? (
                 <button
                   type="button"
                   onClick={openDownloadModal}
@@ -941,34 +994,22 @@ export function ProjectPage({
                   <span>Download</span>
                 </button>
               ) : (
-                <>
-                  <a
-                    href={latestVersion.file_url}
-                    download={latestVersion.file_name}
-                    onClick={(e) =>
-                      void handleDirectFileDownload(
-                        e,
-                        latestVersion.id,
-                        latestVersion.file_url,
-                        latestVersion.file_name,
-                      )
-                    }
-                    className="mc-btn-accent px-5 py-2.5 text-sm font-extrabold"
-                  >
-                    <Download className="h-4 w-4 shrink-0" />
-                    <span>Download</span>
-                  </a>
-                  {capabilities.canManageProfiles && bridge.launcher && (
-                    <button
-                      type="button"
-                      onClick={openDownloadModal}
-                      className="mc-btn cursor-pointer px-4 py-2.5 text-sm font-bold text-accent"
-                    >
-                      <Layers className="h-4 w-4 shrink-0" />
-                      <span>Install</span>
-                    </button>
-                  )}
-                </>
+                <a
+                  href={latestVersion.file_url}
+                  download={latestVersion.file_name}
+                  onClick={(e) =>
+                    void handleDirectFileDownload(
+                      e,
+                      latestVersion.id,
+                      latestVersion.file_url,
+                      latestVersion.file_name,
+                    )
+                  }
+                  className="mc-btn-accent px-5 py-2.5 text-sm font-extrabold"
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                  <span>Download</span>
+                </a>
               ))}
             {authStatus === "authenticated" && (
               <button
@@ -999,7 +1040,7 @@ export function ProjectPage({
       </header>
 
       {/* Main Two-Column Showcase-First Body + Right Rail */}
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_310px]">
+      <div className="grid gap-5 @3xl:grid-cols-[minmax(0,1fr)_300px]">
         {/* Left Content Column */}
         <div className="min-w-0 space-y-4">
           {/* Square Frost Cobalt OreUI Tab Bar (hidden for Skins since 3D Showcase is the sole main view) */}
@@ -1059,7 +1100,7 @@ export function ProjectPage({
           )}
 
           {activeTab === "description" && project.project_type === "skins" && (
-            <section className="mc-panel p-5 sm:p-6 space-y-4">
+            <section className="mc-panel p-4 @lg:p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
                 <h2 className="text-base font-black text-main">3D Skin Preview</h2>
                 <span className="font-mono text-xs text-muted">
@@ -1069,12 +1110,12 @@ export function ProjectPage({
 
               {latestVersion ? (
                 <>
-                  <div className="mc-slot flex items-center justify-center px-4 py-8">
+                  <div className="mc-slot flex items-center justify-center overflow-hidden px-3 py-4 @lg:px-4 @lg:py-8">
                     <Skin3DViewer
                       skinUrl={latestVersion.file_url}
                       alt={project.name}
-                      width={300}
-                      height={380}
+                      width={260}
+                      height={320}
                       interactive
                       slim={skinModel === "slim"}
                       showOuterLayer={showOuterLayer}
@@ -1246,17 +1287,28 @@ export function ProjectPage({
                               </span>
                             </div>
 
-                            <a
-                              href={ver.file_url}
-                              download={ver.file_name}
-                              onClick={(e) =>
-                                void handleDirectFileDownload(e, ver.id, ver.file_url, ver.file_name)
-                              }
-                              className="inline-flex shrink-0 items-center gap-1.5 font-mono text-sm font-bold text-accent hover:underline"
-                            >
-                              <Download className="h-4 w-4 shrink-0" />
-                              <span>Download</span>
-                            </a>
+                            {isLauncherMode ? (
+                              <button
+                                type="button"
+                                onClick={() => openInstallModalForVersion(ver)}
+                                className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 font-mono text-sm font-bold text-accent hover:underline"
+                              >
+                                <Download className="h-4 w-4 shrink-0" />
+                                <span>Install</span>
+                              </button>
+                            ) : (
+                              <a
+                                href={ver.file_url}
+                                download={ver.file_name}
+                                onClick={(e) =>
+                                  void handleDirectFileDownload(e, ver.id, ver.file_url, ver.file_name)
+                                }
+                                className="inline-flex shrink-0 items-center gap-1.5 font-mono text-sm font-bold text-accent hover:underline"
+                              >
+                                <Download className="h-4 w-4 shrink-0" />
+                                <span>Download</span>
+                              </a>
+                            )}
                           </div>
 
                           <div className="text-sm text-muted">
@@ -1290,7 +1342,7 @@ export function ProjectPage({
                 </div>
               ) : (
                 <section className="mc-panel">
-                  <div className="overflow-x-auto md:overflow-visible">
+                  <div className="overflow-x-auto">
                     <table className="w-full border-collapse text-left text-sm">
                       <thead>
                         <tr className="border-b-2 border-border bg-sidebar text-xs font-extrabold uppercase tracking-wider text-muted">
@@ -1442,23 +1494,35 @@ export function ProjectPage({
                                       <Copy className="h-3.5 w-3.5" />
                                     )}
                                   </button>
-                                  <a
-                                    href={ver.file_url}
-                                    download={ver.file_name}
-                                    onClick={(e) =>
-                                      void handleDirectFileDownload(
-                                        e,
-                                        ver.id,
-                                        ver.file_url,
-                                        ver.file_name,
-                                      )
-                                    }
-                                    title={`Download ${ver.file_name} (${formatBytes(ver.file_size)})`}
-                                    aria-label={`Download ${ver.version_number}`}
-                                    className="inline-flex items-center justify-center font-mono text-xs font-bold text-accent hover:underline"
-                                  >
-                                    <Download className="h-4 w-4" />
-                                  </a>
+                                  {isLauncherMode ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => openInstallModalForVersion(ver)}
+                                      title={`Install ${ver.file_name} (${formatBytes(ver.file_size)})`}
+                                      aria-label={`Install ${ver.version_number}`}
+                                      className="inline-flex cursor-pointer items-center justify-center font-mono text-xs font-bold text-accent hover:underline"
+                                    >
+                                      <Download className="h-4 w-4" />
+                                    </button>
+                                  ) : (
+                                    <a
+                                      href={ver.file_url}
+                                      download={ver.file_name}
+                                      onClick={(e) =>
+                                        void handleDirectFileDownload(
+                                          e,
+                                          ver.id,
+                                          ver.file_url,
+                                          ver.file_name,
+                                        )
+                                      }
+                                      title={`Download ${ver.file_name} (${formatBytes(ver.file_size)})`}
+                                      aria-label={`Download ${ver.version_number}`}
+                                      className="inline-flex items-center justify-center font-mono text-xs font-bold text-accent hover:underline"
+                                    >
+                                      <Download className="h-4 w-4" />
+                                    </a>
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -1754,7 +1818,7 @@ export function ProjectPage({
             aria-modal="true"
             aria-labelledby="download-modal-title"
             onClick={(e) => e.stopPropagation()}
-            className={`mc-panel w-full max-w-lg p-6 space-y-5 ${
+            className={`mc-panel max-h-[calc(100vh-2rem)] w-full max-w-lg overflow-y-auto p-5 sm:p-6 space-y-5 ${
               downloadModalClosing ? "mc-modal-panel-out" : "mc-modal-panel-in"
             }`}
           >
@@ -1765,7 +1829,7 @@ export function ProjectPage({
                   id="download-modal-title"
                   className="truncate text-xl font-black text-main"
                 >
-                  Download {project.name}
+                  {isLauncherMode ? `Install ${project.name}` : `Download ${project.name}`}
                 </h2>
               </div>
               <button
@@ -1779,42 +1843,44 @@ export function ProjectPage({
             </div>
 
             <div className="space-y-4">
-              <div
-                className={`grid gap-3 ${typeCaps.supportsChannels ? "sm:grid-cols-2" : ""}`}
-              >
-                <div>
-                  <SelectInput
-                    ariaLabel="Bedrock version"
-                    value={downloadBedrockVersion}
-                    options={[
-                      ...allGameVersions.map((gv) => ({
-                        value: gv,
-                        label: gv,
-                      })),
-                      { value: "all", label: "All Bedrock versions" },
-                    ]}
-                    onChange={(val) => {
-                      setDownloadBedrockVersion(val);
-                      setSelectedMatchedVersionId("");
-                    }}
-                  />
-                </div>
-                {typeCaps.supportsChannels && (
+              {typeCaps.supportsVersions && (
+                <div
+                  className={`grid gap-3 ${typeCaps.supportsChannels ? "sm:grid-cols-2" : ""}`}
+                >
                   <div>
                     <SelectInput
-                      ariaLabel="Release channel"
-                      value={downloadChannel}
-                      options={channelOptions}
+                      ariaLabel="Bedrock version"
+                      value={downloadBedrockVersion}
+                      options={[
+                        ...allGameVersions.map((gv) => ({
+                          value: gv,
+                          label: gv,
+                        })),
+                        { value: "all", label: "All Bedrock versions" },
+                      ]}
                       onChange={(val) => {
-                        setDownloadChannel(val);
+                        setDownloadBedrockVersion(val);
                         setSelectedMatchedVersionId("");
                       }}
                     />
                   </div>
-                )}
-              </div>
+                  {typeCaps.supportsChannels && (
+                    <div>
+                      <SelectInput
+                        ariaLabel="Release channel"
+                        value={downloadChannel}
+                        options={channelOptions}
+                        onChange={(val) => {
+                          setDownloadChannel(val);
+                          setSelectedMatchedVersionId("");
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
 
-              {downloadMatchedVersions.length > 1 && (
+              {typeCaps.supportsVersions && downloadMatchedVersions.length > 1 && (
                 <div>
                   <SelectInput
                     ariaLabel="Matching version"
@@ -1836,8 +1902,15 @@ export function ProjectPage({
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-base font-black text-main">
-                          {activeMatchedVersion.version_number}
+                          {project.project_type === "skins"
+                            ? activeMatchedVersion.file_name
+                            : activeMatchedVersion.version_number}
                         </span>
+                        {project.project_type === "skins" && (
+                          <span className="mc-slot px-2 py-0.5 font-mono text-[11px] font-bold text-logo-secondary uppercase">
+                            {skinModel}
+                          </span>
+                        )}
                         {typeCaps.supportsChannels && (
                           <span
                             className={`rounded-xs border px-2 py-0.5 font-mono text-[11px] font-bold uppercase ${
@@ -1855,23 +1928,25 @@ export function ProjectPage({
                       </div>
                     </div>
 
-                    <a
-                      href={activeMatchedVersion.file_url}
-                      download={activeMatchedVersion.file_name}
-                      onClick={(e) =>
-                        void handleDirectFileDownload(
-                          e,
-                          activeMatchedVersion.id,
-                          activeMatchedVersion.file_url,
-                          activeMatchedVersion.file_name,
-                        )
-                      }
-                      aria-label={`Download file ${activeMatchedVersion.version_number}`}
-                      title={activeMatchedVersion.file_name}
-                      className="mc-btn p-2.5 text-accent shrink-0"
-                    >
-                      <Download className="h-4 w-4" />
-                    </a>
+                    {!isLauncherMode && (
+                      <a
+                        href={activeMatchedVersion.file_url}
+                        download={activeMatchedVersion.file_name}
+                        onClick={(e) =>
+                          void handleDirectFileDownload(
+                            e,
+                            activeMatchedVersion.id,
+                            activeMatchedVersion.file_url,
+                            activeMatchedVersion.file_name,
+                          )
+                        }
+                        aria-label={`Download file ${activeMatchedVersion.version_number}`}
+                        title={activeMatchedVersion.file_name}
+                        className="mc-btn p-2.5 text-accent shrink-0"
+                      >
+                        <Download className="h-4 w-4" />
+                      </a>
+                    )}
                   </div>
 
                   {activeMatchedVersion.dependencies &&
@@ -1923,15 +1998,13 @@ export function ProjectPage({
               )}
 
               <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
-                {capabilities.canManageProfiles &&
-                  bridge.launcher &&
-                  activeMatchedVersion &&
-                  launcherProfiles.length > 0 && (
-                    <div className="w-full space-y-2.5 rounded-xs border-2 border-border bg-sidebar/60 p-3.5">
+                {isLauncherMode && activeMatchedVersion && (
+                  <div className="w-full space-y-2.5 rounded-xs border-2 border-border bg-sidebar/60 p-3.5">
+                    {launcherProfiles.length > 0 ? (
                       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                         <div className="flex-1">
                           <SelectInput
-                            ariaLabel="Target Bedrock profile"
+                            ariaLabel="Target Bedrock instance"
                             value={selectedInstallProfileId}
                             options={launcherProfiles.map((prof) => ({
                               value: prof.id,
@@ -1946,33 +2019,47 @@ export function ProjectPage({
                           onClick={() => void handleInstallToProfile(activeMatchedVersion)}
                           className="mc-btn-accent cursor-pointer px-4 py-2 text-sm font-extrabold disabled:opacity-60"
                         >
-                          {installingToProfile ? "Verifying & Installing..." : "Install to Profile"}
+                          {installingToProfile
+                            ? "Verifying & Installing..."
+                            : "Install to Instance"}
                         </button>
                       </div>
-
-                      {installFeedback && (
-                        <div
-                          role={installFeedback.tone === "err" ? "alert" : "status"}
-                          className={`rounded-xs border px-3 py-2 text-xs ${
-                            installFeedback.tone === "err"
-                              ? "border-status-err/45 bg-status-err/10 text-status-err"
-                              : installFeedback.tone === "warn"
-                                ? "border-status-exp/45 bg-status-exp/10 text-status-exp"
-                                : "border-status-ok/45 bg-status-ok/10 text-status-ok"
-                          }`}
+                    ) : (
+                      <div className="flex items-center justify-between gap-2 text-xs text-muted">
+                        <span>Create an Instance first to install content.</span>
+                        <Link
+                          to="/instances"
+                          onClick={closeDownloadModal}
+                          className="mc-btn-accent px-3 py-1.5 text-xs font-extrabold uppercase"
                         >
-                          {installFeedback.text}{" "}
-                          <Link
-                            to="/instances"
-                            onClick={closeDownloadModal}
-                            className="font-bold underline"
-                          >
-                            Open Instances
-                          </Link>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                          Create Instance
+                        </Link>
+                      </div>
+                    )}
+
+                    {installFeedback && (
+                      <div
+                        role={installFeedback.tone === "err" ? "alert" : "status"}
+                        className={`rounded-xs border px-3 py-2 text-xs ${
+                          installFeedback.tone === "err"
+                            ? "border-status-err/45 bg-status-err/10 text-status-err"
+                            : installFeedback.tone === "warn"
+                              ? "border-status-exp/45 bg-status-exp/10 text-status-exp"
+                              : "border-status-ok/45 bg-status-ok/10 text-status-ok"
+                        }`}
+                      >
+                        {installFeedback.text}{" "}
+                        <Link
+                          to="/instances"
+                          onClick={closeDownloadModal}
+                          className="font-bold underline"
+                        >
+                          Open Instances
+                        </Link>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <button
                   type="button"
@@ -1981,7 +2068,7 @@ export function ProjectPage({
                 >
                   Close
                 </button>
-                {activeMatchedVersion && (
+                {!isLauncherMode && activeMatchedVersion && (
                   <a
                     href={activeMatchedVersion.file_url}
                     download={activeMatchedVersion.file_name}

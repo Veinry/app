@@ -316,18 +316,18 @@ export function DiscoverPage({
   const projects = data?.projects ?? [];
 
   return (
-    <div className="w-full space-y-5">
+    <div className="@container w-full space-y-4">
       {capabilities.canManageProfiles && activeProfile && (
-        <div className="mc-panel-muted flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-status-ok" />
+        <div className="mc-panel-muted flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-xs">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-status-ok" />
             <span className="text-muted">Installing packs into:</span>
-            <span className="font-bold text-main">{activeProfile.name}</span>
-            <span className="mc-slot px-1.5 py-0.5 font-mono text-[10px] font-bold text-logo-secondary">
+            <span className="truncate font-bold text-main">{activeProfile.name}</span>
+            <span className="mc-slot shrink-0 px-1.5 py-0.5 font-mono text-[10px] font-bold text-logo-secondary">
               v{activeProfile.bedrock_version}
             </span>
           </div>
-          <Link to="/instances" className="font-mono font-bold text-accent hover:underline">
+          <Link to="/instances" className="shrink-0 font-mono font-bold text-accent hover:underline">
             Switch Instance →
           </Link>
         </div>
@@ -336,7 +336,7 @@ export function DiscoverPage({
       {/* Bedrock Content-Type Quick Switcher */}
       <nav
         aria-label="Bedrock content types"
-        className="flex items-center gap-2 overflow-x-auto pb-1"
+        className="flex items-center gap-1.5 overflow-x-auto pb-1"
       >
         {DISCOVER_CATEGORIES.map((cat) => {
           const active = cat.slug === projectType;
@@ -344,7 +344,7 @@ export function DiscoverPage({
             <Link
               key={cat.slug}
               to={`/discover/${cat.slug}`}
-              className={`inline-flex shrink-0 items-center rounded-xs border-2 px-3.5 py-2 text-sm font-bold transition ${
+              className={`inline-flex shrink-0 items-center rounded-xs border-2 px-3 py-1.5 text-xs @lg:px-3.5 @lg:py-2 @lg:text-sm font-bold transition ${
                 active
                   ? 'border-accent bg-accent/15 text-accent'
                   : 'border-border bg-sidebar text-muted hover:border-border hover:bg-surface/70 hover:text-main'
@@ -356,9 +356,9 @@ export function DiscoverPage({
         })}
       </nav>
 
-      <div className="grid w-full gap-6 md:grid-cols-[260px_minmax(0,1fr)]">
-        {/* Mobile Filters Toggle */}
-        <div className="flex items-center justify-between md:hidden">
+      <div className="grid w-full gap-5 @3xl:grid-cols-[240px_minmax(0,1fr)]">
+        {/* Compact / Narrow-Container Filters Toggle */}
+        <div className="flex items-center justify-between @3xl:hidden">
           <button
             type="button"
             onClick={() => setMobileFiltersOpen((v) => !v)}
@@ -388,7 +388,7 @@ export function DiscoverPage({
         <aside
           aria-label="Discover Filters"
           className={`h-fit space-y-3 ${
-            mobileFiltersOpen ? 'block' : 'hidden md:block'
+            mobileFiltersOpen ? 'block' : 'hidden @3xl:block'
           }`}
         >
           {hasActiveFilters && (
@@ -550,19 +550,19 @@ export function DiscoverPage({
         </aside>
 
         {/* Main Results Area */}
-        <div className="min-w-0 space-y-5">
-          <section className="mc-panel p-6 space-y-4">
+        <div className="min-w-0 space-y-4">
+          <section className="mc-panel p-4 @lg:p-6 space-y-3.5">
             <div>
-              <h1 className="text-2xl font-black text-main">
+              <h1 className="text-xl @lg:text-2xl font-black text-main">
                 {singleSelectedCategoryName
                   ? `${singleSelectedCategoryName} - ${categoryMeta?.label ?? projectType}`
                   : (categoryMeta?.label ?? projectType)}
               </h1>
-              <p className="mt-1 text-base text-muted">{categoryMeta?.desc}</p>
+              <p className="mt-1 text-sm @lg:text-base text-muted">{categoryMeta?.desc}</p>
             </div>
 
             {/* Search + Sort by + View Toggle */}
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+            <div className="flex flex-col gap-2.5 @2xl:flex-row @2xl:items-center">
               <form noValidate onSubmit={handleSearchSubmit} className="flex min-w-0 flex-1 gap-2">
                 <div className="relative min-w-0 flex-1">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
@@ -572,19 +572,19 @@ export function DiscoverPage({
                     value={searchInput}
                     onChange={(e) => setSearchInput(e.target.value)}
                     placeholder={`Search ${categoryMeta?.label.toLowerCase() ?? projectType}...`}
-                    className="mc-input w-full min-w-0 py-2 pl-9 pr-3 text-base placeholder:text-muted/60"
+                    className="mc-input w-full min-w-0 py-2 pl-9 pr-3 text-sm @lg:text-base placeholder:text-muted/60"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="mc-btn-accent cursor-pointer px-4 py-2 text-sm font-bold shrink-0"
+                  className="mc-btn-accent cursor-pointer px-3.5 py-2 text-sm font-bold shrink-0"
                 >
                   Search
                 </button>
               </form>
 
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <div className="w-48 sm:w-52">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="min-w-0 flex-1 @lg:w-48 @lg:flex-none">
                   <SelectInput
                     ariaLabel="Sort by"
                     value={sort}
@@ -734,7 +734,7 @@ export function DiscoverPage({
             )}
           </div>
         ) : isSkinsDiscover ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 grid-cols-1 @md:grid-cols-2 @3xl:grid-cols-3">
             {projects.map((proj) => (
               <Link
                 key={proj.id}
@@ -742,23 +742,23 @@ export function DiscoverPage({
                 className="mc-panel group flex flex-col justify-between overflow-hidden transition hover:border-accent/70"
               >
                 {/* Full-width Large 3D Skin Showcase Stage */}
-                <div className="flex h-72 w-full items-center justify-center border-b-2 border-border bg-icon-bg px-3 py-4 transition group-hover:bg-icon-bg/80">
+                <div className="flex h-56 @lg:h-72 w-full items-center justify-center overflow-hidden border-b-2 border-border bg-icon-bg px-3 py-3 transition group-hover:bg-icon-bg/80">
                   {proj.skin_url ? (
                     <Skin3DViewer
                       skinUrl={proj.skin_url}
                       alt={proj.name}
-                      width={210}
-                      height={264}
+                      width={190}
+                      height={224}
                     />
                   ) : proj.icon_url ? (
                     <img
                       src={proj.icon_url}
                       alt={proj.name}
                       style={{ imageRendering: 'pixelated' }}
-                      className="h-40 w-40 object-contain"
+                      className="h-36 w-36 object-contain"
                     />
                   ) : (
-                    <div className="flex h-40 items-center justify-center font-mono text-3xl font-black text-accent uppercase">
+                    <div className="flex h-36 items-center justify-center font-mono text-3xl font-black text-accent uppercase">
                       {proj.name.slice(0, 2)}
                     </div>
                   )}
@@ -819,7 +819,7 @@ export function DiscoverPage({
         ) : (
           <div
             className={
-              viewMode === 'grid' ? 'grid gap-4 md:grid-cols-2' : 'space-y-3'
+              viewMode === 'grid' ? 'grid gap-4 grid-cols-1 @lg:grid-cols-2' : 'space-y-3'
             }
           >
             {projects.map((proj) =>
@@ -827,11 +827,11 @@ export function DiscoverPage({
                 <Link
                   key={proj.id}
                   to={`/${proj.project_type}/${proj.slug}`}
-                  className="mc-panel flex flex-col gap-3 p-4 transition hover:border-accent/70 sm:flex-row sm:items-stretch sm:justify-between sm:gap-5"
+                  className="mc-panel flex flex-col gap-3 p-3.5 @lg:p-4 transition hover:border-accent/70 @lg:flex-row @lg:items-stretch @lg:justify-between @lg:gap-5"
                 >
-                  <div className="flex min-w-0 flex-1 items-start gap-4">
+                  <div className="flex min-w-0 flex-1 items-start gap-3 @lg:gap-4">
                     {proj.project_type === 'skins' && proj.skin_url ? (
-                      <div className="mc-slot flex h-24 w-20 shrink-0 items-center justify-center p-1 sm:h-24 sm:w-[88px]">
+                      <div className="mc-slot flex h-20 w-16 shrink-0 items-center justify-center p-1 @lg:h-24 @lg:w-[88px]">
                         <Skin3DViewer
                           skinUrl={proj.skin_url}
                           alt={proj.name}
@@ -843,10 +843,10 @@ export function DiscoverPage({
                       <img
                         src={proj.icon_url}
                         alt={proj.name}
-                        className="mc-slot h-20 w-20 shrink-0 object-cover sm:h-[88px] sm:w-[88px]"
+                        className="mc-slot h-16 w-16 shrink-0 object-cover @lg:h-[88px] @lg:w-[88px]"
                       />
                     ) : (
-                      <div className="mc-slot flex h-20 w-20 shrink-0 items-center justify-center font-mono text-xl font-black text-accent uppercase sm:h-[88px] sm:w-[88px]">
+                      <div className="mc-slot flex h-16 w-16 shrink-0 items-center justify-center font-mono text-lg font-black text-accent uppercase @lg:h-[88px] @lg:w-[88px]">
                         {proj.name.slice(0, 2)}
                       </div>
                     )}
@@ -854,10 +854,10 @@ export function DiscoverPage({
                     <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                          <h2 className="truncate text-lg font-extrabold text-main">{proj.name}</h2>
-                          <span className="text-sm text-muted">by {proj.owner_name}</span>
+                          <h2 className="truncate text-base @lg:text-lg font-extrabold text-main">{proj.name}</h2>
+                          <span className="text-xs @lg:text-sm text-muted">by {proj.owner_name}</span>
                         </div>
-                        <p className="line-clamp-2 text-sm leading-relaxed text-muted">
+                        <p className="line-clamp-2 text-xs @lg:text-sm leading-relaxed text-muted">
                           {proj.summary}
                         </p>
                       </div>
@@ -881,7 +881,7 @@ export function DiscoverPage({
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 flex-row items-center justify-between gap-4 border-t border-border pt-2.5 text-sm text-muted sm:flex-col sm:items-end sm:justify-start sm:gap-2 sm:border-t-0 sm:pt-0 sm:text-right">
+                  <div className="flex shrink-0 flex-row items-center justify-between gap-4 border-t border-border pt-2 text-xs @lg:text-sm text-muted @lg:flex-col @lg:items-end @lg:justify-start @lg:gap-2 @lg:border-t-0 @lg:pt-0 @lg:text-right">
                     <div className="flex items-center gap-4 font-mono text-sm font-bold text-main">
                       <span
                         className="inline-flex items-center gap-1.5"

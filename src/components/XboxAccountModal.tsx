@@ -102,7 +102,7 @@ export function XboxAccountModal({
         aria-modal="true"
         aria-label="Minecraft and Xbox Live Account"
         onClick={(e) => e.stopPropagation()}
-        className="mc-panel w-full max-w-md p-6 space-y-5"
+        className="mc-panel max-h-[calc(100vh-2rem)] w-full max-w-md overflow-y-auto p-6 space-y-5"
       >
         <div className="flex items-center justify-between border-b-2 border-border pb-3">
           <div className="flex items-center gap-2.5">
