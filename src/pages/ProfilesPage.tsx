@@ -472,6 +472,16 @@ export function ProfilesPage({
   const handleLaunchInstance = async (profileId: string) => {
     const activeAcc = status?.active_xbox_account ?? xboxAccounts.find((a) => a.is_active) ?? null;
     const hasLinuxStoreAuth = Boolean(linuxEngineStatus?.xodus_authenticated);
+    const targetProf = profiles.find((p) => p.id === profileId) ?? null;
+    const hasInstalledVersion = Boolean(
+      targetProf &&
+        versions.some(
+          (v) =>
+            (targetProf.version_id && v.id === targetProf.version_id) ||
+            v.version === targetProf.bedrock_version,
+        ),
+    );
+
     if (
       capabilities.platform !== 'windows' &&
       !hasLinuxStoreAuth &&
@@ -479,11 +489,25 @@ export function ProfilesPage({
     ) {
       setNotice({
         tone: 'err',
-        text: 'Microsoft / Xbox Live sign-in (or Xodus Store sign-in in Settings) is required to launch on Linux.',
+        text: 'Microsoft sign-in is required to launch on Linux.',
       });
       setXboxModalOpen(true);
       return;
     }
+
+    if (
+      capabilities.platform === 'windows' &&
+      !hasInstalledVersion &&
+      (!activeAcc || !activeAcc.has_oauth_session)
+    ) {
+      setNotice({
+        tone: 'err',
+        text: `Microsoft sign-in is required to download Bedrock ${targetProf?.bedrock_version ?? ''}.`,
+      });
+      setXboxModalOpen(true);
+      return;
+    }
+
     setBusyAction(`launch:${profileId}`);
     try {
       await launchActiveProfile(profileId);

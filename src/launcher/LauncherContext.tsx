@@ -57,6 +57,20 @@ function formatMb(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function inferBedrockChannel(version: string, versionId?: string | null): 'release' | 'preview' {
+  if (versionId?.toLowerCase().includes('preview')) {
+    return 'preview';
+  }
+  const parts = version.split('.').map((p) => Number.parseInt(p, 10));
+  if (parts.length >= 3 && Number.isFinite(parts[0]) && parts[0] >= 26) {
+    return 'preview';
+  }
+  if (parts.length >= 4 && parts[0] === 1) {
+    return 'preview';
+  }
+  return 'release';
+}
+
 export interface LauncherContextValue {
   isLauncherReady: boolean;
   status: LauncherStatus | null;
@@ -419,6 +433,54 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       setBusyAction(`launch:${targetId}`);
       setGameStates((prev) => ({ ...prev, [targetId]: 'launching' }));
       try {
+        const targetProfile = profiles.find((p) => p.id === targetId) ?? null;
+        const hasInstalledVersion = Boolean(
+          targetProfile &&
+            versions.some(
+              (v) =>
+                (targetProfile.version_id && v.id === targetProfile.version_id) ||
+                v.version === targetProfile.bedrock_version,
+            ),
+        );
+
+        if (!hasInstalledVersion && targetProfile) {
+          if (capabilities.platform === 'linux' && linuxEngineStatus && !linuxEngineStatus.ready) {
+            throw new Error(
+              'Linux WineGDK engine is not installed yet. Open Settings -> Linux WineGDK Engine and click Install Linux Engine first.',
+            );
+          }
+
+          const channel = inferBedrockChannel(
+            targetProfile.bedrock_version,
+            targetProfile.version_id,
+          );
+          const versionLabel = `${channel === 'preview' ? 'Preview ' : ''}${targetProfile.bedrock_version}`;
+          setProvisioningInstances((prev) => ({
+            ...prev,
+            [targetId]: {
+              instanceName: targetProfile.name,
+              version: targetProfile.bedrock_version,
+              channel,
+              stage: 'resolving',
+              percent: null,
+              message: `Downloading ${versionLabel} before launch...`,
+            },
+          }));
+          try {
+            const dl = await launcher.downloadBedrockVersion({
+              version: targetProfile.bedrock_version,
+              channel,
+            });
+            await launcher.updateProfile(targetId, { version_id: dl.id });
+          } finally {
+            setProvisioningInstances((prev) => {
+              const next = { ...prev };
+              delete next[targetId];
+              return next;
+            });
+          }
+        }
+
         const res = await launcher.launchProfile(targetId);
         setActiveProfileId(targetId);
         setGameStates((prev) => ({
@@ -444,7 +506,16 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         setBusyAction(null);
       }
     },
-    [activeProfile?.id, launcher, refreshLauncher, setActiveProfileId],
+    [
+      activeProfile?.id,
+      capabilities.platform,
+      launcher,
+      linuxEngineStatus,
+      profiles,
+      refreshLauncher,
+      setActiveProfileId,
+      versions,
+    ],
   );
 
   const value = useMemo<LauncherContextValue>(

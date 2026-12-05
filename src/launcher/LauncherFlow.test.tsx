@@ -1022,4 +1022,52 @@ describe('Veinry Desktop Launcher (Profiles, Multi-Version, Xbox Auth, Install-t
       expect(screen.getByText('WINEGDK')).toBeInTheDocument();
     });
   });
+
+  it('auto-downloads missing Bedrock version when clicking Play on Default Bedrock instance', async () => {
+    const launcher = createMockLauncherBridge();
+    const baseStatus = await launcher.getLauncherStatus();
+    const defaultProfile = (await launcher.listProfiles())[0];
+    vi.mocked(launcher.getLauncherStatus).mockResolvedValue({
+      ...baseStatus,
+      detected_versions: [],
+    });
+    vi.mocked(launcher.listProfiles).mockResolvedValue([
+      { ...defaultProfile, version_id: null },
+    ]);
+    vi.mocked(launcher.getLinuxEngineStatus!).mockResolvedValue({
+      supported: true,
+      ready: true,
+      engine_dir: '/home/test/.local/share/Veinry/linux-engine',
+      winegdk_installed: true,
+      winegdk_rev: 'wow64-archs-native29',
+      xodus_installed: true,
+      xodus_rev: '64d39eb87a56-p15',
+      xodus_authenticated: true,
+      gdk_deps_installed: true,
+      prefix_dir: '/home/test/.local/share/Veinry/linux-engine/compatdata/pfx',
+      com_mojang_dir:
+        '/home/test/.local/share/Veinry/linux-engine/compatdata/pfx/drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang',
+      missing_components: [],
+    });
+
+    const bridge = new TauriPlatformBridge('linux', launcher);
+    window.history.replaceState(null, '', '/instances');
+
+    render(<App bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Play Bedrock' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play Bedrock' }));
+
+    await waitFor(() => {
+      expect(launcher.downloadBedrockVersion).toHaveBeenCalledWith({
+        version: '26.65',
+        channel: 'release',
+      });
+      expect(launcher.updateProfile).toHaveBeenCalledWith('prof-1', { version_id: 'dl-26.65' });
+      expect(launcher.launchProfile).toHaveBeenCalledWith('prof-1');
+    });
+  });
 });
