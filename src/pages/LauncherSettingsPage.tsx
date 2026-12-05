@@ -34,7 +34,7 @@ import type {
 } from '../platform/types';
 import { Link, useRouter } from '../router/Router';
 
-function runtimeBadgeLabel(kind: BedrockRuntimeKind): string {
+function runtimeBadgeLabel(kind: BedrockRuntimeKind | string): string {
   switch (kind) {
     case 'gdk':
       return 'GDK';
@@ -46,6 +46,8 @@ function runtimeBadgeLabel(kind: BedrockRuntimeKind): string {
       return 'WINEGDK';
     case 'linux_mcpelauncher':
       return 'LINUX';
+    default:
+      return String(kind || '').trim().toUpperCase();
   }
 }
 

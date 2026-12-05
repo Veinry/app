@@ -152,7 +152,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function runtimeBadgeLabel(kind: BedrockRuntimeKind): string {
+function runtimeBadgeLabel(kind: BedrockRuntimeKind | string): string {
   switch (kind) {
     case 'gdk':
       return 'GDK';
@@ -164,6 +164,8 @@ function runtimeBadgeLabel(kind: BedrockRuntimeKind): string {
       return 'WINEGDK';
     case 'linux_mcpelauncher':
       return 'LINUX';
+    default:
+      return String(kind || '').trim().toUpperCase();
   }
 }
 
@@ -827,11 +829,17 @@ export function ProfilesPage({
                         <span className="mc-slot px-2 py-0.5 font-mono text-[11px] font-bold text-logo-secondary">
                           v{selectedSummary.bedrock_version}
                         </span>
-                        {detailMatchesSelected && profileDetail?.target_version && (
-                          <span className="mc-slot px-2 py-0.5 font-mono text-[11px] font-bold text-accent">
-                            {runtimeBadgeLabel(profileDetail.target_version.runtime_kind)}
-                          </span>
-                        )}
+                        {(() => {
+                          const badge =
+                            detailMatchesSelected && profileDetail?.target_version
+                              ? runtimeBadgeLabel(profileDetail.target_version.runtime_kind)
+                              : '';
+                          return badge ? (
+                            <span className="mc-slot px-2 py-0.5 font-mono text-[11px] font-bold text-accent">
+                              {badge}
+                            </span>
+                          ) : null;
+                        })()}
                         {gameStates[selectedSummary.id] === 'running' && (
                           <span className="mc-slot inline-flex items-center gap-1.5 border-status-ok/60 px-2 py-0.5 font-mono text-[11px] font-bold text-status-ok">
                             <span className="h-2 w-2 rounded-full bg-status-ok animate-pulse" />

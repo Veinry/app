@@ -1149,12 +1149,20 @@ pub fn scan_linux_bedrock_versions(
                         } else {
                             normalize_windows_bedrock_version(&raw_version)
                         };
-                        let id = format!(
-                            "{}-winegdk-{}-{}",
-                            if is_system { "sys" } else { "dl" },
-                            if is_preview { "preview" } else { "release" },
-                            norm_version
-                        );
+                        let id = if is_system {
+                            format!(
+                                "sys-winegdk-{}-{}",
+                                if is_preview { "preview" } else { "release" },
+                                norm_version
+                            )
+                        } else {
+                            format!(
+                                "dl-linux-{}-{}",
+                                if is_preview { "preview" } else { "release" },
+                                norm_version
+                            )
+                        };
+                        let resolved_source = if is_system { source } else { "downloaded" };
                         let label = if is_preview {
                             format!("Minecraft Preview {norm_version} (WineGDK)")
                         } else {
@@ -1170,7 +1178,7 @@ pub fn scan_linux_bedrock_versions(
                             Some(&exe.to_string_lossy()),
                             Some(&com_mojang),
                             is_system,
-                            source,
+                            resolved_source,
                         )?;
                         keep_ids.push(id);
                     }
@@ -1234,10 +1242,51 @@ fn ensure_cryptbase_in_prefix(data_dir: &Path) {
     }
 }
 
+fn detect_active_refresh_hz() -> Option<f64> {
+    let out = Command::new("xrandr").arg("--query").output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut best: Option<f64> = None;
+    for line in text.lines() {
+        for token in line.split_whitespace() {
+            if !token.contains('*') {
+                continue;
+            }
+            let num_str: String = token
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || *c == '.')
+                .collect();
+            if let Ok(hz) = num_str.parse::<f64>()
+                && hz >= 30.0
+                && hz <= 1000.0
+            {
+                best = Some(best.map_or(hz, |b| b.max(hz)));
+            }
+        }
+    }
+    best
+}
+
+fn paced_vkd3d_frame_rate(has_wayland: bool) -> Option<String> {
+    if !has_wayland {
+        return None;
+    }
+    let hz = detect_active_refresh_hz()?;
+    let paced = ((hz * 0.998) * 100.0).floor() / 100.0;
+    if paced >= 30.0 {
+        Some(format!("{paced:.2}"))
+    } else {
+        None
+    }
+}
+
 fn ensure_linux_launch_registry_prereqs(
     data_dir: &Path,
     has_gameinput: bool,
     xodus_authed: bool,
+    vkd3d_frame_rate: Option<&str>,
 ) {
     let pfx = linux_prefix_dir(data_dir);
     let mut reg = super::linux_gameinput::build_gameinput_and_hidraw_reg_entries(has_gameinput);
@@ -1253,7 +1302,19 @@ fn ensure_linux_launch_registry_prereqs(
         );
     }
 
-    let stamp_path = pfx.join(".veinry-launch-reg-v2.stamp");
+    if let Some(fps) = vkd3d_frame_rate {
+        reg.push_str(&format!(
+            "[HKEY_CURRENT_USER\\Environment]\r\n\
+             \"VKD3D_FRAME_RATE\"=\"{fps}\"\r\n\r\n"
+        ));
+    } else {
+        reg.push_str(
+            "[HKEY_CURRENT_USER\\Environment]\r\n\
+             \"VKD3D_FRAME_RATE\"=-\r\n\r\n",
+        );
+    }
+
+    let stamp_path = pfx.join(".veinry-launch-reg-v3.stamp");
     let reg_hash = hex::encode(Sha256::digest(reg.as_bytes()));
     if std::fs::read_to_string(&stamp_path)
         .is_ok_and(|s| s.trim() == reg_hash)
@@ -1367,11 +1428,26 @@ pub fn launch_linux_runtime(
     let _ = install_gdk_deps_to_game_dir(&install_dir, d_dir);
 
     let pfx = linux_prefix_dir(d_dir);
+    let has_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+    let vkd3d_frame_rate = paced_vkd3d_frame_rate(has_wayland);
     ensure_cryptbase_in_prefix(d_dir);
     let has_gameinput = super::linux_gameinput::install_gameinput_from_msi(&pfx, &install_dir)
         .unwrap_or(false);
     let xodus_authed = is_xodus_authenticated(d_dir);
-    ensure_linux_launch_registry_prereqs(d_dir, has_gameinput, xodus_authed);
+    ensure_linux_launch_registry_prereqs(
+        d_dir,
+        has_gameinput,
+        xodus_authed,
+        vkd3d_frame_rate.as_deref(),
+    );
+
+    let graphics_cache = linux_engine_root(d_dir).join("graphics-cache");
+    let _ = std::fs::create_dir_all(&graphics_cache);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&graphics_cache, std::fs::Permissions::from_mode(0o700));
+    }
 
     let preauth_file = super::linux_preauth::preauth_device_json_path(d_dir);
     let preauth_win_path = preauth_file.is_file().then(|| {
@@ -1393,7 +1469,6 @@ pub fn launch_linux_runtime(
         overrides.push("gameinput=d");
     }
     let dll_overrides = overrides.join(";");
-    let has_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
 
     let (mut cmd, launched_cmd_desc) = if exe_is_encrypted(&exe_path) {
         let bin = xodus_bin_path(d_dir);
@@ -1511,9 +1586,14 @@ pub fn launch_linux_runtime(
             .env("PROTON_USE_WOW64", "1")
             .env("PROTON_ENABLE_WAYLAND", "0")
             .env("PROTON_PREFER_SDL", "1")
+            .env("PROTON_LOG", "0")
+            .env("WINEFSYNC", "1")
             .env("STEAM_COMPAT_DATA_PATH", &compat)
             .env("STEAM_COMPAT_CLIENT_INSTALL_PATH", &steamcompat)
             .env("VKD3D_CONFIG", "force_raw_va_cbv")
+            .env("VKD3D_DEBUG", "none")
+            .env("VKD3D_SHADER_CACHE_PATH", &graphics_cache)
+            .env("DXVK_SHADER_CACHE_PATH", &graphics_cache)
             .env("WINEDLLOVERRIDES", &dll_overrides)
             .env("WINEDEBUG", "-all")
             .env("MICROSOFT_WINDOWSAPPRUNTIME_BOOTSTRAP_INITIALIZE_SHOWUI", "0")
@@ -1538,6 +1618,11 @@ pub fn launch_linux_runtime(
         let mut c = build_winegdk_command(d_dir, &[exe_path.to_string_lossy().to_string()])?;
         c.env("PROTON_ENABLE_WAYLAND", "0")
             .env("PROTON_PREFER_SDL", "1")
+            .env("PROTON_LOG", "0")
+            .env("WINEFSYNC", "1")
+            .env("VKD3D_DEBUG", "none")
+            .env("VKD3D_SHADER_CACHE_PATH", &graphics_cache)
+            .env("DXVK_SHADER_CACHE_PATH", &graphics_cache)
             .env("WINEDLLOVERRIDES", &dll_overrides)
             .env("WINEDEBUG", "-all");
         if has_wayland {
