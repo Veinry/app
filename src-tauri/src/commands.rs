@@ -7,7 +7,7 @@ use crate::{
     LauncherState, bedrock, discord_rpc,
     error::LauncherError,
     models::{
-        AppInfo, BedrockInstallation, BedrockRuntimeKind, BedrockVersionCatalog,
+        AppInfo, BedrockInstallation, BedrockVersionCatalog,
         CacheCleanupResult, CreateProfileInput, DiscordRpcStatus, DownloadBedrockVersionInput,
         DownloadInstallRequest, LaunchProfileResult, LauncherPreferences, LauncherStatus,
         LinuxEngineStatus, LocalPack, ProfileConflictReport, ProfileDetail, ProfileSummary,
@@ -43,6 +43,18 @@ pub fn get_launcher_status(state: State<'_, LauncherState>) -> Result<LauncherSt
     let active_version = detected_versions.iter().find(|v| v.is_active).or(detected_versions.first());
     let active_com_mojang =
         bedrock::resolve_com_mojang_for_version_in_data_dir(active_version, Some(&state.data_dir))
+            .or_else(|| {
+                let profiles = state.db.list_profiles().ok()?;
+                let target = active_profile_id
+                    .as_deref()
+                    .and_then(|pid| profiles.iter().find(|p| p.id == pid))
+                    .or_else(|| profiles.first())?;
+                (!target.instance_dir.is_empty()).then(|| {
+                    PathBuf::from(&target.instance_dir)
+                        .join("games")
+                        .join("com.mojang")
+                })
+            })
             .map(|p| p.to_string_lossy().to_string());
 
     Ok(LauncherStatus {
@@ -63,25 +75,7 @@ pub fn scan_bedrock_versions(
     #[cfg(target_os = "android")]
     {
         let mut keep_ids = Vec::new();
-        if let Some(mc) = crate::android_companion::get_minecraft_info(&app)
-            && mc.installed
-        {
-            let ver = mc.version_name.unwrap_or_else(|| "latest".to_string());
-            let id = "android-mcpe".to_string();
-            state.db.upsert_bedrock_version(
-                &id,
-                &ver,
-                &ver,
-                &format!("Minecraft Bedrock {ver} (Android)"),
-                BedrockRuntimeKind::Android,
-                "android://com.mojang.minecraftpe",
-                Some("com.mojang.minecraftpe"),
-                None,
-                true,
-                "system_android",
-            )?;
-            keep_ids.push(id);
-        }
+        bedrock::android::scan_android_bedrock_versions(&app, &state.db, &mut keep_ids)?;
         state.db.clear_stale_system_versions(&keep_ids)?;
         state.db.list_bedrock_versions()
     }
@@ -166,11 +160,53 @@ pub fn register_bedrock_version(
 
 #[tauri::command]
 pub fn snapshot_bedrock_version(
+    app: tauri::AppHandle,
     state: State<'_, LauncherState>,
     source_version_id: String,
 ) -> Result<BedrockInstallation, LauncherError> {
-    let cache_dir = state.data_dir.join("versions");
-    bedrock::snapshot_gdk_installation(&state.db, &source_version_id, &cache_dir)
+    #[cfg(target_os = "android")]
+    {
+        let _ = source_version_id;
+        bedrock::android::snapshot_android_installed_version(&app, &state.db, &state.data_dir)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        let cache_dir = state.data_dir.join("versions");
+        bedrock::snapshot_gdk_installation(&state.db, &source_version_id, &cache_dir)
+    }
+}
+
+#[tauri::command]
+pub fn pick_and_import_android_apk(
+    app: tauri::AppHandle,
+    state: State<'_, LauncherState>,
+) -> Result<Option<BedrockInstallation>, LauncherError> {
+    #[cfg(target_os = "android")]
+    {
+        let picked = crate::android_companion::pick_apk_file(&app)?;
+        if picked.cancelled {
+            return Ok(None);
+        }
+        let path_str = picked.file_path.ok_or_else(|| {
+            LauncherError::Validation("No APK/APKS file path returned by picker.".to_string())
+        })?;
+        let installed = bedrock::android::import_android_apk_archive(
+            &app,
+            &state.db,
+            &state.data_dir,
+            std::path::Path::new(&path_str),
+            picked.file_name.as_deref(),
+        )?;
+        Ok(Some(installed))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, state);
+        Err(LauncherError::Runtime(
+            "Android APK import is only supported on Android.".to_string(),
+        ))
+    }
 }
 
 #[tauri::command]
@@ -339,11 +375,21 @@ pub fn get_profile_detail(
         profile.version_id.as_deref(),
         &profile.bedrock_version,
     )?;
-    let target_com_mojang = bedrock::resolve_com_mojang_for_version_in_data_dir(
-        target_version.as_ref(),
-        Some(&state.data_dir),
-    )
-    .map(|p| p.to_string_lossy().to_string());
+    let target_com_mojang = if cfg!(target_os = "android") && !profile.instance_dir.is_empty() {
+        Some(
+            PathBuf::from(&profile.instance_dir)
+                .join("games")
+                .join("com.mojang")
+                .to_string_lossy()
+                .to_string(),
+        )
+    } else {
+        bedrock::resolve_com_mojang_for_version_in_data_dir(
+            target_version.as_ref(),
+            Some(&state.data_dir),
+        )
+        .map(|p| p.to_string_lossy().to_string())
+    };
 
     Ok(ProfileDetail {
         profile,
@@ -399,6 +445,13 @@ pub fn sync_profile(
         target_version.as_ref(),
         Some(&state.data_dir),
     )
+    .or_else(|| {
+        (!profile.instance_dir.is_empty()).then(|| {
+            PathBuf::from(&profile.instance_dir)
+                .join("games")
+                .join("com.mojang")
+        })
+    })
     .ok_or_else(|| {
         LauncherError::Runtime(
             "Could not locate a Minecraft Bedrock com.mojang directory on this device."
@@ -449,7 +502,7 @@ pub async fn launch_profile(
     // On Windows & Android, the platform store / official app handles ownership natively.
     #[cfg(not(any(target_os = "windows", target_os = "android")))]
     {
-        if target_version.runtime_kind == BedrockRuntimeKind::LinuxMcpelauncher {
+        if target_version.runtime_kind == crate::models::BedrockRuntimeKind::LinuxMcpelauncher {
             let _account = xbox_auth::require_authenticated_xbox_account(&state.db)?;
         } else if !bedrock::linux::is_xodus_authenticated(&state.data_dir)
             && state
@@ -464,7 +517,7 @@ pub async fn launch_profile(
             ));
         }
 
-        if target_version.runtime_kind == BedrockRuntimeKind::LinuxWineGdk
+        if target_version.runtime_kind == crate::models::BedrockRuntimeKind::LinuxWineGdk
             && bedrock::linux::is_xodus_authenticated(&state.data_dir)
         {
             let _ = bedrock::linux_preauth::ensure_winegdk_preauth(&state.http, &state.data_dir)
@@ -480,16 +533,20 @@ pub async fn launch_profile(
         )));
     }
 
-    if !profile.instance_dir.is_empty() {
-        let _ = pack_manager::sync_instance_dir_only(
+    let instance_dir_pb = (!profile.instance_dir.is_empty()).then(|| PathBuf::from(&profile.instance_dir));
+    let mut synced_packs = if let Some(ref inst_dir) = instance_dir_pb {
+        pack_manager::sync_instance_dir_only(
             &state.db,
             &state.data_dir,
             &profile_id,
-            &PathBuf::from(&profile.instance_dir),
-        )?;
-    }
+            inst_dir,
+        )?
+        .linked_count
+    } else {
+        0
+    };
 
-    let synced_packs = if let Some(com_mojang) = bedrock::resolve_com_mojang_for_version_in_data_dir(
+    if let Some(com_mojang) = bedrock::resolve_com_mojang_for_version_in_data_dir(
         Some(&target_version),
         Some(&state.data_dir),
     ) {
@@ -511,10 +568,8 @@ pub async fn launch_profile(
                 &user_worlds_dir,
             );
         }
-        res.linked_count
-    } else {
-        0
-    };
+        synced_packs = res.linked_count;
+    }
 
     let on_game_launch = state
         .db
@@ -525,6 +580,7 @@ pub async fn launch_profile(
         &target_version,
         Some(&state.data_dir),
         &profile_id,
+        instance_dir_pb.as_deref(),
         &profile.name,
         profile.enabled_pack_count,
         synced_packs,
@@ -543,7 +599,6 @@ pub fn list_local_packs(state: State<'_, LauncherState>) -> Result<Vec<LocalPack
 
 #[tauri::command]
 pub async fn download_and_install_pack(
-    app: tauri::AppHandle,
     state: State<'_, LauncherState>,
     request: DownloadInstallRequest,
 ) -> Result<LocalPack, LauncherError> {
@@ -551,13 +606,6 @@ pub async fn download_and_install_pack(
     let pack =
         pack_manager::download_and_install_pack(&state.http, &state.db, &state.data_dir, request)
             .await?;
-    #[cfg(target_os = "android")]
-    {
-        let import_path = pack_manager::prepare_android_import_file(&state.data_dir, &pack)?;
-        crate::android_companion::import_pack(&app, &import_path)?;
-    }
-    #[cfg(not(target_os = "android"))]
-    let _ = app;
     if let Some(pid) = profile_id.as_deref() {
         sync_profile_instance_dir_if_present(&state.db, &state.data_dir, pid);
     }
@@ -566,7 +614,6 @@ pub async fn download_and_install_pack(
 
 #[tauri::command]
 pub fn import_local_pack_file(
-    app: tauri::AppHandle,
     state: State<'_, LauncherState>,
     file_path: String,
     project_type_hint: Option<String>,
@@ -579,13 +626,6 @@ pub fn import_local_pack_file(
         project_type_hint.as_deref(),
         profile_id.as_deref(),
     )?;
-    #[cfg(target_os = "android")]
-    {
-        let import_path = pack_manager::prepare_android_import_file(&state.data_dir, &pack)?;
-        crate::android_companion::import_pack(&app, &import_path)?;
-    }
-    #[cfg(not(target_os = "android"))]
-    let _ = app;
     if let Some(pid) = profile_id.as_deref() {
         sync_profile_instance_dir_if_present(&state.db, &state.data_dir, pid);
     }
@@ -626,7 +666,6 @@ fn read_decoded_header(request: &tauri::ipc::Request<'_>, name: &str) -> Option<
 
 #[tauri::command]
 pub fn import_local_pack_bytes(
-    app: tauri::AppHandle,
     state: State<'_, LauncherState>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<LocalPack, LauncherError> {
@@ -653,13 +692,6 @@ pub fn import_local_pack_bytes(
         skin_model.as_deref(),
         profile_id.as_deref(),
     )?;
-    #[cfg(target_os = "android")]
-    {
-        let import_path = pack_manager::prepare_android_import_file(&state.data_dir, &pack)?;
-        crate::android_companion::import_pack(&app, &import_path)?;
-    }
-    #[cfg(not(target_os = "android"))]
-    let _ = app;
     if let Some(pid) = profile_id.as_deref() {
         sync_profile_instance_dir_if_present(&state.db, &state.data_dir, pid);
     }

@@ -377,6 +377,10 @@ export function ProfilesPage({
       });
     }
 
+    if (capabilities.platform === 'android') {
+      return opts;
+    }
+
     if (newChannel === 'preview') {
       const previewPool =
         nativeCatalog && nativeCatalog.preview.length > 0
@@ -410,7 +414,7 @@ export function ProfilesPage({
     }
 
     return opts;
-  }, [catalogVersions, nativeCatalog, newChannel, versions]);
+  }, [capabilities.platform, catalogVersions, nativeCatalog, newChannel, versions]);
 
   if (!capabilities.isNative || !launcher) {
     return (
@@ -863,9 +867,10 @@ export function ProfilesPage({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    {(selectedSummary.instance_dir ||
-                      (detailMatchesSelected && profileDetail?.target_com_mojang) ||
-                      status?.active_com_mojang) && (
+                    {capabilities.platform !== 'android' &&
+                      (selectedSummary.instance_dir ||
+                        (detailMatchesSelected && profileDetail?.target_com_mojang) ||
+                        status?.active_com_mojang) && (
                       <button
                         type="button"
                         aria-label="Open instance folder"
@@ -1089,36 +1094,6 @@ export function ProfilesPage({
                           </div>
 
                           <div className="flex items-center gap-2.5 shrink-0">
-                            {capabilities.platform === 'android' && launcher.importPackToAndroid && (
-                              <button
-                                type="button"
-                                disabled={busyAction !== null}
-                                onClick={() => {
-                                  setBusyAction(`android_import:${p.id}`);
-                                  void launcher
-                                    .importPackToAndroid?.(p.id)
-                                    .then(() => {
-                                      setNotice({
-                                        tone: 'ok',
-                                        text: `Sent "${p.project_name || p.file_name}" to Minecraft.`,
-                                      });
-                                    })
-                                    .catch((err) => {
-                                      setNotice({
-                                        tone: 'err',
-                                        text:
-                                          err instanceof Error
-                                            ? err.message
-                                            : 'Failed to send pack to Minecraft.',
-                                      });
-                                    })
-                                    .finally(() => setBusyAction(null));
-                                }}
-                                className="mc-btn cursor-pointer px-2.5 py-1 text-xs font-bold text-accent"
-                              >
-                                Send to Minecraft
-                              </button>
-                            )}
                             <button
                               type="button"
                               role="switch"
@@ -1513,36 +1488,73 @@ export function ProfilesPage({
                   <label className="font-mono text-[11px] font-bold text-muted uppercase">
                     Game Version
                   </label>
-                  <div
-                    role="group"
-                    aria-label="Release channel"
-                    className="mc-slot inline-flex gap-1 p-0.5"
-                  >
+                  {capabilities.platform === 'android' && launcher.pickAndImportAndroidApk ? (
                     <button
                       type="button"
-                      aria-pressed={newChannel === 'release'}
-                      onClick={() => handleChannelChange('release')}
-                      className={`cursor-pointer rounded-xs border px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase transition ${
-                        newChannel === 'release'
-                          ? 'border-accent bg-accent/20 text-accent'
-                          : 'border-transparent text-muted hover:text-main'
-                      }`}
+                      disabled={busyAction !== null}
+                      onClick={() => {
+                        setBusyAction('import_android_apk');
+                        void launcher
+                          .pickAndImportAndroidApk?.()
+                          .then(async (imported) => {
+                            if (!imported) return;
+                            await refreshLauncher();
+                            setNewBedrockVersion(imported.version);
+                            setNotice({
+                              tone: 'ok',
+                              text: `Imported Android Minecraft ${imported.version}.`,
+                            });
+                          })
+                          .catch((err) => {
+                            setNotice({
+                              tone: 'err',
+                              text:
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Failed to import Android APK/APKS.',
+                            });
+                          })
+                          .finally(() => setBusyAction(null));
+                      }}
+                      className="mc-btn cursor-pointer px-2.5 py-1 font-mono text-[10px] font-bold text-accent uppercase"
                     >
-                      Release
+                      <Upload className="h-3 w-3" />
+                      <span>
+                        {busyAction === 'import_android_apk' ? 'Importing...' : 'Import .apk / .apks'}
+                      </span>
                     </button>
-                    <button
-                      type="button"
-                      aria-pressed={newChannel === 'preview'}
-                      onClick={() => handleChannelChange('preview')}
-                      className={`cursor-pointer rounded-xs border px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase transition ${
-                        newChannel === 'preview'
-                          ? 'border-accent bg-accent/20 text-accent'
-                          : 'border-transparent text-muted hover:text-main'
-                      }`}
+                  ) : (
+                    <div
+                      role="group"
+                      aria-label="Release channel"
+                      className="mc-slot inline-flex gap-1 p-0.5"
                     >
-                      Preview
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        aria-pressed={newChannel === 'release'}
+                        onClick={() => handleChannelChange('release')}
+                        className={`cursor-pointer rounded-xs border px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase transition ${
+                          newChannel === 'release'
+                            ? 'border-accent bg-accent/20 text-accent'
+                            : 'border-transparent text-muted hover:text-main'
+                        }`}
+                      >
+                        Release
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={newChannel === 'preview'}
+                        onClick={() => handleChannelChange('preview')}
+                        className={`cursor-pointer rounded-xs border px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase transition ${
+                          newChannel === 'preview'
+                            ? 'border-accent bg-accent/20 text-accent'
+                            : 'border-transparent text-muted hover:text-main'
+                        }`}
+                      >
+                        Preview
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <SelectInput
@@ -1563,6 +1575,10 @@ export function ProfilesPage({
                     <span className="text-status-ok">
                       Ready locally — {matchedLocalVersionForModal.label}
                     </span>
+                  ) : capabilities.platform === 'android' ? (
+                    <span className="text-logo-secondary">
+                      Install Minecraft from Google Play or import a .apk / .apks package above.
+                    </span>
                   ) : (
                     <span className="text-logo-secondary">
                       Will download Minecraft {newChannel === 'preview' ? 'Preview ' : ''}
@@ -1572,26 +1588,28 @@ export function ProfilesPage({
                 </div>
               </div>
 
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setShowCustomFolder((v) => !v)}
-                  className="cursor-pointer font-mono text-[11px] font-bold text-muted underline hover:text-accent"
-                >
-                  {showCustomFolder ? 'Hide custom game folder' : 'Advanced: Use custom game folder'}
-                </button>
-                {showCustomFolder && (
-                  <div className="mt-2">
-                    <input
-                      type="text"
-                      value={customFolderDir}
-                      onChange={(e) => setCustomFolderDir(e.target.value)}
-                      placeholder="C:\BedrockVersions\1.21.120\Content"
-                      className="mc-input w-full px-3 py-2 font-mono text-xs"
-                    />
-                  </div>
-                )}
-              </div>
+              {capabilities.platform !== 'android' && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomFolder((v) => !v)}
+                    className="cursor-pointer font-mono text-[11px] font-bold text-muted underline hover:text-accent"
+                  >
+                    {showCustomFolder ? 'Hide custom game folder' : 'Advanced: Use custom game folder'}
+                  </button>
+                  {showCustomFolder && (
+                    <div className="mt-2">
+                      <input
+                        type="text"
+                        value={customFolderDir}
+                        onChange={(e) => setCustomFolderDir(e.target.value)}
+                        placeholder="C:\BedrockVersions\1.21.120\Content"
+                        className="mc-input w-full px-3 py-2 font-mono text-xs"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div>
                 <div className="flex items-center justify-between">

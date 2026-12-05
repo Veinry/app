@@ -50,6 +50,7 @@ export function LauncherHomePage({ skipInitialFetch = false }: { skipInitialFetc
     activeProfile,
     setActiveProfileId,
     activeXboxAccount,
+    linuxEngineStatus,
     busyAction,
     gameStates,
     installProjectVersion,
@@ -79,13 +80,14 @@ export function LauncherHomePage({ skipInitialFetch = false }: { skipInitialFetc
   }, [skipInitialFetch]);
 
   const isXboxLoggedIn = Boolean(activeXboxAccount && activeXboxAccount.has_oauth_session);
+  const hasLinuxStoreAuth = Boolean(linuxEngineStatus?.xodus_authenticated);
   const jumpInInstances = profiles.slice(0, MAX_JUMP_IN_INSTANCES);
 
   const handlePlayInstance = (profileId: string) => {
-    if (capabilities.platform !== 'windows' && !isXboxLoggedIn) {
+    if (capabilities.platform === 'linux' && !hasLinuxStoreAuth && !isXboxLoggedIn) {
       setNotice({
         tone: 'warn',
-        text: 'Sign in with a Microsoft / Xbox account that owns Minecraft to launch.',
+        text: 'Sign in with a Microsoft / Xbox account that owns Minecraft to launch on Linux.',
       });
       setXboxPromptOpen(true);
       return;

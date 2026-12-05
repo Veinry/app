@@ -329,7 +329,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       setActiveProfileId(created.id);
       await refreshLauncher();
 
-      if (needsDownload) {
+      if (needsDownload && capabilities.platform !== 'android') {
         const versionLabel = `${channel === 'preview' ? 'Preview ' : ''}${opts.bedrockVersion}`;
         setProvisioningInstances((prev) => ({
           ...prev,
@@ -375,7 +375,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
       return created;
     },
-    [launcher, refreshLauncher, setActiveProfileId, versions],
+    [capabilities.platform, launcher, refreshLauncher, setActiveProfileId, versions],
   );
 
   const installProjectVersion = useCallback(
@@ -446,11 +446,22 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         if (!hasInstalledVersion && targetProfile) {
           if (capabilities.platform === 'android') {
             const scanned = await launcher.scanBedrockVersions();
-            if (scanned.length === 0) {
+            const foundOnRescan = scanned.find(
+              (v) =>
+                (targetProfile.version_id && v.id === targetProfile.version_id) ||
+                v.version === targetProfile.bedrock_version,
+            );
+            if (!foundOnRescan) {
+              if (scanned.length === 0) {
+                throw new Error(
+                  'Minecraft: Bedrock Edition (com.mojang.minecraftpe) was not detected on this Android device.',
+                );
+              }
               throw new Error(
-                'Minecraft: Bedrock Edition (com.mojang.minecraftpe) was not detected on this Android device.',
+                `Bedrock ${targetProfile.bedrock_version} is not installed or imported on Android. Import its .apk/.apks or switch the instance version.`,
               );
             }
+            await launcher.updateProfile(targetId, { version_id: foundOnRescan.id });
           } else {
             if (capabilities.platform === 'linux' && linuxEngineStatus && !linuxEngineStatus.ready) {
               throw new Error(

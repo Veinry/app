@@ -1,3 +1,4 @@
+pub mod android;
 pub mod catalog;
 pub mod linux;
 pub mod linux_gameinput;
@@ -283,6 +284,7 @@ pub fn launch_bedrock_runtime(
     version: &BedrockInstallation,
     data_dir: Option<&Path>,
     profile_id: &str,
+    instance_dir: Option<&Path>,
     instance_name: &str,
     enabled_pack_count: usize,
     synced_packs: usize,
@@ -299,7 +301,7 @@ pub fn launch_bedrock_runtime(
 
     #[cfg(target_os = "windows")]
     {
-        let _ = data_dir;
+        let _ = (data_dir, instance_dir);
         windows::launch_windows_runtime(
             version,
             exec,
@@ -315,26 +317,29 @@ pub fn launch_bedrock_runtime(
 
     #[cfg(target_os = "android")]
     {
-        let _ = (exec, data_dir, on_game_launch);
+        let _ = (exec, on_game_launch);
         let handle = app.ok_or_else(|| {
             LauncherError::Runtime("AppHandle unavailable for Android launch.".to_string())
         })?;
-        crate::android_companion::launch_minecraft(handle)?;
-        if let Some(rpc) = discord_rpc {
-            rpc.set_playing(instance_name, &version.version, enabled_pack_count);
-        }
-        Ok(LaunchProfileResult {
-            profile_id: profile_id.to_string(),
-            version_used: version.version.clone(),
-            runtime_kind: BedrockRuntimeKind::Android,
-            launched_command: "android:com.mojang.minecraftpe".to_string(),
-            pid: None,
+        let d_dir = data_dir.ok_or_else(|| {
+            LauncherError::Runtime("Launcher data_dir unavailable for Android launch.".to_string())
+        })?;
+        android::launch_android_runtime(
+            version,
+            d_dir,
+            profile_id,
+            instance_dir,
+            instance_name,
+            enabled_pack_count,
             synced_packs,
-        })
+            handle,
+            discord_rpc,
+        )
     }
 
     #[cfg(not(any(target_os = "windows", target_os = "android")))]
     {
+        let _ = instance_dir;
         linux::launch_linux_runtime(
             version,
             exec,

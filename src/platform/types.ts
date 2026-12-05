@@ -310,7 +310,9 @@ export interface LinuxEngineProgress {
 
 export interface AndroidMinecraftInfo {
   installed: boolean;
+  isPlayStore?: boolean;
   versionName: string | null;
+  versionCode?: number | null;
   packageName: string;
 }
 
@@ -376,6 +378,7 @@ export interface LauncherBridge {
   startXodusLogin?(): Promise<LinuxEngineStatus>;
   getAndroidMinecraftInfo?(): Promise<AndroidMinecraftInfo | null>;
   importPackToAndroid?(packId: string): Promise<void>;
+  pickAndImportAndroidApk?(): Promise<BedrockInstallation | null>;
 }
 
 export interface PlatformBridge {

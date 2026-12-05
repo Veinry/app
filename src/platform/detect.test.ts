@@ -23,7 +23,7 @@ describe('PlatformBridge detection and capabilities', () => {
     const androidCaps = new TauriPlatformBridge('android').getCapabilities();
     expect(androidCaps.isNative).toBe(true);
     expect(androidCaps.canImportPackDirectly).toBe(true);
-    expect(androidCaps.canManageProfiles).toBe(false);
+    expect(androidCaps.canManageProfiles).toBe(true);
 
     const linuxCaps = new TauriPlatformBridge('linux').getCapabilities();
     expect(linuxCaps.canLaunchGame).toBe(true);

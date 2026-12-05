@@ -273,6 +273,10 @@ export class TauriLauncherBridge implements LauncherBridge {
   importPackToAndroid(packId: string): Promise<void> {
     return invokeTauri<void>('import_pack_to_android', { packId });
   }
+
+  pickAndImportAndroidApk(): Promise<BedrockInstallation | null> {
+    return invokeTauri<BedrockInstallation | null>('pick_and_import_android_apk');
+  }
 }
 
 export class TauriPlatformBridge implements PlatformBridge {
@@ -289,12 +293,12 @@ export class TauriPlatformBridge implements PlatformBridge {
       platform: os,
       isNative: true,
       canLaunchGame: true,
-      canManageProfiles: !isAndroid,
+      canManageProfiles: true,
       canImportPackDirectly: true,
       canVerifySha256Locally: true,
       storageBackend: 'sqlite',
       runtimeLabel: isAndroid
-        ? 'Tauri v2 Android Companion'
+        ? 'Tauri v2 Android Launcher'
         : `Tauri v2 Desktop (${os === 'windows' ? 'Windows' : 'Linux'})`,
     };
     this.launcher = launcherOverride ?? new TauriLauncherBridge();

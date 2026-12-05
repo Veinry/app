@@ -74,23 +74,13 @@ pub fn run() {
             // Perform initial background-safe system scan
             #[cfg(target_os = "android")]
             {
-                if let Some(mc) = android_companion::get_minecraft_info(app.handle())
-                    && mc.installed
-                {
-                    let ver = mc.version_name.unwrap_or_else(|| "latest".to_string());
-                    let _ = db.upsert_bedrock_version(
-                        "android-mcpe",
-                        &ver,
-                        &ver,
-                        &format!("Minecraft Bedrock {ver} (Android)"),
-                        models::BedrockRuntimeKind::Android,
-                        "android://com.mojang.minecraftpe",
-                        Some("com.mojang.minecraftpe"),
-                        None,
-                        true,
-                        "system_android",
-                    );
-                }
+                let mut keep_ids = Vec::new();
+                let _ = bedrock::android::scan_android_bedrock_versions(
+                    app.handle(),
+                    &db,
+                    &mut keep_ids,
+                );
+                let _ = db.clear_stale_system_versions(&keep_ids);
             }
             #[cfg(not(target_os = "android"))]
             {
@@ -192,6 +182,7 @@ pub fn run() {
             commands::start_xodus_login,
             commands::get_android_minecraft_info,
             commands::import_pack_to_android,
+            commands::pick_and_import_android_apk,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Veinry Tauri application");

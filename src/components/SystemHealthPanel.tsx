@@ -150,7 +150,7 @@ export function SystemHealthPanel({ fetcher }: SystemHealthPanelProps) {
             <h2 className="text-sm font-extrabold text-main">Active PlatformBridge Capabilities</h2>
             <p className="text-xs text-muted">
               UI actions adapt automatically between Veinry Web, Desktop Launcher, and Android
-              Companion.
+              Launcher.
             </p>
           </div>
           <span className="mc-slot px-2.5 py-1 font-mono text-xs text-accent">

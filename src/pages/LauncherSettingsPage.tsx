@@ -337,24 +337,26 @@ export function LauncherSettingsPage() {
         </div>
 
         <div className="grid gap-4 p-5 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <label className="block font-mono text-[11px] font-bold text-muted uppercase">
-              Action on Game Launch
-            </label>
-            <SelectInput
-              ariaLabel="Action on Game Launch"
-              disabled={savingPrefs}
-              value={prefs.on_game_launch}
-              options={[
-                { value: 'keep', label: 'Keep launcher open' },
-                { value: 'minimize', label: 'Minimize to taskbar' },
-                { value: 'hide', label: 'Hide window until exit' },
-              ]}
-              onChange={(val) =>
-                void handleUpdatePrefs(val as OnGameLaunchAction, prefs.startup_page)
-              }
-            />
-          </div>
+          {capabilities.platform !== 'android' && (
+            <div className="space-y-1.5">
+              <label className="block font-mono text-[11px] font-bold text-muted uppercase">
+                Action on Game Launch
+              </label>
+              <SelectInput
+                ariaLabel="Action on Game Launch"
+                disabled={savingPrefs}
+                value={prefs.on_game_launch}
+                options={[
+                  { value: 'keep', label: 'Keep launcher open' },
+                  { value: 'minimize', label: 'Minimize to taskbar' },
+                  { value: 'hide', label: 'Hide window until exit' },
+                ]}
+                onChange={(val) =>
+                  void handleUpdatePrefs(val as OnGameLaunchAction, prefs.startup_page)
+                }
+              />
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <label className="block font-mono text-[11px] font-bold text-muted uppercase">
@@ -526,7 +528,40 @@ export function LauncherSettingsPage() {
               Storage &amp; Cache
             </h2>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {capabilities.platform === 'android' && launcher?.pickAndImportAndroidApk && (
+              <button
+                type="button"
+                disabled={busyVersionAction !== null}
+                onClick={() => {
+                  setBusyVersionAction('import_android_apk');
+                  void launcher
+                    .pickAndImportAndroidApk?.()
+                    .then(async (imported) => {
+                      if (!imported) return;
+                      await Promise.all([refreshLauncher(), refreshStorageStats()]);
+                      setNotice({
+                        tone: 'ok',
+                        text: `Imported Android Minecraft ${imported.version}.`,
+                      });
+                    })
+                    .catch((err) => {
+                      setNotice({
+                        tone: 'err',
+                        text:
+                          err instanceof Error ? err.message : 'Failed to import Android APK/APKS.',
+                      });
+                    })
+                    .finally(() => setBusyVersionAction(null));
+                }}
+                className="mc-btn-accent cursor-pointer px-3 py-1.5 text-xs font-extrabold uppercase"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>
+                  {busyVersionAction === 'import_android_apk' ? 'Importing...' : 'Import .apk / .apks'}
+                </span>
+              </button>
+            )}
             {launcher?.clearUnusedCache && (
               <button
                 type="button"
@@ -610,7 +645,7 @@ export function LauncherSettingsPage() {
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              {launcher?.setCustomDataDir && (
+              {launcher?.setCustomDataDir && capabilities.platform !== 'android' && (
                 <button
                   type="button"
                   onClick={() => {
@@ -622,7 +657,9 @@ export function LauncherSettingsPage() {
                   Change Location
                 </button>
               )}
-              {(storageStats?.data_dir ?? status?.data_dir) && launcher && (
+              {(storageStats?.data_dir ?? status?.data_dir) &&
+                launcher &&
+                capabilities.platform !== 'android' && (
                 <button
                   type="button"
                   onClick={() =>
@@ -646,7 +683,7 @@ export function LauncherSettingsPage() {
                 {status?.active_com_mojang ?? 'Not detected'}
               </div>
             </div>
-            {status?.active_com_mojang && launcher && (
+            {status?.active_com_mojang && launcher && capabilities.platform !== 'android' && (
               <button
                 type="button"
                 onClick={() => void launcher.openPathInExplorer(status.active_com_mojang!)}
@@ -683,7 +720,9 @@ export function LauncherSettingsPage() {
                   <div className="flex items-center gap-2 shrink-0">
                     {launcher &&
                       ver.is_system_detected &&
-                      (ver.runtime_kind === 'gdk' || ver.runtime_kind === 'preview') && (
+                      (ver.runtime_kind === 'gdk' ||
+                        ver.runtime_kind === 'preview' ||
+                        ver.runtime_kind === 'android') && (
                         <button
                           type="button"
                           disabled={busyVersionAction !== null}
@@ -712,7 +751,7 @@ export function LauncherSettingsPage() {
                           Snapshot Version
                         </button>
                       )}
-                    {launcher && (
+                    {launcher && capabilities.platform !== 'android' && (
                       <button
                         type="button"
                         aria-label={`Open ${ver.version} folder`}
@@ -898,7 +937,7 @@ export function LauncherSettingsPage() {
               About &amp; Diagnostics
             </h2>
           </div>
-          {status?.data_dir && launcher && (
+          {status?.data_dir && launcher && capabilities.platform !== 'android' && (
             <button
               type="button"
               onClick={() => void launcher.openPathInExplorer(status.data_dir)}
@@ -913,7 +952,9 @@ export function LauncherSettingsPage() {
         <div className="grid gap-3 p-5 sm:grid-cols-2">
           <div>
             <div className="font-mono text-[11px] font-bold text-muted uppercase">
-              Veinry Desktop Version
+              {capabilities.platform === 'android'
+                ? 'Veinry Android Version'
+                : 'Veinry Desktop Version'}
             </div>
             <div className="mt-0.5 font-mono text-sm font-extrabold text-main">
               v{appInfo?.version ?? '0.1.0'} ({appInfo?.platform ?? capabilities.platform})
