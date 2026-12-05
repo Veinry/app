@@ -99,6 +99,11 @@ pub fn resolve_com_mojang_for_version_in_data_dir(
     data_dir: Option<&Path>,
 ) -> Option<PathBuf> {
     if let Some(v) = version {
+        if v.runtime_kind == BedrockRuntimeKind::LinuxWineGdk
+            && let Some(d) = data_dir
+        {
+            return Some(linux::linux_gdk_com_mojang_dir(d));
+        }
         if let Some(dir) = &v.com_mojang_dir {
             return Some(PathBuf::from(dir));
         }

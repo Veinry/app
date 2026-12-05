@@ -90,8 +90,56 @@ pub fn linux_steamcompat_dir(data_dir: &Path) -> PathBuf {
     linux_engine_root(data_dir).join("steamcompat")
 }
 
+fn has_minecraftpe_data(roaming_mb: &Path) -> bool {
+    let shared_mcpe = roaming_mb.join("Users/Shared/games/com.mojang/minecraftpe");
+    if shared_mcpe.is_dir() {
+        return true;
+    }
+    let users_dir = roaming_mb.join("Users");
+    if let Ok(rd) = std::fs::read_dir(&users_dir) {
+        for entry in rd.flatten() {
+            if entry.path().join("games/com.mojang/minecraftpe").is_dir() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn linux_minecraft_bedrock_roaming_dir(data_dir: &Path) -> PathBuf {
     let users_dir = linux_prefix_dir(data_dir).join("drive_c/users");
+    let current_user = std::env::var("USER")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && s != "root");
+
+    // 1. Prefer the active Linux user's Wine profile if it already has real game data
+    if let Some(ref user) = current_user {
+        let user_mb = users_dir.join(user).join("AppData/Roaming/Minecraft Bedrock");
+        if has_minecraftpe_data(&user_mb) {
+            return user_mb;
+        }
+    }
+
+    // 2. Otherwise check any user profile in the prefix with real minecraftpe data
+    if let Ok(rd) = std::fs::read_dir(&users_dir) {
+        let mut candidates: Vec<PathBuf> = rd
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy() != "Public")
+            .map(|e| e.path().join("AppData/Roaming/Minecraft Bedrock"))
+            .filter(|p| has_minecraftpe_data(p))
+            .collect();
+        candidates.sort();
+        if let Some(found) = candidates.into_iter().next() {
+            return found;
+        }
+    }
+
+    // 3. For a fresh prefix before first launch, match the Wine user Proton creates ($USER)
+    if let Some(ref user) = current_user {
+        return users_dir.join(user).join("AppData/Roaming/Minecraft Bedrock");
+    }
+
     let steamuser_mb = users_dir
         .join("steamuser")
         .join("AppData/Roaming/Minecraft Bedrock");
@@ -100,6 +148,9 @@ fn linux_minecraft_bedrock_roaming_dir(data_dir: &Path) -> PathBuf {
     }
     if let Ok(rd) = std::fs::read_dir(&users_dir) {
         for entry in rd.flatten() {
+            if entry.file_name().to_string_lossy() == "Public" {
+                continue;
+            }
             let p = entry.path().join("AppData/Roaming/Minecraft Bedrock");
             if p.is_dir() {
                 return p;
@@ -1746,10 +1797,24 @@ mod tests {
         let tmp = tempfile::tempdir().expect("tempdir");
         let user_cm = linux_prefix_dir(tmp.path())
             .join("drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/Users/12345/games/com.mojang");
-        std::fs::create_dir_all(&user_cm).unwrap();
+        std::fs::create_dir_all(user_cm.join("minecraftpe")).unwrap();
         assert_eq!(
             linux_gdk_user_worlds_com_mojang_dir(tmp.path()),
             Some(user_cm)
         );
+    }
+
+    #[test]
+    fn prefers_profile_with_real_minecraftpe_over_empty_steamuser_dir() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let empty_steamuser = linux_prefix_dir(tmp.path())
+            .join("drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang/resource_packs");
+        std::fs::create_dir_all(&empty_steamuser).unwrap();
+
+        let real_user_cm = linux_prefix_dir(tmp.path())
+            .join("drive_c/users/player1/AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang");
+        std::fs::create_dir_all(real_user_cm.join("minecraftpe")).unwrap();
+
+        assert_eq!(linux_gdk_com_mojang_dir(tmp.path()), real_user_cm);
     }
 }
