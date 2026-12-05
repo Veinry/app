@@ -1,5 +1,6 @@
 import { Component, useEffect, type ErrorInfo, type ReactNode } from 'react';
 import { AuthProvider, type AuthServiceOverrides } from './auth/AuthContext';
+import { LauncherProvider } from './launcher/LauncherContext';
 import type {
   DiscoverQueryInput,
   DiscoverResponse,
@@ -20,6 +21,8 @@ import { DashboardPage, type DashboardSection } from './pages/DashboardPage';
 import { DiscoverPage } from './pages/DiscoverPage';
 import { DownloadPage } from './pages/DownloadPage';
 import { HomePage } from './pages/HomePage';
+import { LauncherHomePage } from './pages/LauncherHomePage';
+import { LauncherSettingsPage } from './pages/LauncherSettingsPage';
 import { LoginPage } from './pages/LoginPage';
 import { ModerationPage, type ModerationSection } from './pages/ModerationPage';
 import { OAuthCallbackPage } from './pages/OAuthCallbackPage';
@@ -28,14 +31,15 @@ import {
   OrganizationSettingsPage,
   type OrganizationSettingsSection,
 } from './pages/OrganizationProfilePage';
+import { ProfilesPage } from './pages/ProfilesPage';
 import { ProjectPage } from './pages/ProjectPage';
 import { ProjectSettingsPage, type ProjectSettingsSection } from './pages/ProjectSettingsPage';
 import { SettingsPage, type SettingsSection } from './pages/SettingsPage';
 import { ToolingPage } from './pages/ToolingPage';
 import { UserProfilePage } from './pages/UserProfilePage';
-import { PlatformProvider } from './platform/context';
+import { PlatformProvider, usePlatform } from './platform/context';
 import type { PlatformBridge } from './platform/types';
-import { RouterProvider, useRouter } from './router/Router';
+import { Link, RouterProvider, useRouter } from './router/Router';
 import { resolveRouteSeo, type ErrorHttpStatus } from './seo/routeMeta';
 
 export interface AppProps {
@@ -131,6 +135,39 @@ function resolveOrgRoute(
   return null;
 }
 
+function WebOnlyNotice({
+  title,
+  description,
+  webPath,
+}: {
+  title: string;
+  description: string;
+  webPath: string;
+}) {
+  const { bridge } = usePlatform();
+  return (
+    <section className="mc-panel mx-auto max-w-2xl p-6 space-y-4">
+      <span className="mc-slot inline-block px-2.5 py-0.5 font-mono text-[11px] font-bold text-logo-secondary uppercase">
+        Veinry Web Platform
+      </span>
+      <h1 className="text-xl font-black text-main">{title}</h1>
+      <p className="text-sm text-muted">{description}</p>
+      <div className="flex flex-wrap gap-2.5">
+        <button
+          type="button"
+          onClick={() => void bridge.openExternalUrl(`https://veinry.com${webPath}`)}
+          className="mc-btn-accent cursor-pointer px-4 py-2 text-xs font-extrabold uppercase"
+        >
+          Open on Veinry Web ↗
+        </button>
+        <Link to="/" className="mc-btn px-4 py-2 text-xs font-bold">
+          Back to Launcher Home
+        </Link>
+      </div>
+    </section>
+  );
+}
+
 function AppRoutes({
   errorStatus,
   errorMethod,
@@ -152,7 +189,8 @@ function AppRoutes({
   providersLoader?: () => Promise<OAuthProviderInfo[]>;
   onOAuthNavigate?: (authorizeUrl: string) => void;
 }) {
-  const { pathname, fullPath } = useRouter();
+  const { capabilities } = usePlatform();
+  const { pathname, searchParams, fullPath } = useRouter();
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -212,6 +250,15 @@ function AppRoutes({
         />
       );
     }
+    if (capabilities.isNative) {
+      return (
+        <WebOnlyNotice
+          title="Organization Studio"
+          description="Organization settings, member roles, and revenue weights are managed on Veinry Web."
+          webPath={fullPath}
+        />
+      );
+    }
     return (
       <RequireAuth>
         <OrganizationSettingsPage slug={resolvedOrg.slug} section={resolvedOrg.section} />
@@ -220,6 +267,9 @@ function AppRoutes({
   }
 
   if (pathname === '/settings' || pathname.startsWith('/settings/')) {
+    if (capabilities.isNative) {
+      return <LauncherSettingsPage />;
+    }
     const section = resolveSettingsSection(pathname);
     if (!section) {
       return <ErrorPage status={404} pathname={fullPath} />;
@@ -232,6 +282,15 @@ function AppRoutes({
   }
 
   if (pathname === '/creator' || pathname.startsWith('/creator/')) {
+    if (capabilities.isNative) {
+      return (
+        <WebOnlyNotice
+          title="Creator Studio"
+          description="Publishing projects, analytics, and creator dashboards are hosted on Veinry Web."
+          webPath={fullPath}
+        />
+      );
+    }
     const section = resolveCreatorRoute(pathname);
     if (!section) {
       return <ErrorPage status={404} pathname={fullPath} />;
@@ -244,6 +303,15 @@ function AppRoutes({
   }
 
   if (pathname === '/moderation' || pathname.startsWith('/moderation/')) {
+    if (capabilities.isNative) {
+      return (
+        <WebOnlyNotice
+          title="Moderation Workspace"
+          description="Moderation queues and audit logs are available on Veinry Web."
+          webPath={fullPath}
+        />
+      );
+    }
     const section = resolveModerationRoute(pathname);
     if (!section) {
       return <ErrorPage status={404} pathname={fullPath} />;
@@ -256,10 +324,28 @@ function AppRoutes({
   }
 
   if (pathname === '/download') {
+    if (capabilities.isNative) {
+      return (
+        <WebOnlyNotice
+          title="Veinry Desktop"
+          description="You are already running the native Veinry Desktop Launcher."
+          webPath="/download"
+        />
+      );
+    }
     return <DownloadPage />;
   }
 
   if (pathname === '/tooling') {
+    if (capabilities.isNative) {
+      return (
+        <WebOnlyNotice
+          title="Web Pack Tools"
+          description="Local manifest UUID inspection and SHA-256 verification are built directly into your Profiles & Library tabs."
+          webPath="/tooling"
+        />
+      );
+    }
     return <ToolingPage />;
   }
 
@@ -277,19 +363,19 @@ function AppRoutes({
     return <DiscoverPage projectType={category.slug} discoverFetcher={discoverFetcher} />;
   }
 
-  if (pathname === '/profiles') {
-    return (
-      <section className="mc-panel p-6">
-        <span className="mc-slot px-2.5 py-1 font-mono text-[10px] font-bold text-logo-secondary uppercase">
-          Desktop Launcher
-        </span>
-        <h1 className="mt-3 text-xl font-black text-main">Bedrock Profiles</h1>
-        <p className="mt-2 text-sm text-muted">
-          Isolated profile management and Microsoft/Xbox game launching powered by Tauri v2 Rust
-          runtime.
-        </p>
-      </section>
-    );
+  if (pathname === '/instances' || pathname === '/profiles') {
+    const requestedTab = searchParams.get('tab');
+    const initialTab =
+      requestedTab === 'versions' || requestedTab === 'library' ? requestedTab : 'profiles';
+    return <ProfilesPage initialTab={initialTab} />;
+  }
+
+  if (pathname === '/versions') {
+    return <ProfilesPage initialTab="versions" />;
+  }
+
+  if (pathname === '/library') {
+    return <ProfilesPage initialTab="library" />;
   }
 
   // Project page & settings routes: /{type}/{slug} and /{type}/{slug}/settings/*
@@ -334,6 +420,10 @@ function AppRoutes({
     return <ErrorPage status={404} pathname={fullPath} />;
   }
 
+  if (capabilities.isNative) {
+    return <LauncherHomePage skipInitialFetch={Boolean(healthFetcher)} />;
+  }
+
   return <HomePage skipInitialFetch={Boolean(healthFetcher)} />;
 }
 
@@ -355,21 +445,23 @@ export function App({
     <PlatformProvider bridge={bridge}>
       <RouterProvider initialPath={initialPath}>
         <AuthProvider services={authServices}>
-          <AppShell>
-            <AppErrorBoundary>
-              <AppRoutes
-                errorStatus={errorStatus}
-                errorMethod={errorMethod}
-                healthFetcher={healthFetcher}
-                publicUserFetcher={publicUserFetcher}
-                publicOrgFetcher={publicOrgFetcher}
-                projectRouteFetcher={projectRouteFetcher}
-                discoverFetcher={discoverFetcher}
-                providersLoader={providersLoader}
-                onOAuthNavigate={onOAuthNavigate}
-              />
-            </AppErrorBoundary>
-          </AppShell>
+          <LauncherProvider>
+            <AppShell>
+              <AppErrorBoundary>
+                <AppRoutes
+                  errorStatus={errorStatus}
+                  errorMethod={errorMethod}
+                  healthFetcher={healthFetcher}
+                  publicUserFetcher={publicUserFetcher}
+                  publicOrgFetcher={publicOrgFetcher}
+                  projectRouteFetcher={projectRouteFetcher}
+                  discoverFetcher={discoverFetcher}
+                  providersLoader={providersLoader}
+                  onOAuthNavigate={onOAuthNavigate}
+                />
+              </AppErrorBoundary>
+            </AppShell>
+          </LauncherProvider>
         </AuthProvider>
       </RouterProvider>
     </PlatformProvider>

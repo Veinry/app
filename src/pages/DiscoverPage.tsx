@@ -28,6 +28,8 @@ import {
 import { useAuth } from '../auth/AuthContext';
 import { CheckboxInput, SelectInput, type SelectOption } from '../components/CustomInputs';
 import { Skin3DViewer } from '../components/Skin3DViewer';
+import { useLauncher } from '../launcher/LauncherContext';
+import { usePlatform } from '../platform/context';
 import {
   DISCOVER_CATEGORIES,
   getDiscoverCategory,
@@ -110,6 +112,8 @@ export function DiscoverPage({
   projectType: ProjectType;
   discoverFetcher?: (projectType: ProjectType, query: DiscoverQueryInput) => Promise<DiscoverResponse>;
 }) {
+  const { capabilities } = usePlatform();
+  const { activeProfile } = useLauncher();
   const { listCategories, listBedrockVersions } = useAuth();
   const { searchParams, navigate } = useRouter();
   const categoryMeta = getDiscoverCategory(projectType);
@@ -313,6 +317,22 @@ export function DiscoverPage({
 
   return (
     <div className="w-full space-y-5">
+      {capabilities.canManageProfiles && activeProfile && (
+        <div className="mc-panel-muted flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-status-ok" />
+            <span className="text-muted">Installing packs into:</span>
+            <span className="font-bold text-main">{activeProfile.name}</span>
+            <span className="mc-slot px-1.5 py-0.5 font-mono text-[10px] font-bold text-logo-secondary">
+              v{activeProfile.bedrock_version}
+            </span>
+          </div>
+          <Link to="/instances" className="font-mono font-bold text-accent hover:underline">
+            Switch Instance →
+          </Link>
+        </div>
+      )}
+
       {/* Bedrock Content-Type Quick Switcher */}
       <nav
         aria-label="Bedrock content types"

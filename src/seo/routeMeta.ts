@@ -154,10 +154,16 @@ export function resolveRouteSeo(
     };
   }
 
-  if (p === '/profiles') {
+  if (p === '/instances' || p === '/profiles' || p === '/versions' || p === '/library') {
+    const title =
+      p === '/versions'
+        ? 'Bedrock Versions - Veinry'
+        : p === '/library'
+          ? 'Local Pack Library - Veinry'
+          : 'Instances - Veinry';
     return {
-      title: 'Bedrock Profiles - Veinry',
-      description: 'Manage isolated local Minecraft: Bedrock Edition profiles.',
+      title,
+      description: 'Manage isolated local Minecraft: Bedrock Edition instances.',
       status: 200,
       robots: 'noindex, nofollow',
       canonicalPath: null,

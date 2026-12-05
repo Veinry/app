@@ -37,7 +37,9 @@ import {
   type VersionChannel,
 } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { useLauncher } from "../launcher/LauncherContext";
 import { usePlatform } from "../platform/context";
+import type { ProfileSummary } from "../platform/types";
 import {
   AvatarChip,
   SelectInput,
@@ -189,7 +191,8 @@ export function ProjectPage({
     slug: string,
   ) => Promise<ProjectDetail>;
 }) {
-  const { capabilities } = usePlatform();
+  const { bridge, capabilities } = usePlatform();
+  const { activeProfileId, refreshLauncher } = useLauncher();
   const {
     status: authStatus,
     getProjectByRoute,
@@ -245,6 +248,13 @@ export function ProjectPage({
   }>({ yaw: -26, pitch: 12, nonce: 0 });
   const [copiedShaId, setCopiedShaId] = useState<string | null>(null);
   const [openDepsVersionId, setOpenDepsVersionId] = useState<string | null>(null);
+  const [launcherProfiles, setLauncherProfiles] = useState<ProfileSummary[]>([]);
+  const [selectedInstallProfileId, setSelectedInstallProfileId] = useState<string>("");
+  const [installingToProfile, setInstallingToProfile] = useState(false);
+  const [installFeedback, setInstallFeedback] = useState<{
+    tone: "ok" | "warn" | "err";
+    text: string;
+  } | null>(null);
   const [togglingFollow, setTogglingFollow] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -663,7 +673,80 @@ export function ProjectPage({
     setDownloadBedrockVersion(defaultBedrock);
     setDownloadChannel("all");
     setSelectedMatchedVersionId("");
+    setInstallFeedback(null);
     setDownloadModalOpen(true);
+    if (capabilities.canManageProfiles && bridge.launcher) {
+      void bridge.launcher
+        .listProfiles()
+        .then((profs) => {
+          setLauncherProfiles(profs);
+          if (profs.length > 0 && !selectedInstallProfileId) {
+            const preferred =
+              activeProfileId && profs.some((p) => p.id === activeProfileId)
+                ? activeProfileId
+                : profs[0].id;
+            setSelectedInstallProfileId(preferred);
+          }
+        })
+        .catch(() => {
+          setLauncherProfiles([]);
+        });
+    }
+  };
+
+  const handleInstallToProfile = async (ver: ProjectVersionItem) => {
+    if (!project || !bridge.launcher || !selectedInstallProfileId) return;
+    setInstallingToProfile(true);
+    setInstallFeedback(null);
+    try {
+      await bridge.launcher.downloadAndInstallPack({
+        profile_id: selectedInstallProfileId,
+        file_url: ver.file_url,
+        file_name: ver.file_name,
+        expected_sha256: ver.sha256,
+        project_id: project.id,
+        project_slug: project.slug,
+        project_name: project.name,
+        project_type: project.project_type,
+        version_id: ver.id,
+        version_number: ver.version_number,
+        icon_url: project.icon_url,
+        dependencies: ver.dependencies ?? [],
+      });
+      if (!projectRouteFetcher && project.status === "published") {
+        trackProjectDownload(project.id, ver.id, capabilities.platform);
+      }
+      const conflicts = await bridge.launcher.inspectProfileConflicts(selectedInstallProfileId);
+      await refreshLauncher();
+      const targetName =
+        launcherProfiles.find((p) => p.id === selectedInstallProfileId)?.name ?? "profile";
+      if (conflicts.duplicate_uuids.length > 0) {
+        setInstallFeedback({
+          tone: "warn",
+          text: `Installed to "${targetName}", but ${conflicts.duplicate_uuids.length} UUID conflict(s) were detected. Review in Bedrock Profiles before launching.`,
+        });
+      } else if (
+        conflicts.missing_manifest_dependencies.length > 0 ||
+        conflicts.missing_project_dependencies.length > 0
+      ) {
+        setInstallFeedback({
+          tone: "warn",
+          text: `Installed to "${targetName}" (SHA-256 verified), but missing dependencies were detected.`,
+        });
+      } else {
+        setInstallFeedback({
+          tone: "ok",
+          text: `Verified SHA-256 & installed ${ver.version_number} into "${targetName}".`,
+        });
+      }
+    } catch (err) {
+      setInstallFeedback({
+        tone: "err",
+        text: err instanceof Error ? err.message : "Failed to install pack to profile.",
+      });
+    } finally {
+      setInstallingToProfile(false);
+    }
   };
 
   const handleCopySha256 = (versionId: string, sha256: string) => {
@@ -858,22 +941,34 @@ export function ProjectPage({
                   <span>Download</span>
                 </button>
               ) : (
-                <a
-                  href={latestVersion.file_url}
-                  download={latestVersion.file_name}
-                  onClick={(e) =>
-                    void handleDirectFileDownload(
-                      e,
-                      latestVersion.id,
-                      latestVersion.file_url,
-                      latestVersion.file_name,
-                    )
-                  }
-                  className="mc-btn-accent px-5 py-2.5 text-sm font-extrabold"
-                >
-                  <Download className="h-4 w-4 shrink-0" />
-                  <span>Download</span>
-                </a>
+                <>
+                  <a
+                    href={latestVersion.file_url}
+                    download={latestVersion.file_name}
+                    onClick={(e) =>
+                      void handleDirectFileDownload(
+                        e,
+                        latestVersion.id,
+                        latestVersion.file_url,
+                        latestVersion.file_name,
+                      )
+                    }
+                    className="mc-btn-accent px-5 py-2.5 text-sm font-extrabold"
+                  >
+                    <Download className="h-4 w-4 shrink-0" />
+                    <span>Download</span>
+                  </a>
+                  {capabilities.canManageProfiles && bridge.launcher && (
+                    <button
+                      type="button"
+                      onClick={openDownloadModal}
+                      className="mc-btn cursor-pointer px-4 py-2.5 text-sm font-bold text-accent"
+                    >
+                      <Layers className="h-4 w-4 shrink-0" />
+                      <span>Install</span>
+                    </button>
+                  )}
+                </>
               ))}
             {authStatus === "authenticated" && (
               <button
@@ -1596,13 +1691,29 @@ export function ProjectPage({
 
             {project.can_edit && (
               <div className="border-t border-border pt-3">
-                <Link
-                  to={`/${project.project_type}/${project.slug}/settings`}
-                  className="mc-btn w-full py-2 text-sm font-bold text-accent"
-                >
-                  <Settings className="h-4 w-4 shrink-0" />
-                  <span>Manage Project</span>
-                </Link>
+                {capabilities.isNative ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void bridge.openExternalUrl(
+                        `https://veinry.com/${project.project_type}/${project.slug}/settings`,
+                      )
+                    }
+                    className="mc-btn w-full cursor-pointer py-2 text-sm font-bold text-accent"
+                  >
+                    <Settings className="h-4 w-4 shrink-0" />
+                    <span>Manage on Web</span>
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                  </button>
+                ) : (
+                  <Link
+                    to={`/${project.project_type}/${project.slug}/settings`}
+                    className="mc-btn w-full py-2 text-sm font-bold text-accent"
+                  >
+                    <Settings className="h-4 w-4 shrink-0" />
+                    <span>Manage Project</span>
+                  </Link>
+                )}
               </div>
             )}
           </section>
@@ -1812,6 +1923,57 @@ export function ProjectPage({
               )}
 
               <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+                {capabilities.canManageProfiles &&
+                  bridge.launcher &&
+                  activeMatchedVersion &&
+                  launcherProfiles.length > 0 && (
+                    <div className="w-full space-y-2.5 rounded-xs border-2 border-border bg-sidebar/60 p-3.5">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <div className="flex-1">
+                          <SelectInput
+                            ariaLabel="Target Bedrock profile"
+                            value={selectedInstallProfileId}
+                            options={launcherProfiles.map((prof) => ({
+                              value: prof.id,
+                              label: `${prof.name} (v${prof.bedrock_version})`,
+                            }))}
+                            onChange={(val) => setSelectedInstallProfileId(val)}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={installingToProfile || !selectedInstallProfileId}
+                          onClick={() => void handleInstallToProfile(activeMatchedVersion)}
+                          className="mc-btn-accent cursor-pointer px-4 py-2 text-sm font-extrabold disabled:opacity-60"
+                        >
+                          {installingToProfile ? "Verifying & Installing..." : "Install to Profile"}
+                        </button>
+                      </div>
+
+                      {installFeedback && (
+                        <div
+                          role={installFeedback.tone === "err" ? "alert" : "status"}
+                          className={`rounded-xs border px-3 py-2 text-xs ${
+                            installFeedback.tone === "err"
+                              ? "border-status-err/45 bg-status-err/10 text-status-err"
+                              : installFeedback.tone === "warn"
+                                ? "border-status-exp/45 bg-status-exp/10 text-status-exp"
+                                : "border-status-ok/45 bg-status-ok/10 text-status-ok"
+                          }`}
+                        >
+                          {installFeedback.text}{" "}
+                          <Link
+                            to="/instances"
+                            onClick={closeDownloadModal}
+                            className="font-bold underline"
+                          >
+                            Open Instances
+                          </Link>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                 <button
                   type="button"
                   onClick={closeDownloadModal}

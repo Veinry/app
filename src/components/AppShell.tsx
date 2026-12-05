@@ -28,6 +28,7 @@ import { useAuth } from '../auth/AuthContext';
 import { DISCOVER_CATEGORIES, type DiscoverCategory } from '../constants/discover';
 import { usePlatform } from '../platform/context';
 import { Link, useRouter } from '../router/Router';
+import { LauncherShell } from './LauncherShell';
 import { VeinryLogo } from './VeinryLogo';
 
 const CATEGORY_ICONS: Record<DiscoverCategory['slug'], LucideIcon> = {
@@ -107,6 +108,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const discoverActive = pathname.startsWith('/discover/');
 
+  if (capabilities.isNative) {
+    return <LauncherShell>{children}</LauncherShell>;
+  }
+
   return (
     <div className="mc-grid-backdrop flex min-h-screen flex-col overflow-x-clip text-main">
       {/* Desktop / Tablet Top Navbar (Hidden completely on Mobile) */}
@@ -115,7 +120,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {/* Left Brand */}
           <Link to="/" className="flex items-center gap-3 justify-self-start">
             <VeinryLogo size={38} />
-            <span className="text-lg font-extrabold tracking-wider text-main">VEINRY</span>
+            <span className="font-display text-xl font-bold tracking-wider text-main">VEINRY</span>
           </Link>
 
           {/* Center Navigation */}
@@ -412,7 +417,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div className="space-y-3">
               <Link to="/" className="inline-flex items-center gap-3">
                 <VeinryLogo size={36} />
-                <span className="text-lg font-black tracking-wider text-main">VEINRY</span>
+                <span className="font-display text-xl font-bold tracking-wider text-main">VEINRY</span>
               </Link>
               <p className="text-base leading-relaxed text-muted">
                 Cross-platform launcher and verified add-on platform for Minecraft: Bedrock
