@@ -908,6 +908,36 @@ pub fn sync_profile_to_com_mojang(
     profile_id: &str,
     com_mojang_dir: &Path,
 ) -> Result<SyncProfileResult, LauncherError> {
+    sync_profile_dir_internal(db, data_dir, profile_id, com_mojang_dir, true, false)
+}
+
+pub fn sync_instance_dir_only(
+    db: &LauncherDb,
+    data_dir: &Path,
+    profile_id: &str,
+    instance_dir: &Path,
+) -> Result<SyncProfileResult, LauncherError> {
+    let inst_com_mojang = instance_dir.join("games").join("com.mojang");
+    sync_profile_dir_internal(db, data_dir, profile_id, &inst_com_mojang, false, false)
+}
+
+pub fn sync_worlds_to_user_com_mojang(
+    db: &LauncherDb,
+    data_dir: &Path,
+    profile_id: &str,
+    user_com_mojang_dir: &Path,
+) -> Result<SyncProfileResult, LauncherError> {
+    sync_profile_dir_internal(db, data_dir, profile_id, user_com_mojang_dir, false, true)
+}
+
+fn sync_profile_dir_internal(
+    db: &LauncherDb,
+    data_dir: &Path,
+    profile_id: &str,
+    com_mojang_dir: &Path,
+    mark_active: bool,
+    worlds_only: bool,
+) -> Result<SyncProfileResult, LauncherError> {
     let entries = db.list_profile_packs(profile_id)?;
     let conflicts = analyze_profile_conflicts(db, profile_id)?;
     std::fs::create_dir_all(com_mojang_dir)?;
@@ -928,6 +958,17 @@ pub fn sync_profile_to_com_mojang(
 
     let mut new_managed_entries = Vec::new();
     let library_root = data_dir.join("library");
+    let category_dirs: &[&str] = if worlds_only {
+        &["minecraftWorlds"]
+    } else {
+        &[
+            "resource_packs",
+            "behavior_packs",
+            "skin_packs",
+            "world_templates",
+            "minecraftWorlds",
+        ]
+    };
 
     for entry in entries.iter().filter(|e| e.enabled) {
         let pack = &entry.pack;
@@ -937,13 +978,7 @@ pub fn sync_profile_to_com_mojang(
         }
         let short_hash = &pack.sha256[..pack.sha256.len().min(8)];
 
-        for category_dir in [
-            "resource_packs",
-            "behavior_packs",
-            "skin_packs",
-            "world_templates",
-            "minecraftWorlds",
-        ] {
+        for category_dir in category_dirs {
             let src_cat_dir = pack_lib_dir.join(category_dir);
             if !src_cat_dir.is_dir() {
                 continue;
@@ -965,24 +1000,26 @@ pub fn sync_profile_to_com_mojang(
             }
         }
 
-        // Single-file assets (skins PNG / schematics)
-        for file_cat in ["custom_skins", "structures"] {
-            let src_cat = pack_lib_dir.join(file_cat);
-            if !src_cat.is_dir() {
-                continue;
-            }
-            if let Ok(rd) = std::fs::read_dir(&src_cat) {
-                for f in rd.flatten() {
-                    let src_file = f.path();
-                    if !src_file.is_file() {
-                        continue;
+        if !worlds_only {
+            // Single-file assets (skins PNG / schematics)
+            for file_cat in ["custom_skins", "structures"] {
+                let src_cat = pack_lib_dir.join(file_cat);
+                if !src_cat.is_dir() {
+                    continue;
+                }
+                if let Ok(rd) = std::fs::read_dir(&src_cat) {
+                    for f in rd.flatten() {
+                        let src_file = f.path();
+                        if !src_file.is_file() {
+                            continue;
+                        }
+                        let fname = f.file_name().to_string_lossy().to_string();
+                        let link_name = format!("vr_{short_hash}_{fname}");
+                        let dst_cat = com_mojang_dir.join(file_cat);
+                        std::fs::create_dir_all(&dst_cat)?;
+                        std::fs::copy(&src_file, dst_cat.join(&link_name))?;
+                        new_managed_entries.push(format!("{file_cat}/{link_name}"));
                     }
-                    let fname = f.file_name().to_string_lossy().to_string();
-                    let link_name = format!("vr_{short_hash}_{fname}");
-                    let dst_cat = com_mojang_dir.join(file_cat);
-                    std::fs::create_dir_all(&dst_cat)?;
-                    std::fs::copy(&src_file, dst_cat.join(&link_name))?;
-                    new_managed_entries.push(format!("{file_cat}/{link_name}"));
                 }
             }
         }
@@ -994,7 +1031,9 @@ pub fn sync_profile_to_com_mojang(
         entries: new_managed_entries,
     };
     std::fs::write(&index_path, serde_json::to_string_pretty(&next_index)?)?;
-    db.set_kv("active_profile_id", Some(profile_id))?;
+    if mark_active {
+        db.set_kv("active_profile_id", Some(profile_id))?;
+    }
 
     Ok(SyncProfileResult {
         profile_id: profile_id.to_string(),
@@ -1131,5 +1170,18 @@ mod tests {
         assert!(linked_pack.join("skins.json").is_file());
         assert!(linked_pack.join("skin.png").is_file());
         assert!(linked_pack.join("texts").join("en_US.lang").is_file());
+
+        // Disable pack and sync instance dir -> unlinked from instance com.mojang, preserved in library/
+        db.toggle_profile_pack(&profile.id, &skin_pack.id, false).unwrap();
+        let instance_dir = temp.path().join("instances").join("skin-test");
+        let sync_off = sync_instance_dir_only(&db, &data_dir, &profile.id, &instance_dir).unwrap();
+        assert_eq!(sync_off.linked_count, 0);
+        assert!(data_dir.join("library").join(&skin_pack.sha256).is_dir());
+
+        // Re-enable -> immediately linked into instance com.mojang again
+        db.toggle_profile_pack(&profile.id, &skin_pack.id, true).unwrap();
+        let sync_on = sync_instance_dir_only(&db, &data_dir, &profile.id, &instance_dir).unwrap();
+        assert!(sync_on.linked_count >= 2);
+        assert!(instance_dir.join("games").join("com.mojang").join("skin_packs").is_dir());
     }
 }

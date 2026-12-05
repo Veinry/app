@@ -677,14 +677,22 @@ export function ProfilesPage({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    {selectedSummary.instance_dir && (
+                    {(selectedSummary.instance_dir ||
+                      (detailMatchesSelected && profileDetail?.target_com_mojang) ||
+                      status?.active_com_mojang) && (
                       <button
                         type="button"
                         aria-label="Open instance folder"
                         title="Open instance folder"
-                        onClick={() =>
-                          void launcher.openPathInExplorer(selectedSummary.instance_dir)
-                        }
+                        onClick={() => {
+                          const targetDir =
+                            selectedSummary.instance_dir ||
+                            (detailMatchesSelected ? profileDetail?.target_com_mojang : null) ||
+                            status?.active_com_mojang;
+                          if (targetDir) {
+                            void launcher.openPathInExplorer(targetDir);
+                          }
+                        }}
                         className="mc-btn cursor-pointer p-2 text-muted hover:text-main"
                       >
                         <FolderOpen className="h-4 w-4" />

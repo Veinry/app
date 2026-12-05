@@ -613,6 +613,37 @@ impl LauncherDb {
             .ok_or_else(|| LauncherError::NotFound(format!("Profile '{id}' not found")))
     }
 
+    pub fn backfill_missing_instance_dirs(&self, instances_root: &Path) -> Result<usize, LauncherError> {
+        let mut updates = Vec::new();
+        {
+            let conn = self.conn.lock().expect("db lock poisoned");
+            let mut stmt = conn.prepare(
+                "SELECT id, slug FROM profiles WHERE TRIM(instance_dir) = ''",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (id, slug) = row?;
+                let short_id = &id[..id.len().min(8)];
+                let dir = instances_root.join(format!("{slug}_{short_id}"));
+                let _ = std::fs::create_dir_all(dir.join("games").join("com.mojang"));
+                updates.push((id, dir.to_string_lossy().to_string()));
+            }
+        }
+        let count = updates.len();
+        if count > 0 {
+            let conn = self.conn.lock().expect("db lock poisoned");
+            for (id, dir) in updates {
+                conn.execute(
+                    "UPDATE profiles SET instance_dir = ?2 WHERE id = ?1",
+                    params![id, dir],
+                )?;
+            }
+        }
+        Ok(count)
+    }
+
     pub fn delete_profile(&self, id: &str) -> Result<(), LauncherError> {
         let active_id = self.get_kv("active_profile_id")?;
         if active_id.as_deref() == Some(id) {
@@ -1019,6 +1050,14 @@ mod tests {
             .create_profile("Frost Survival", "26.65", Some(&ver.id), None, "Test world", "#5EB2E5")
             .unwrap();
         assert_eq!(profile.slug, "frost-survival");
+        assert!(profile.instance_dir.is_empty());
+
+        let tmp_instances = tempfile::tempdir().unwrap();
+        let backfilled = db.backfill_missing_instance_dirs(tmp_instances.path()).unwrap();
+        assert_eq!(backfilled, 1);
+        let updated = db.get_profile_summary(&profile.id).unwrap().unwrap();
+        assert!(!updated.instance_dir.is_empty());
+        assert!(std::path::Path::new(&updated.instance_dir).is_dir());
 
         let pack = db
             .upsert_local_pack(
