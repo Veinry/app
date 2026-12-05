@@ -1,6 +1,7 @@
 pub mod bedrock;
 pub mod commands;
 pub mod db;
+pub mod discord_rpc;
 pub mod error;
 pub mod models;
 pub mod pack_manager;
@@ -11,12 +12,13 @@ use std::path::PathBuf;
 use directories::ProjectDirs;
 use tauri::Manager;
 
-use crate::db::LauncherDb;
+use crate::{db::LauncherDb, discord_rpc::DiscordRpcManager};
 
 pub struct LauncherState {
     pub db: LauncherDb,
     pub data_dir: PathBuf,
     pub http: reqwest::Client,
+    pub discord_rpc: DiscordRpcManager,
 }
 
 fn resolve_launcher_data_dir() -> PathBuf {
@@ -39,30 +41,46 @@ pub fn run() {
             let _ = bedrock::scan_and_sync_bedrock_versions(&db);
             let _ = xbox_auth::scan_local_windows_xbox_accounts(&db);
 
-            // Seed a default instance if none exist yet
-            if let Ok(existing) = db.list_profiles()
-                && existing.is_empty()
-            {
-                let versions = db.list_bedrock_versions().unwrap_or_default();
-                let default_ver = versions
-                    .first()
-                    .map(|v| (v.version.clone(), Some(v.id.clone())))
-                    .unwrap_or_else(|| ("26.65".to_string(), None));
-                let instances_root = data_dir.join("instances");
-                let _ = db.create_profile(
-                    "Default Bedrock",
-                    &default_ver.0,
-                    default_ver.1.as_deref(),
-                    Some(&instances_root),
-                    "Isolated Veinry Bedrock instance",
-                    "#5EB2E5",
-                );
+            // Backfill isolated instance folders for legacy profiles (e.g. older Default Bedrock rows)
+            let instances_root = data_dir.join("instances");
+            let _ = db.backfill_missing_instance_dirs(&instances_root);
+
+            // Sync existing instances' isolated com.mojang folders on startup
+            if let Ok(existing) = db.list_profiles() {
+                if existing.is_empty() {
+                    let versions = db.list_bedrock_versions().unwrap_or_default();
+                    let default_ver = versions
+                        .first()
+                        .map(|v| (v.version.clone(), Some(v.id.clone())))
+                        .unwrap_or_else(|| ("26.65".to_string(), None));
+                    let _ = db.create_profile(
+                        "Default Bedrock",
+                        &default_ver.0,
+                        default_ver.1.as_deref(),
+                        Some(&instances_root),
+                        "Isolated Veinry Bedrock instance",
+                        "#5EB2E5",
+                    );
+                } else {
+                    for prof in existing {
+                        if !prof.instance_dir.is_empty() {
+                            let _ = pack_manager::sync_instance_dir_only(
+                                &db,
+                                &data_dir,
+                                &prof.id,
+                                std::path::Path::new(&prof.instance_dir),
+                            );
+                        }
+                    }
+                }
             }
 
+            let discord_rpc = DiscordRpcManager::new(&db);
             let state = LauncherState {
                 db,
                 data_dir,
                 http: reqwest::Client::new(),
+                discord_rpc,
             };
             app.manage(state);
             Ok(())
@@ -101,6 +119,9 @@ pub fn run() {
             commands::inspect_profile_conflicts,
             commands::open_path_in_explorer,
             commands::open_external_url,
+            commands::get_discord_rpc_status,
+            commands::set_discord_rpc_settings,
+            commands::reconnect_discord_rpc,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Veinry Tauri application");

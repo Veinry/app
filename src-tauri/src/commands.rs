@@ -4,10 +4,10 @@ use tauri::State;
 use uuid::Uuid;
 
 use crate::{
-    LauncherState, bedrock,
+    LauncherState, bedrock, discord_rpc,
     error::LauncherError,
     models::{
-        BedrockInstallation, BedrockVersionCatalog, CreateProfileInput,
+        BedrockInstallation, BedrockVersionCatalog, CreateProfileInput, DiscordRpcStatus,
         DownloadBedrockVersionInput, DownloadInstallRequest, LaunchProfileResult, LauncherStatus,
         LocalPack, ProfileConflictReport, ProfileDetail, ProfileSummary, RegisterVersionInput,
         SyncProfileResult, UpdateProfileInput, XboxAccount, XboxDeviceCodePollResult,
@@ -148,8 +148,17 @@ pub async fn download_bedrock_version(
     input: DownloadBedrockVersionInput,
 ) -> Result<BedrockInstallation, LauncherError> {
     let cache_dir = state.data_dir.join("versions");
-    bedrock::download_and_register_version(&state.http, &state.db, &cache_dir, input, Some(&app))
-        .await
+    state.discord_rpc.set_downloading(&input.version);
+    let res = bedrock::download_and_register_version(
+        &state.http,
+        &state.db,
+        &cache_dir,
+        input,
+        Some(&app),
+    )
+    .await;
+    state.discord_rpc.set_idle();
+    res
 }
 
 #[tauri::command]
@@ -293,6 +302,23 @@ pub fn get_profile_detail(
     })
 }
 
+fn sync_profile_instance_dir_if_present(
+    db: &crate::db::LauncherDb,
+    data_dir: &std::path::Path,
+    profile_id: &str,
+) {
+    if let Ok(Some(prof)) = db.get_profile_summary(profile_id)
+        && !prof.instance_dir.is_empty()
+    {
+        let _ = pack_manager::sync_instance_dir_only(
+            db,
+            data_dir,
+            profile_id,
+            std::path::Path::new(&prof.instance_dir),
+        );
+    }
+}
+
 #[tauri::command]
 pub fn sync_profile(
     state: State<'_, LauncherState>,
@@ -309,14 +335,11 @@ pub fn sync_profile(
     )?;
 
     if !profile.instance_dir.is_empty() {
-        let inst_com_mojang = PathBuf::from(&profile.instance_dir)
-            .join("games")
-            .join("com.mojang");
-        let _ = pack_manager::sync_profile_to_com_mojang(
+        let _ = pack_manager::sync_instance_dir_only(
             &state.db,
             &state.data_dir,
             &profile_id,
-            &inst_com_mojang,
+            &PathBuf::from(&profile.instance_dir),
         )?;
     }
 
@@ -327,7 +350,21 @@ pub fn sync_profile(
                     .to_string(),
             )
         })?;
-    pack_manager::sync_profile_to_com_mojang(&state.db, &state.data_dir, &profile_id, &com_mojang)
+    let res =
+        pack_manager::sync_profile_to_com_mojang(&state.db, &state.data_dir, &profile_id, &com_mojang)?;
+
+    if let Some(user_worlds_dir) = bedrock::gdk_user_worlds_com_mojang_dir(None)
+        && user_worlds_dir != com_mojang
+    {
+        let _ = pack_manager::sync_worlds_to_user_com_mojang(
+            &state.db,
+            &state.data_dir,
+            &profile_id,
+            &user_worlds_dir,
+        );
+    }
+
+    Ok(res)
 }
 
 #[tauri::command]
@@ -366,14 +403,11 @@ pub fn launch_profile(
     }
 
     if !profile.instance_dir.is_empty() {
-        let inst_com_mojang = PathBuf::from(&profile.instance_dir)
-            .join("games")
-            .join("com.mojang");
-        let _ = pack_manager::sync_profile_to_com_mojang(
+        let _ = pack_manager::sync_instance_dir_only(
             &state.db,
             &state.data_dir,
             &profile_id,
-            &inst_com_mojang,
+            &PathBuf::from(&profile.instance_dir),
         )?;
     }
 
@@ -386,13 +420,30 @@ pub fn launch_profile(
             &profile_id,
             &com_mojang,
         )?;
+        if let Some(user_worlds_dir) = bedrock::gdk_user_worlds_com_mojang_dir(None)
+            && user_worlds_dir != com_mojang
+        {
+            let _ = pack_manager::sync_worlds_to_user_com_mojang(
+                &state.db,
+                &state.data_dir,
+                &profile_id,
+                &user_worlds_dir,
+            );
+        }
         res.linked_count
     } else {
         0
     };
 
-    let launch_res =
-        bedrock::launch_bedrock_runtime(&target_version, &profile_id, synced_packs, Some(&app))?;
+    let launch_res = bedrock::launch_bedrock_runtime(
+        &target_version,
+        &profile_id,
+        &profile.name,
+        profile.enabled_pack_count,
+        synced_packs,
+        Some(&app),
+        Some(&state.discord_rpc),
+    )?;
     state.db.record_profile_launch(&profile_id)?;
     Ok(launch_res)
 }
@@ -407,7 +458,14 @@ pub async fn download_and_install_pack(
     state: State<'_, LauncherState>,
     request: DownloadInstallRequest,
 ) -> Result<LocalPack, LauncherError> {
-    pack_manager::download_and_install_pack(&state.http, &state.db, &state.data_dir, request).await
+    let profile_id = request.profile_id.clone();
+    let pack =
+        pack_manager::download_and_install_pack(&state.http, &state.db, &state.data_dir, request)
+            .await?;
+    if let Some(pid) = profile_id.as_deref() {
+        sync_profile_instance_dir_if_present(&state.db, &state.data_dir, pid);
+    }
+    Ok(pack)
 }
 
 #[tauri::command]
@@ -417,13 +475,17 @@ pub fn import_local_pack_file(
     project_type_hint: Option<String>,
     profile_id: Option<String>,
 ) -> Result<LocalPack, LauncherError> {
-    pack_manager::import_local_pack_file(
+    let pack = pack_manager::import_local_pack_file(
         &state.db,
         &state.data_dir,
         &PathBuf::from(file_path),
         project_type_hint.as_deref(),
         profile_id.as_deref(),
-    )
+    )?;
+    if let Some(pid) = profile_id.as_deref() {
+        sync_profile_instance_dir_if_present(&state.db, &state.data_dir, pid);
+    }
+    Ok(pack)
 }
 
 #[tauri::command]
@@ -432,7 +494,9 @@ pub fn add_pack_to_profile(
     profile_id: String,
     pack_id: String,
 ) -> Result<(), LauncherError> {
-    state.db.add_pack_to_profile(&profile_id, &pack_id, true)
+    state.db.add_pack_to_profile(&profile_id, &pack_id, true)?;
+    sync_profile_instance_dir_if_present(&state.db, &state.data_dir, &profile_id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -442,7 +506,9 @@ pub fn toggle_profile_pack(
     pack_id: String,
     enabled: bool,
 ) -> Result<(), LauncherError> {
-    state.db.toggle_profile_pack(&profile_id, &pack_id, enabled)
+    state.db.toggle_profile_pack(&profile_id, &pack_id, enabled)?;
+    sync_profile_instance_dir_if_present(&state.db, &state.data_dir, &profile_id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -451,7 +517,9 @@ pub fn remove_pack_from_profile(
     profile_id: String,
     pack_id: String,
 ) -> Result<(), LauncherError> {
-    state.db.remove_pack_from_profile(&profile_id, &pack_id)
+    state.db.remove_pack_from_profile(&profile_id, &pack_id)?;
+    sync_profile_instance_dir_if_present(&state.db, &state.data_dir, &profile_id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -507,4 +575,28 @@ pub fn open_external_url(url: String) -> Result<(), LauncherError> {
         std::process::Command::new("open").arg(&url).spawn()?;
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn get_discord_rpc_status(state: State<'_, LauncherState>) -> DiscordRpcStatus {
+    state.discord_rpc.status()
+}
+
+#[tauri::command]
+pub fn set_discord_rpc_settings(
+    state: State<'_, LauncherState>,
+    enabled: bool,
+    client_id: Option<String>,
+) -> Result<DiscordRpcStatus, LauncherError> {
+    let saved_id = discord_rpc::save_discord_rpc_settings(&state.db, enabled, client_id.as_deref())?;
+    state.discord_rpc.reconfigure(enabled, saved_id);
+    std::thread::sleep(std::time::Duration::from_millis(120));
+    Ok(state.discord_rpc.status())
+}
+
+#[tauri::command]
+pub fn reconnect_discord_rpc(state: State<'_, LauncherState>) -> DiscordRpcStatus {
+    state.discord_rpc.reconnect();
+    std::thread::sleep(std::time::Duration::from_millis(120));
+    state.discord_rpc.status()
 }

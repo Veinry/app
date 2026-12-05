@@ -2,6 +2,7 @@ import type {
   BedrockInstallation,
   BedrockVersionCatalog,
   CreateProfileInput,
+  DiscordRpcStatus,
   DownloadBedrockVersionInput,
   DownloadInstallInput,
   LauncherBridge,
@@ -165,6 +166,18 @@ export class TauriLauncherBridge implements LauncherBridge {
 
   openPathInExplorer(path: string): Promise<void> {
     return invokeTauri<void>('open_path_in_explorer', { path });
+  }
+
+  getDiscordRpcStatus(): Promise<DiscordRpcStatus> {
+    return invokeTauri<DiscordRpcStatus>('get_discord_rpc_status');
+  }
+
+  setDiscordRpcSettings(enabled: boolean, clientId: string | null): Promise<DiscordRpcStatus> {
+    return invokeTauri<DiscordRpcStatus>('set_discord_rpc_settings', { enabled, clientId });
+  }
+
+  reconnectDiscordRpc(): Promise<DiscordRpcStatus> {
+    return invokeTauri<DiscordRpcStatus>('reconnect_discord_rpc');
   }
 }
 

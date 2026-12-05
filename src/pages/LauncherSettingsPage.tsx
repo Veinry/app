@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  Activity,
   ExternalLink,
   FolderOpen,
   Gamepad2,
@@ -14,7 +15,7 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { XboxAccountModal } from '../components/XboxAccountModal';
 import { useLauncher } from '../launcher/LauncherContext';
 import { usePlatform } from '../platform/context';
-import type { BedrockRuntimeKind } from '../platform/types';
+import type { BedrockRuntimeKind, DiscordRpcStatus } from '../platform/types';
 import { Link, useRouter } from '../router/Router';
 
 function runtimeBadgeLabel(kind: BedrockRuntimeKind): string {
@@ -51,8 +52,47 @@ export function LauncherSettingsPage() {
   } | null>(null);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
 
+  const [discordStatus, setDiscordStatus] = useState<DiscordRpcStatus | null>(null);
+  const [discordSaving, setDiscordSaving] = useState(false);
+
   const isXboxLoggedIn = Boolean(activeXboxAccount && activeXboxAccount.has_oauth_session);
   const launcher = bridge.launcher;
+
+  useEffect(() => {
+    if (!launcher?.getDiscordRpcStatus) return;
+    let active = true;
+    void launcher
+      .getDiscordRpcStatus()
+      .then((st) => {
+        if (!active) return;
+        setDiscordStatus(st);
+      })
+      .catch(() => {
+        // Ignore if unavailable
+      });
+    return () => {
+      active = false;
+    };
+  }, [launcher]);
+
+  const handleToggleDiscordRpc = async () => {
+    if (!launcher?.setDiscordRpcSettings || !discordStatus) return;
+    setDiscordSaving(true);
+    try {
+      const next = await launcher.setDiscordRpcSettings(
+        !discordStatus.enabled,
+        discordStatus.client_id ?? null,
+      );
+      setDiscordStatus(next);
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to update Discord Activity settings.',
+      });
+    } finally {
+      setDiscordSaving(false);
+    }
+  };
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
@@ -262,6 +302,90 @@ export function LauncherSettingsPage() {
                 </div>
               ))}
             </div>
+          )}
+        </div>
+      </section>
+
+      {/* Discord Rich Presence (RPC) */}
+      <section className="mc-panel overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-border px-5 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <Activity className="h-4 w-4 text-accent" />
+            <h2 className="text-sm font-extrabold uppercase tracking-wide text-main">
+              Discord Activity
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {discordStatus && (
+              <span
+                className={`mc-slot px-2 py-0.5 font-mono text-[11px] font-bold ${
+                  !discordStatus.enabled
+                    ? 'text-muted'
+                    : discordStatus.connected
+                      ? 'text-status-ok'
+                      : 'text-logo-secondary'
+                }`}
+              >
+                {!discordStatus.enabled
+                  ? 'Disabled'
+                  : discordStatus.connected
+                    ? 'Connected'
+                    : 'Discord Not Running'}
+              </span>
+            )}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={discordStatus?.enabled ?? true}
+              aria-label="Enable Discord Activity"
+              disabled={discordSaving || !launcher?.setDiscordRpcSettings}
+              onClick={() => void handleToggleDiscordRpc()}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-xs border-2 transition disabled:opacity-50 ${
+                (discordStatus?.enabled ?? true)
+                  ? 'border-status-ok/70 bg-status-ok/25'
+                  : 'border-border bg-icon-bg'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-xs transition-transform ${
+                  (discordStatus?.enabled ?? true)
+                    ? 'translate-x-5 bg-status-ok'
+                    : 'translate-x-0.5 bg-muted'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+          <div className="space-y-0.5">
+            <p className="text-xs text-muted">
+              Automatically displays Veinry launcher status and your active Minecraft Bedrock instance on Discord.
+            </p>
+            {discordStatus?.detail && (
+              <div className="font-mono text-[11px] text-muted">{discordStatus.detail}</div>
+            )}
+          </div>
+
+          {launcher?.reconnectDiscordRpc && discordStatus?.enabled && !discordStatus.connected && (
+            <button
+              type="button"
+              disabled={discordSaving}
+              onClick={() => {
+                setDiscordSaving(true);
+                void launcher
+                  .reconnectDiscordRpc?.()
+                  .then((st) => {
+                    if (st) setDiscordStatus(st);
+                  })
+                  .finally(() => setDiscordSaving(false));
+              }}
+              className="mc-btn cursor-pointer px-3 py-1.5 text-xs font-bold shrink-0"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${discordSaving ? 'animate-spin' : ''}`} />
+              <span>Reconnect</span>
+            </button>
           )}
         </div>
       </section>

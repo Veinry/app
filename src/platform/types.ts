@@ -240,6 +240,14 @@ export interface BedrockVersionCatalog {
   source: string;
 }
 
+export interface DiscordRpcStatus {
+  enabled: boolean;
+  client_id: string | null;
+  connected: boolean;
+  activity_state: string;
+  detail: string | null;
+}
+
 export interface LauncherBridge {
   getLauncherStatus(): Promise<LauncherStatus>;
   scanBedrockVersions(): Promise<BedrockInstallation[]>;
@@ -275,6 +283,9 @@ export interface LauncherBridge {
   removePackFromProfile(profileId: string, packId: string): Promise<void>;
   inspectProfileConflicts(profileId: string): Promise<ProfileConflictReport>;
   openPathInExplorer(path: string): Promise<void>;
+  getDiscordRpcStatus?(): Promise<DiscordRpcStatus>;
+  setDiscordRpcSettings?(enabled: boolean, clientId: string | null): Promise<DiscordRpcStatus>;
+  reconnectDiscordRpc?(): Promise<DiscordRpcStatus>;
 }
 
 export interface PlatformBridge {

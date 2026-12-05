@@ -297,3 +297,12 @@ pub struct BedrockGameStateEvent {
     pub state: String,
     pub pid: Option<u32>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiscordRpcStatus {
+    pub enabled: bool,
+    pub client_id: Option<String>,
+    pub connected: bool,
+    pub activity_state: String,
+    pub detail: Option<String>,
+}

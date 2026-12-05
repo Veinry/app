@@ -12,6 +12,7 @@ use tauri::Emitter;
 
 use crate::{
     db::LauncherDb,
+    discord_rpc::DiscordRpcManager,
     error::LauncherError,
     models::{
         BedrockDownloadProgress, BedrockGameStateEvent, BedrockInstallation, BedrockRuntimeKind,
@@ -1922,8 +1923,11 @@ async fn resolve_ms_store_delivery_url(
 pub fn launch_bedrock_runtime(
     version: &BedrockInstallation,
     profile_id: &str,
+    instance_name: &str,
+    enabled_pack_count: usize,
     synced_packs: usize,
     app: Option<&tauri::AppHandle>,
+    discord_rpc: Option<&DiscordRpcManager>,
 ) -> Result<LaunchProfileResult, LauncherError> {
     let exec = version.executable_path.as_deref().ok_or_else(|| {
         LauncherError::Runtime(format!(
@@ -1992,6 +1996,9 @@ pub fn launch_bedrock_runtime(
                 .spawn()
                 .map_err(|e| LauncherError::Runtime(format!("Failed to launch UWP Bedrock: {e}")))?;
 
+            if let Some(rpc) = discord_rpc {
+                rpc.set_playing(instance_name, &version.version, enabled_pack_count);
+            }
             if let Some(handle) = app {
                 let _ = handle.emit(
                     "bedrock-game-state",
@@ -2003,8 +2010,9 @@ pub fn launch_bedrock_runtime(
                 );
                 let handle_clone = handle.clone();
                 let pid_str = profile_id.to_string();
+                let rpc_clone = discord_rpc.cloned();
                 std::thread::spawn(move || {
-                    monitor_windows_minecraft_process(&handle_clone, &pid_str);
+                    monitor_windows_minecraft_process(&handle_clone, &pid_str, rpc_clone.as_ref());
                 });
             }
 
@@ -2024,6 +2032,9 @@ pub fn launch_bedrock_runtime(
             let child = Command::new("explorer.exe").arg(exec).spawn().map_err(|e| {
                 LauncherError::Runtime(format!("Failed to launch UWP Bedrock: {e}"))
             })?;
+            if let Some(rpc) = discord_rpc {
+                rpc.set_playing(instance_name, &version.version, enabled_pack_count);
+            }
             if let Some(handle) = app {
                 let _ = handle.emit(
                     "bedrock-game-state",
@@ -2035,8 +2046,9 @@ pub fn launch_bedrock_runtime(
                 );
                 let handle_clone = handle.clone();
                 let pid_str = profile_id.to_string();
+                let rpc_clone = discord_rpc.cloned();
                 std::thread::spawn(move || {
-                    monitor_windows_minecraft_process(&handle_clone, &pid_str);
+                    monitor_windows_minecraft_process(&handle_clone, &pid_str, rpc_clone.as_ref());
                 });
             }
             return Ok(LaunchProfileResult {
@@ -2097,6 +2109,9 @@ pub fn launch_bedrock_runtime(
         }
 
         let pid = child.id();
+        if let Some(rpc) = discord_rpc {
+            rpc.set_playing(instance_name, &version.version, enabled_pack_count);
+        }
         if let Some(handle) = app {
             let _ = handle.emit(
                 "bedrock-game-state",
@@ -2108,6 +2123,7 @@ pub fn launch_bedrock_runtime(
             );
             let handle_clone = handle.clone();
             let pid_str = profile_id.to_string();
+            let rpc_clone = discord_rpc.cloned();
             let uses_helper = exec_path
                 .file_name()
                 .and_then(|s| s.to_str())
@@ -2115,9 +2131,12 @@ pub fn launch_bedrock_runtime(
             std::thread::spawn(move || {
                 if uses_helper {
                     let _ = child.wait();
-                    monitor_windows_minecraft_process(&handle_clone, &pid_str);
+                    monitor_windows_minecraft_process(&handle_clone, &pid_str, rpc_clone.as_ref());
                 } else {
                     let _ = child.wait();
+                    if let Some(rpc) = rpc_clone.as_ref() {
+                        rpc.set_idle();
+                    }
                     let _ = handle_clone.emit(
                         "bedrock-game-state",
                         BedrockGameStateEvent {
@@ -2146,6 +2165,9 @@ pub fn launch_bedrock_runtime(
             .spawn()
             .map_err(|e| LauncherError::Runtime(format!("Failed to launch {exec}: {e}")))?;
         let pid = child.id();
+        if let Some(rpc) = discord_rpc {
+            rpc.set_playing(instance_name, &version.version, enabled_pack_count);
+        }
         if let Some(handle) = app {
             let _ = handle.emit(
                 "bedrock-game-state",
@@ -2157,8 +2179,12 @@ pub fn launch_bedrock_runtime(
             );
             let handle_clone = handle.clone();
             let pid_str = profile_id.to_string();
+            let rpc_clone = discord_rpc.cloned();
             std::thread::spawn(move || {
                 let _ = child.wait();
+                if let Some(rpc) = rpc_clone.as_ref() {
+                    rpc.set_idle();
+                }
                 let _ = handle_clone.emit(
                     "bedrock-game-state",
                     BedrockGameStateEvent {
@@ -2181,7 +2207,11 @@ pub fn launch_bedrock_runtime(
 }
 
 #[cfg(target_os = "windows")]
-fn monitor_windows_minecraft_process(handle: &tauri::AppHandle, profile_id: &str) {
+fn monitor_windows_minecraft_process(
+    handle: &tauri::AppHandle,
+    profile_id: &str,
+    discord_rpc: Option<&DiscordRpcManager>,
+) {
     // Wait up to 8s for Minecraft.Windows.exe to appear, then poll every 2s until it exits
     let mut seen = false;
     for _ in 0..16 {
@@ -2211,6 +2241,10 @@ fn monitor_windows_minecraft_process(handle: &tauri::AppHandle, profile_id: &str
                 break;
             }
         }
+    }
+
+    if let Some(rpc) = discord_rpc {
+        rpc.set_idle();
     }
 
     let _ = handle.emit(
