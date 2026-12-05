@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Compass,
+  Download,
   ExternalLink,
   Gamepad2,
   Home,
   Layers,
+  Loader2,
   LogOut,
   Settings,
   User,
@@ -21,7 +23,7 @@ import { XboxAccountModal } from './XboxAccountModal';
 export function LauncherShell({ children }: { children: ReactNode }) {
   const { bridge } = usePlatform();
   const { status: authStatus, user, logout } = useAuth();
-  const { activeXboxAccount, notice, setNotice } = useLauncher();
+  const { activeXboxAccount, provisioningInstances, notice, setNotice } = useLauncher();
   const { pathname, navigate } = useRouter();
 
   const [xboxModalOpen, setXboxModalOpen] = useState(false);
@@ -256,8 +258,44 @@ export function LauncherShell({ children }: { children: ReactNode }) {
 
       {/* Main Scrollable Content Area */}
       <div className="flex min-w-0 flex-1 flex-col md:h-screen md:overflow-y-auto">
+        {Object.entries(provisioningInstances).length > 0 && (
+          <div className="space-y-2 px-4 pt-3 sm:px-6">
+            {Object.entries(provisioningInstances).map(([id, item]) => (
+              <div
+                key={id}
+                role="status"
+                aria-live="polite"
+                className="mc-panel relative overflow-hidden border-accent/70 bg-accent/10 px-4 py-2.5 text-sm text-main"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" />
+                    <Download className="h-4 w-4 shrink-0 text-accent" />
+                    <span className="truncate font-bold">
+                      &ldquo;{item.instanceName}&rdquo;: {item.message}
+                    </span>
+                  </div>
+                  <span className="mc-slot shrink-0 px-2 py-0.5 font-mono text-[10px] font-bold text-accent uppercase">
+                    {item.percent !== null ? `${item.percent}%` : item.stage}
+                  </span>
+                </div>
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-icon-bg">
+                  {item.percent !== null ? (
+                    <div
+                      className="h-full rounded-full bg-accent transition-all duration-200"
+                      style={{ width: `${item.percent}%` }}
+                    />
+                  ) : (
+                    <div className="h-full w-1/2 animate-pulse rounded-full bg-accent" />
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
         {notice && (
-          <div className="px-4 pt-4 sm:px-6">
+          <div className="px-4 pt-3 sm:px-6">
             <div
               role={notice.tone === 'err' ? 'alert' : 'status'}
               className={`mc-panel flex items-center justify-between gap-3 px-4 py-2.5 text-sm ${
@@ -281,7 +319,7 @@ export function LauncherShell({ children }: { children: ReactNode }) {
           </div>
         )}
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 pb-20 sm:px-6 md:pb-8">
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-4 pb-20 sm:px-6 sm:py-5 md:pb-6">
           {children}
         </main>
 

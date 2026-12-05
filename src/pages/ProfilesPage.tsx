@@ -1,45 +1,149 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
+  Check,
   Compass,
-  Copy,
   Download,
-  ExternalLink,
   FolderOpen,
   Gamepad2,
-  HardDrive,
-  Layers,
+  Loader2,
   Package,
   Play,
   Plus,
-  RefreshCw,
-  ShieldCheck,
   Trash2,
-  UserCheck,
   X,
 } from 'lucide-react';
 import type { BedrockVersionOption } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { SelectInput } from '../components/CustomInputs';
-import { StatusBadge } from '../components/StatusBadge';
+import { ConfirmModal } from '../components/ConfirmModal';
+import { SelectInput, type SelectOption } from '../components/CustomInputs';
+import {
+  MINECRAFT_BLOCKS,
+  MinecraftBlockIcon,
+  resolveMinecraftBlockId,
+  type MinecraftBlockId,
+} from '../components/MinecraftBlockIcon';
+import { XboxAccountModal } from '../components/XboxAccountModal';
 import { useLauncher } from '../launcher/LauncherContext';
 import { usePlatform } from '../platform/context';
-import type {
-  BedrockInstallation,
-  BedrockRuntimeKind,
-  LauncherStatus,
-  LocalPack,
-  ProfileDetail,
-  ProfileSummary,
-  XboxAccount,
-  XboxDeviceCodeSession,
-} from '../platform/types';
+import type { BedrockRuntimeKind, BedrockVersionCatalog, ProfileDetail } from '../platform/types';
 import { Link } from '../router/Router';
 
-type WorkspaceTab = 'profiles' | 'versions' | 'library';
+const FALLBACK_RELEASE_VERSIONS = [
+  '26.65',
+  '26.63',
+  '26.62',
+  '26.60',
+  '26.52',
+  '26.51',
+  '26.50',
+  '26.45',
+  '1.21.132',
+  '1.21.131',
+  '1.21.130',
+  '1.21.124',
+  '1.21.123',
+  '1.21.122',
+  '1.21.121',
+  '1.21.120',
+  '1.21.114',
+  '1.21.113',
+  '1.21.111',
+  '1.21.101',
+  '1.21.100',
+  '1.21.94',
+  '1.21.93',
+  '1.21.92',
+  '1.21.90',
+  '1.21.82',
+  '1.21.81',
+  '1.21.80',
+  '1.21.73',
+  '1.21.72',
+  '1.21.71',
+  '1.21.70',
+  '1.21.62',
+  '1.21.61',
+  '1.21.60',
+  '1.21.51',
+  '1.21.50',
+  '1.21.44',
+  '1.21.43',
+  '1.21.41',
+  '1.21.40',
+  '1.21.31',
+  '1.21.30',
+  '1.21.23',
+  '1.21.22',
+  '1.21.21',
+  '1.21.20',
+  '1.21.2',
+  '1.21.1',
+  '1.21.0',
+  '1.20.81',
+  '1.20.80',
+  '1.20.73',
+  '1.20.72',
+  '1.20.62',
+  '1.20.60',
+  '1.20.51',
+  '1.20.50',
+  '1.20.41',
+  '1.20.40',
+  '1.20.32',
+  '1.20.31',
+  '1.20.30',
+  '1.20.15',
+  '1.20.12',
+  '1.20.10',
+  '1.20.1',
+  '1.20.0',
+  '1.19.83',
+  '1.19.81',
+  '1.19.80',
+  '1.19.73',
+  '1.19.71',
+  '1.19.70',
+  '1.19.63',
+  '1.19.62',
+  '1.19.60',
+  '1.19.51',
+  '1.19.50',
+  '1.19.41',
+  '1.19.40',
+  '1.19.31',
+  '1.19.30',
+  '1.19.22',
+  '1.19.21',
+  '1.19.20',
+  '1.19.11',
+  '1.19.10',
+  '1.19.2',
+  '1.19.0',
+  '1.18.31',
+  '1.18.30',
+];
 
-const PROFILE_COLORS = ['#5EB2E5', '#88C0D0', '#34D399', '#F59E0B', '#F87171'];
+const FALLBACK_PREVIEW_VERSIONS = [
+  '27.0.20',
+  '26.70.26',
+  '26.70.24',
+  '26.70.23',
+  '26.70.22',
+  '26.70.21',
+  '26.70.20',
+  '26.60.30',
+  '1.21.120.20',
+  '1.21.70.20',
+  '1.21.60.25',
+  '1.21.50.29',
+  '1.21.40.25',
+  '1.21.30.25',
+  '1.21.20.24',
+  '1.21.10.24',
+  '1.21.0.26',
+  '1.20.80.24',
+];
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -62,137 +166,150 @@ function runtimeBadgeLabel(kind: BedrockRuntimeKind): string {
 
 export function ProfilesPage({
   bedrockVersionsLoader,
-  initialTab = 'profiles',
 }: {
   bedrockVersionsLoader?: () => Promise<BedrockVersionOption[]>;
-  initialTab?: WorkspaceTab;
 }) {
   const { bridge, capabilities } = usePlatform();
   const { listBedrockVersions } = useAuth();
   const {
-    activeProfileId: globalActiveProfileId,
-    setActiveProfileId: setGlobalActiveProfileId,
+    status,
+    profiles,
+    activeProfileId,
+    setActiveProfileId,
+    versions,
+    localPacks,
+    xboxAccounts,
+    provisioningInstances,
+    gameStates,
+    createInstance,
+    launchActiveProfile,
     refreshLauncher,
+    setNotice,
   } = useLauncher();
   const launcher = bridge.launcher;
 
-  const [tab, setTab] = useState<WorkspaceTab>(initialTab);
-
-  useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab]);
-  const [status, setStatus] = useState<LauncherStatus | null>(null);
-  const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
-  const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
+  const [selectedProfileId, setSelectedProfileId] = useState<string | null>(
+    activeProfileId ?? profiles[0]?.id ?? null,
+  );
   const [profileDetail, setProfileDetail] = useState<ProfileDetail | null>(null);
-  const [versions, setVersions] = useState<BedrockInstallation[]>([]);
   const [catalogVersions, setCatalogVersions] = useState<BedrockVersionOption[]>([]);
-  const [localPacks, setLocalPacks] = useState<LocalPack[]>([]);
-  const [xboxAccounts, setXboxAccounts] = useState<XboxAccount[]>([]);
-
-  const [loading, setLoading] = useState(true);
+  const [nativeCatalog, setNativeCatalog] = useState<BedrockVersionCatalog | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
 
-  // Create Profile modal
+  // Create Instance modal
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState('');
-  const [newBedrockVersion, setNewBedrockVersion] = useState('26.65');
-  const [newVersionId, setNewVersionId] = useState<string>('');
-  const [newDescription, setNewDescription] = useState('');
-  const [newColor, setNewColor] = useState(PROFILE_COLORS[0]);
+  const [newChannel, setNewChannel] = useState<'release' | 'preview'>('release');
+  const [newBedrockVersion, setNewBedrockVersion] = useState(versions[0]?.version ?? '26.65');
+  const [newBlockIcon, setNewBlockIcon] = useState<MinecraftBlockId>('grass');
+  const [showCustomFolder, setShowCustomFolder] = useState(false);
+  const [customFolderDir, setCustomFolderDir] = useState('');
 
-  // Register custom version form
-  const [regOpen, setRegOpen] = useState(false);
-  const [regVersion, setRegVersion] = useState('1.21.120');
-  const [regLabel, setRegLabel] = useState('');
-  const [regKind, setRegKind] = useState<BedrockRuntimeKind>('gdk');
-  const [regDir, setRegDir] = useState('');
-  const [regExec, setRegExec] = useState('');
-  const [regComMojang, setRegComMojang] = useState('');
+  // Icon picker modal for existing instance
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
 
-  // Download specific version form (requires Microsoft / Xbox ownership)
-  const [dlOpen, setDlOpen] = useState(false);
-  const [dlVersion, setDlVersion] = useState('1.21.120');
-  const [dlUpdateId, setDlUpdateId] = useState('');
-  const [dlPackageUrl, setDlPackageUrl] = useState('');
-
-  // Import local pack path
-  const [importPath, setImportPath] = useState('');
-
-  // Add from library picker
-  const [libraryAddPackId, setLibraryAddPackId] = useState('');
-
-  // Microsoft / Xbox Account modal
+  // Library picker modal
+  const [libraryModalOpen, setLibraryModalOpen] = useState(false);
   const [xboxModalOpen, setXboxModalOpen] = useState(false);
-  const [xboxClientId, setXboxClientId] = useState('');
-  const [deviceCodeSession, setDeviceCodeSession] = useState<XboxDeviceCodeSession | null>(null);
-  const [deviceCodeStatus, setDeviceCodeStatus] = useState<string | null>(null);
 
-  const loadAll = useCallback(async () => {
-    if (!launcher) {
-      setLoading(false);
+  // Confirmation modals
+  const [deleteInstanceTarget, setDeleteInstanceTarget] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [removePackTarget, setRemovePackTarget] = useState<{
+    profileId: string;
+    packId: string;
+    packName: string;
+  } | null>(null);
+
+  const openCreateModal = useCallback(() => {
+    const firstRelease = versions.find((v) => v.runtime_kind !== 'preview') ?? versions[0];
+    setNewName('');
+    setNewChannel(firstRelease?.runtime_kind === 'preview' ? 'preview' : 'release');
+    setNewBedrockVersion(firstRelease?.version ?? '26.65');
+    setNewBlockIcon('grass');
+    setShowCustomFolder(false);
+    setCustomFolderDir('');
+    setCreateOpen(true);
+  }, [versions]);
+
+  const handleChannelChange = (nextChannel: 'release' | 'preview') => {
+    setNewChannel(nextChannel);
+    const installedForChannel = versions.find((v) =>
+      nextChannel === 'preview'
+        ? v.runtime_kind === 'preview'
+        : v.runtime_kind !== 'preview',
+    );
+    if (installedForChannel) {
+      setNewBedrockVersion(installedForChannel.version);
       return;
     }
-    setLoading(true);
-    try {
-      const [st, profs, vers, packs, accs, clientId] = await Promise.all([
-        launcher.getLauncherStatus(),
-        launcher.listProfiles(),
-        launcher.scanBedrockVersions(),
-        launcher.listLocalPacks(),
-        launcher.listXboxAccounts(),
-        launcher.getXboxClientId(),
-      ]);
-      setStatus(st);
-      setProfiles(profs);
-      setVersions(vers);
-      setLocalPacks(packs);
-      setXboxAccounts(accs);
-      setXboxClientId(clientId ?? '');
-
-      if (vers.length > 0 && !newVersionId) {
-        setNewVersionId(vers[0].id);
-        setNewBedrockVersion(vers[0].version);
-      }
-
-      const preferredId =
-        selectedProfileId && profs.some((p) => p.id === selectedProfileId)
-          ? selectedProfileId
-          : (globalActiveProfileId && profs.some((p) => p.id === globalActiveProfileId)
-              ? globalActiveProfileId
-              : st.active_profile_id && profs.some((p) => p.id === st.active_profile_id)
-                ? st.active_profile_id
-                : profs[0]?.id ?? null);
-      setSelectedProfileId(preferredId);
-    } catch (err) {
-      setNotice({
-        tone: 'err',
-        text: err instanceof Error ? err.message : 'Failed to initialize desktop launcher runtime.',
-      });
-    } finally {
-      setLoading(false);
+    if (nextChannel === 'preview') {
+      const previewPool =
+        nativeCatalog && nativeCatalog.preview.length > 0
+          ? nativeCatalog.preview
+          : FALLBACK_PREVIEW_VERSIONS;
+      setNewBedrockVersion(previewPool[0] ?? '26.65.24');
+    } else {
+      const releasePool =
+        nativeCatalog && nativeCatalog.release.length > 0
+          ? nativeCatalog.release
+          : catalogVersions.length > 0
+            ? catalogVersions.map((c) => c.value)
+            : FALLBACK_RELEASE_VERSIONS;
+      setNewBedrockVersion(releasePool[0] ?? '26.65');
     }
-  }, [globalActiveProfileId, launcher, newVersionId, selectedProfileId]);
+  };
 
   useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+    if (profiles.length === 0) {
+      setSelectedProfileId(null);
+      return;
+    }
+    if (!selectedProfileId || !profiles.some((p) => p.id === selectedProfileId)) {
+      setSelectedProfileId(
+        activeProfileId && profiles.some((p) => p.id === activeProfileId)
+          ? activeProfileId
+          : profiles[0].id,
+      );
+    }
+  }, [activeProfileId, profiles, selectedProfileId]);
 
   useEffect(() => {
+    if (!createOpen) return;
     let active = true;
-    const loader = bedrockVersionsLoader ?? (() => listBedrockVersions());
-    loader()
-      .then((list) => {
-        if (active) setCatalogVersions(list);
-      })
-      .catch(() => {
-        // Offline fallback handled gracefully
-      });
+    if (catalogVersions.length === 0) {
+      const loader = bedrockVersionsLoader ?? (() => listBedrockVersions());
+      loader()
+        .then((list) => {
+          if (active) setCatalogVersions(list);
+        })
+        .catch(() => {
+          // Offline fallback handled in versionOptions
+        });
+    }
+    if (!nativeCatalog && launcher?.getBedrockVersionCatalog) {
+      launcher
+        .getBedrockVersionCatalog()
+        .then((cat) => {
+          if (active) setNativeCatalog(cat);
+        })
+        .catch(() => {
+          // Fallback lists handled in versionOptions
+        });
+    }
     return () => {
       active = false;
     };
-  }, [bedrockVersionsLoader, listBedrockVersions]);
+  }, [
+    bedrockVersionsLoader,
+    catalogVersions.length,
+    createOpen,
+    launcher,
+    listBedrockVersions,
+    nativeCatalog,
+  ]);
 
   const loadSelectedDetail = useCallback(
     async (profileId: string | null) => {
@@ -206,222 +323,158 @@ export function ProfilesPage({
       } catch (err) {
         setNotice({
           tone: 'err',
-          text: err instanceof Error ? err.message : 'Failed to load profile detail.',
+          text: err instanceof Error ? err.message : 'Failed to load instance details.',
         });
       }
     },
-    [launcher],
+    [launcher, setNotice],
   );
 
   useEffect(() => {
     void loadSelectedDetail(selectedProfileId);
   }, [loadSelectedDetail, selectedProfileId]);
 
-  // Device Code auto-polling
-  useEffect(() => {
-    if (!launcher || !deviceCodeSession) return;
-    let cancelled = false;
-    const intervalMs = Math.max(deviceCodeSession.interval, 3) * 1000;
+  const matchedLocalVersionForModal = useMemo(() => {
+    return (
+      versions.find((v) => {
+        if (v.version !== newBedrockVersion) return false;
+        return newChannel === 'preview'
+          ? v.runtime_kind === 'preview'
+          : v.runtime_kind !== 'preview';
+      }) ?? null
+    );
+  }, [newBedrockVersion, newChannel, versions]);
 
-    const timer = window.setInterval(() => {
-      void launcher
-        .pollXboxDeviceCode(deviceCodeSession.device_code)
-        .then(async (res) => {
-          if (cancelled) return;
-          if (res.status === 'authorized' && res.account) {
-            setDeviceCodeSession(null);
-            setDeviceCodeStatus(null);
-            setNotice({
-              tone: 'ok',
-              text: `Signed in to Xbox Live as ${res.account.gamertag} (XUID ${res.account.xuid}).`,
-            });
-            await loadAll();
-          } else if (res.status === 'expired' || res.status === 'error') {
-            setDeviceCodeSession(null);
-            setDeviceCodeStatus(res.detail ?? `Device code ${res.status}.`);
-          } else {
-            setDeviceCodeStatus(
-              res.status === 'slow_down'
-                ? 'Waiting for Microsoft authorization (slowing poll)...'
-                : 'Waiting for sign-in confirmation in your browser...',
-            );
-          }
-        })
-        .catch((err) => {
-          if (!cancelled) {
-            setDeviceCodeStatus(err instanceof Error ? err.message : 'Polling failed.');
-          }
-        });
-    }, intervalMs);
-
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [deviceCodeSession, launcher, loadAll]);
-
-  const mergedBedrockVersionOptions = useMemo(() => {
+  const versionOptions = useMemo<SelectOption[]>(() => {
     const seen = new Set<string>();
-    const opts: Array<{ value: string; label: string }> = [];
+    const opts: SelectOption[] = [];
+
     for (const v of versions) {
-      if (!seen.has(v.version)) {
-        seen.add(v.version);
+      const matchesChannel =
+        newChannel === 'preview'
+          ? v.runtime_kind === 'preview'
+          : v.runtime_kind !== 'preview';
+      if (!matchesChannel || seen.has(v.version)) continue;
+      seen.add(v.version);
+      opts.push({
+        value: v.version,
+        label: newChannel === 'preview' ? `${v.version} Preview` : v.version,
+        description: `Installed locally (${runtimeBadgeLabel(v.runtime_kind)})`,
+      });
+    }
+
+    if (newChannel === 'preview') {
+      const previewPool =
+        nativeCatalog && nativeCatalog.preview.length > 0
+          ? nativeCatalog.preview
+          : FALLBACK_PREVIEW_VERSIONS;
+      for (const pv of previewPool) {
+        if (seen.has(pv)) continue;
+        seen.add(pv);
         opts.push({
-          value: v.version,
-          label: `${v.version} (${runtimeBadgeLabel(v.runtime_kind)} Installed)`,
+          value: pv,
+          label: `${pv} Preview`,
+          description: 'Preview / Beta build — downloads automatically',
+        });
+      }
+    } else {
+      const releasePool =
+        nativeCatalog && nativeCatalog.release.length > 0
+          ? nativeCatalog.release
+          : catalogVersions.length > 0
+            ? catalogVersions.map((c) => c.value)
+            : FALLBACK_RELEASE_VERSIONS;
+      for (const rv of releasePool) {
+        if (seen.has(rv)) continue;
+        seen.add(rv);
+        opts.push({
+          value: rv,
+          label: rv,
+          description: 'Stable release — downloads automatically',
         });
       }
     }
-    for (const cv of catalogVersions) {
-      if (!seen.has(cv.value)) {
-        seen.add(cv.value);
-        opts.push({ value: cv.value, label: cv.label });
-      }
-    }
-    if (opts.length === 0) {
-      opts.push({ value: '26.65', label: '26.65' });
-    }
+
     return opts;
-  }, [catalogVersions, versions]);
+  }, [catalogVersions, nativeCatalog, newChannel, versions]);
 
   if (!capabilities.isNative || !launcher) {
     return (
-      <section className="mc-panel mx-auto max-w-3xl p-6 sm:p-8 space-y-5">
-        <span className="mc-slot inline-block px-2.5 py-1 font-mono text-xs font-bold text-logo-secondary uppercase">
-          Desktop Launcher Only
-        </span>
-        <h1 className="text-2xl font-black text-main">Veinry Bedrock Launcher</h1>
-        <p className="text-base leading-relaxed text-muted">
-          Isolated multi-version Bedrock profiles, local SHA-256 verification, NTFS junction sync,
-          and Microsoft/Xbox launching run inside the native Tauri v2 Desktop app.
+      <section className="mc-panel mx-auto max-w-2xl p-6 space-y-4">
+        <h1 className="text-xl font-black text-main">Veinry Desktop Required</h1>
+        <p className="text-sm text-muted">
+          Isolated Bedrock instances and direct launching run in the Veinry Desktop app.
         </p>
         <div className="flex flex-wrap gap-3">
-          <Link to="/download" className="mc-btn-accent px-5 py-2.5 text-sm font-extrabold">
+          <Link to="/download" className="mc-btn-accent px-4 py-2 text-xs font-extrabold uppercase">
             <Download className="h-4 w-4" />
-            <span>Get Veinry Desktop</span>
+            <span>Get App</span>
           </Link>
-          <Link to="/discover/addons" className="mc-btn px-4 py-2.5 text-sm font-bold">
+          <Link to="/discover/addons" className="mc-btn px-4 py-2 text-xs font-bold">
             <Compass className="h-4 w-4" />
-            <span>Browse Addons</span>
+            <span>Discover</span>
           </Link>
         </div>
       </section>
     );
   }
 
-  const handleCreateProfile = async (e: FormEvent) => {
+  const handleCreateInstance = async (e: FormEvent) => {
     e.preventDefault();
     setBusyAction('create_profile');
-    setNotice(null);
     try {
-      const created = await launcher.createProfile({
+      const created = await createInstance({
         name: newName,
-        bedrock_version: newBedrockVersion,
-        version_id: newVersionId || null,
-        description: newDescription,
-        icon_color: newColor,
+        bedrockVersion: newBedrockVersion,
+        channel: newChannel,
+        customInstallDir: showCustomFolder ? customFolderDir : undefined,
+        iconColor: newBlockIcon,
       });
       setCreateOpen(false);
-      setNewName('');
-      setNewDescription('');
       setSelectedProfileId(created.id);
-      setGlobalActiveProfileId(created.id);
-      await loadAll();
-      await refreshLauncher();
-      setNotice({ tone: 'ok', text: `Created profile "${created.name}".` });
     } catch (err) {
       setNotice({
         tone: 'err',
-        text: err instanceof Error ? err.message : 'Failed to create profile.',
+        text: err instanceof Error ? err.message : 'Failed to create instance.',
       });
     } finally {
       setBusyAction(null);
     }
   };
 
-  const handleLaunchProfile = async (profileId: string) => {
+  const handleChangeInstanceIcon = async (blockId: MinecraftBlockId) => {
+    if (!profileDetail) return;
+    setBusyAction('update_icon');
+    try {
+      await launcher.updateProfile(profileDetail.profile.id, { icon_color: blockId });
+      await Promise.all([refreshLauncher(), loadSelectedDetail(profileDetail.profile.id)]);
+      setIconPickerOpen(false);
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to update instance icon.',
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleLaunchInstance = async (profileId: string) => {
     const activeAcc = status?.active_xbox_account ?? xboxAccounts.find((a) => a.is_active) ?? null;
     if (capabilities.platform !== 'windows' && (!activeAcc || !activeAcc.has_oauth_session)) {
       setNotice({
         tone: 'err',
-        text: 'Microsoft / Xbox Live login (with Minecraft ownership) is required to launch on this platform.',
+        text: 'Microsoft / Xbox Live sign-in is required to launch on this platform.',
       });
       setXboxModalOpen(true);
       return;
     }
     setBusyAction(`launch:${profileId}`);
-    setNotice(null);
     try {
-      const res = await launcher.launchProfile(profileId);
-      await loadAll();
+      await launchActiveProfile(profileId);
       await loadSelectedDetail(profileId);
-      setNotice({
-        tone: 'ok',
-        text: `Launched Bedrock ${res.version_used} (${runtimeBadgeLabel(res.runtime_kind)}) with ${res.synced_packs} synced pack(s).`,
-      });
-    } catch (err) {
-      setNotice({
-        tone: 'err',
-        text: err instanceof Error ? err.message : 'Failed to launch Minecraft Bedrock.',
-      });
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleDownloadVersion = async (e: FormEvent) => {
-    e.preventDefault();
-    const activeAcc = status?.active_xbox_account ?? xboxAccounts.find((a) => a.is_active) ?? null;
-    if (!activeAcc || !activeAcc.has_oauth_session) {
-      setNotice({
-        tone: 'err',
-        text: 'Sign in with Microsoft / Xbox (owning Minecraft for Windows) to download specific versions.',
-      });
-      setXboxModalOpen(true);
-      return;
-    }
-    setBusyAction('dl_ver');
-    setNotice(null);
-    try {
-      const created = await launcher.downloadBedrockVersion({
-        version: dlVersion,
-        update_id: dlUpdateId.trim() || null,
-        package_url: dlPackageUrl.trim() || null,
-      });
-      setDlOpen(false);
-      setDlUpdateId('');
-      setDlPackageUrl('');
-      await loadAll();
-      setNotice({
-        tone: 'ok',
-        text: `Downloaded & registered Bedrock ${created.version} (${created.label}).`,
-      });
-    } catch (err) {
-      setNotice({
-        tone: 'err',
-        text: err instanceof Error ? err.message : 'Failed to download Bedrock version.',
-      });
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleSyncProfile = async (profileId: string) => {
-    setBusyAction(`sync:${profileId}`);
-    setNotice(null);
-    try {
-      const res = await launcher.syncProfile(profileId);
-      await loadAll();
-      await loadSelectedDetail(profileId);
-      setNotice({
-        tone: 'ok',
-        text: `Synced ${res.linked_count} pack folder(s) to ${res.com_mojang_dir}.`,
-      });
-    } catch (err) {
-      setNotice({
-        tone: 'err',
-        text: err instanceof Error ? err.message : 'Failed to sync profile to com.mojang.',
-      });
+    } catch {
+      // Notice handled in LauncherContext
     } finally {
       setBusyAction(null);
     }
@@ -431,8 +484,7 @@ export function ProfilesPage({
     setBusyAction(`toggle:${packId}`);
     try {
       await launcher.toggleProfilePack(profileId, packId, enabled);
-      await loadAll();
-      await loadSelectedDetail(profileId);
+      await Promise.all([refreshLauncher(), loadSelectedDetail(profileId)]);
     } catch (err) {
       setNotice({
         tone: 'err',
@@ -443,1075 +495,594 @@ export function ProfilesPage({
     }
   };
 
-  const handleRemovePackFromProfile = async (profileId: string, packId: string) => {
+  const handleRemovePack = async (profileId: string, packId: string) => {
     setBusyAction(`rm:${packId}`);
     try {
       await launcher.removePackFromProfile(profileId, packId);
-      await loadAll();
-      await loadSelectedDetail(profileId);
+      await Promise.all([refreshLauncher(), loadSelectedDetail(profileId)]);
     } catch (err) {
       setNotice({
         tone: 'err',
-        text: err instanceof Error ? err.message : 'Failed to remove pack from profile.',
+        text: err instanceof Error ? err.message : 'Failed to remove pack.',
       });
     } finally {
       setBusyAction(null);
     }
   };
 
-  const handleImportFile = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!importPath.trim()) return;
-    setBusyAction('import');
-    setNotice(null);
-    try {
-      const imported = await launcher.importLocalPackFile(
-        importPath.trim(),
-        undefined,
-        selectedProfileId ?? undefined,
-      );
-      setImportPath('');
-      await loadAll();
-      if (selectedProfileId) await loadSelectedDetail(selectedProfileId);
-      setNotice({
-        tone: 'ok',
-        text: `Imported ${imported.file_name} (SHA-256 ${imported.sha256.slice(0, 12)}…).`,
-      });
-    } catch (err) {
-      setNotice({
-        tone: 'err',
-        text: err instanceof Error ? err.message : 'Failed to import local pack.',
-      });
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleRegisterVersion = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusyAction('reg_ver');
-    setNotice(null);
-    try {
-      const created = await launcher.registerBedrockVersion({
-        version: regVersion,
-        label: regLabel || undefined,
-        runtime_kind: regKind,
-        install_dir: regDir,
-        executable_path: regExec || null,
-        com_mojang_dir: regComMojang || null,
-      });
-      setRegOpen(false);
-      setRegDir('');
-      setRegExec('');
-      setRegLabel('');
-      await loadAll();
-      setNotice({
-        tone: 'ok',
-        text: `Registered Bedrock ${created.version} (${created.label}).`,
-      });
-    } catch (err) {
-      setNotice({
-        tone: 'err',
-        text: err instanceof Error ? err.message : 'Failed to register Bedrock version.',
-      });
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleStartXboxAuth = async () => {
-    setBusyAction('xbox_start');
-    setDeviceCodeStatus(null);
-    try {
-      await launcher.setXboxClientId(xboxClientId.trim() || null);
-      const session = await launcher.startXboxDeviceCode();
-      setDeviceCodeSession(session);
-      setDeviceCodeStatus('Enter the code above on microsoft.com/link to authorize Xbox Live.');
-    } catch (err) {
-      setDeviceCodeStatus(
-        err instanceof Error ? err.message : 'Failed to start Microsoft device code flow.',
-      );
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const activeXbox = status?.active_xbox_account ?? xboxAccounts.find((a) => a.is_active) ?? null;
+  const installedPackIds = new Set((profileDetail?.packs ?? []).map((entry) => entry.pack.id));
+  const selectedSummary =
+    profiles.find((p) => p.id === selectedProfileId) ?? profileDetail?.profile ?? null;
+  const detailMatchesSelected = Boolean(
+    profileDetail && selectedSummary && profileDetail.profile.id === selectedSummary.id,
+  );
 
   return (
-    <div className="space-y-6">
-      {/* Top Launcher Bar (Modrinth-style header) */}
-      <section className="mc-panel p-5 sm:p-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="mc-slot px-2.5 py-0.5 font-mono text-[11px] font-bold text-accent uppercase">
-                {capabilities.runtimeLabel}
-              </span>
-              <StatusBadge
-                status={versions.length > 0 ? 'ok' : 'degraded'}
-                label={
-                  versions.length > 0
-                    ? `${versions.length} Bedrock Build${versions.length > 1 ? 's' : ''} Ready`
-                    : 'No Runtime Detected'
-                }
-              />
-            </div>
-            <h1 className="text-2xl font-black tracking-tight text-main">
-              Instances
-            </h1>
-            <p className="text-sm text-muted">
-              Isolated Bedrock instances, multi-version runtimes, SHA-256 verified downloads, and
-              manifest UUID conflict checks.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setXboxModalOpen(true)}
-              className="mc-btn cursor-pointer px-3.5 py-2 text-xs font-bold"
-            >
-              <UserCheck className="h-4 w-4 text-accent" />
-              <span>
-                {activeXbox && activeXbox.has_oauth_session
-                  ? `Xbox: ${activeXbox.gamertag}`
-                  : 'Microsoft / Xbox Sign In'}
-              </span>
-            </button>
-
-            {status?.active_com_mojang && (
-              <button
-                type="button"
-                onClick={() => void launcher.openPathInExplorer(status.active_com_mojang!)}
-                className="mc-btn cursor-pointer px-3.5 py-2 text-xs font-bold text-muted hover:text-main"
-              >
-                <FolderOpen className="h-4 w-4" />
-                <span>com.mojang</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setCreateOpen(true)}
-              className="mc-btn-accent cursor-pointer px-4 py-2 text-xs font-extrabold uppercase tracking-wide"
-            >
-              <Plus className="h-4 w-4" />
-              <span>New Instance</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Workspace Sub-Navigation Tabs */}
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t-2 border-border pt-4">
-          <div className="mc-slot inline-flex flex-wrap gap-1 p-1">
-            <button
-              type="button"
-              onClick={() => setTab('profiles')}
-              className={`cursor-pointer rounded-xs px-3.5 py-1.5 font-mono text-xs font-bold uppercase transition ${
-                tab === 'profiles' ? 'mc-btn text-accent' : 'text-muted hover:text-main'
-              }`}
-            >
-              Instances ({profiles.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('versions')}
-              className={`cursor-pointer rounded-xs px-3.5 py-1.5 font-mono text-xs font-bold uppercase transition ${
-                tab === 'versions' ? 'mc-btn text-accent' : 'text-muted hover:text-main'
-              }`}
-            >
-              Versions ({versions.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('library')}
-              className={`cursor-pointer rounded-xs px-3.5 py-1.5 font-mono text-xs font-bold uppercase transition ${
-                tab === 'library' ? 'mc-btn text-accent' : 'text-muted hover:text-main'
-              }`}
-            >
-              Local Library ({localPacks.length})
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void loadAll()}
-            disabled={loading}
-            className="mc-btn cursor-pointer px-3 py-1.5 font-mono text-xs font-bold text-muted hover:text-main"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </button>
-        </div>
-      </section>
-
-      {notice && (
-        <div
-          role={notice.tone === 'err' ? 'alert' : 'status'}
-          className={`mc-panel flex items-center justify-between gap-3 px-4 py-3 text-sm ${
-            notice.tone === 'err'
-              ? 'border-status-err/50 bg-status-err/10 text-status-err'
-              : 'border-status-ok/50 bg-status-ok/10 text-status-ok'
-          }`}
+    <div className="space-y-5">
+      {/* Compact Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-black tracking-tight text-main">Instances</h1>
+        <button
+          type="button"
+          onClick={openCreateModal}
+          className="mc-btn-accent cursor-pointer px-4 py-2 text-xs font-extrabold uppercase tracking-wide"
         >
-          <span>{notice.text}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="cursor-pointer p-1 opacity-75 hover:opacity-100"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
+          <Plus className="h-4 w-4" />
+          <span>New Instance</span>
+        </button>
+      </div>
 
-      {/* TAB 1: PROFILES (INSTANCES) */}
-      {tab === 'profiles' && (
-        <div className="grid gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
-          {/* Left Profile List */}
-          <aside className="space-y-3">
-            {profiles.length === 0 ? (
-              <div className="mc-panel p-6 text-center space-y-3">
-                <p className="text-sm font-bold text-main">No Bedrock profiles yet</p>
-                <p className="text-xs text-muted">
-                  Create an isolated profile to organize add-ons, shaders, and worlds.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setCreateOpen(true)}
-                  className="mc-btn-accent cursor-pointer px-4 py-2 text-xs font-extrabold uppercase"
-                >
-                  Create First Profile
-                </button>
-              </div>
-            ) : (
-              profiles.map((prof) => {
-                const selected = prof.id === selectedProfileId;
-                return (
-                  <div
-                    key={prof.id}
-                    className={`mc-panel p-4 transition ${
-                      selected ? 'border-accent/80 ring-1 ring-accent/30' : 'hover:border-accent/45'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedProfileId(prof.id);
-                          setGlobalActiveProfileId(prof.id);
-                        }}
-                        className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 text-left"
-                      >
-                        <div
-                          className="mc-slot flex h-10 w-10 shrink-0 items-center justify-center font-mono text-sm font-black uppercase"
-                          style={{ color: prof.icon_color || '#5EB2E5' }}
-                        >
-                          {prof.name.slice(0, 2)}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <h2 className="truncate text-sm font-extrabold text-main">
-                              {prof.name}
-                            </h2>
-                            {prof.is_synced && (
-                              <span className="rounded-xs bg-status-ok/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-status-ok">
-                                SYNCED
-                              </span>
-                            )}
-                          </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted">
-                            <span className="text-logo-secondary">v{prof.bedrock_version}</span>
-                            <span>•</span>
-                            <span>
-                              {prof.enabled_pack_count}/{prof.pack_count} packs
-                            </span>
-                          </div>
-                        </div>
-                      </button>
-
-                      <button
-                        type="button"
-                        aria-label={`Play ${prof.name}`}
-                        disabled={busyAction !== null}
-                        onClick={() => void handleLaunchProfile(prof.id)}
-                        className="mc-btn-accent shrink-0 cursor-pointer p-2 disabled:opacity-50"
-                        title="Sync & Launch Minecraft Bedrock"
-                      >
-                        <Play className="h-4 w-4 fill-current" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </aside>
-
-          {/* Right Profile Detail & Pack Manager */}
-          <section className="space-y-5 min-w-0">
-            {profileDetail ? (
-              <>
-                <div className="mc-panel p-5 sm:p-6 space-y-4">
-                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="flex items-start gap-4 min-w-0">
-                      <div
-                        className="mc-slot flex h-14 w-14 shrink-0 items-center justify-center font-mono text-xl font-black uppercase"
-                        style={{ color: profileDetail.profile.icon_color || '#5EB2E5' }}
-                      >
-                        {profileDetail.profile.name.slice(0, 2)}
-                      </div>
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="text-xl font-black text-main">
-                            {profileDetail.profile.name}
-                          </h2>
-                          <span className="mc-slot px-2 py-0.5 font-mono text-xs font-bold text-logo-secondary">
-                            Bedrock {profileDetail.profile.bedrock_version}
-                          </span>
-                          {profileDetail.target_version && (
-                            <span className="mc-slot px-2 py-0.5 font-mono text-xs font-bold text-accent">
-                              {runtimeBadgeLabel(profileDetail.target_version.runtime_kind)}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-sm text-muted">
-                          {profileDetail.profile.description ||
-                            'Isolated Bedrock instance directory managed by Veinry.'}
-                        </p>
-                        {profileDetail.profile.instance_dir && (
-                          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted">
-                            <span className="truncate">
-                              Dir: {profileDetail.profile.instance_dir}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void launcher.openPathInExplorer(profileDetail.profile.instance_dir)
-                              }
-                              className="cursor-pointer font-bold text-accent hover:underline shrink-0"
-                            >
-                              Open Folder
-                            </button>
-                          </div>
-                        )}
-                        {profileDetail.target_com_mojang && (
-                          <p className="truncate font-mono text-[11px] text-muted">
-                            Runtime com.mojang: {profileDetail.target_com_mojang}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={busyAction !== null}
-                        onClick={() => void handleSyncProfile(profileDetail.profile.id)}
-                        className="mc-btn cursor-pointer px-3.5 py-2 text-xs font-bold"
-                      >
-                        <Layers className="h-4 w-4 text-logo-secondary" />
-                        <span>Sync Packs</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={
-                          busyAction !== null ||
-                          profileDetail.conflicts.duplicate_uuids.length > 0
-                        }
-                        onClick={() => void handleLaunchProfile(profileDetail.profile.id)}
-                        className="mc-btn-accent cursor-pointer px-5 py-2 text-xs font-extrabold uppercase tracking-wide disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        <Play className="h-4 w-4 fill-current" />
-                        <span>
-                          {busyAction === `launch:${profileDetail.profile.id}`
-                            ? 'Launching...'
-                            : 'Play Bedrock'}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        aria-label="Delete profile"
-                        disabled={busyAction !== null}
-                        onClick={() => {
-                          void launcher
-                            .deleteProfile(profileDetail.profile.id)
-                            .then(() => loadAll());
-                        }}
-                        className="mc-btn-danger cursor-pointer p-2"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Real-time Conflict & Dependency Inspector */}
-                  {profileDetail.conflicts.duplicate_uuids.length > 0 && (
-                    <div
-                      role="alert"
-                      className="rounded-xs border-2 border-status-err/50 bg-status-err/10 p-4 space-y-2"
-                    >
-                      <div className="flex items-center gap-2 font-mono text-xs font-extrabold text-status-err uppercase">
-                        <AlertTriangle className="h-4 w-4 shrink-0" />
-                        <span>
-                          Manifest UUID Conflict Detected (
-                          {profileDetail.conflicts.duplicate_uuids.length})
-                        </span>
-                      </div>
-                      <p className="text-xs text-muted">
-                        Minecraft Bedrock cannot load two active packs sharing the same header UUID.
-                        Disable or remove one of the conflicting packs before launching:
-                      </p>
-                      <ul className="space-y-1 text-xs font-mono text-main">
-                        {profileDetail.conflicts.duplicate_uuids.map((c) => (
-                          <li key={c.uuid}>
-                            UUID <span className="text-status-err">{c.uuid}</span> shared by:{' '}
-                            {c.pack_names.join(' vs ')}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {(profileDetail.conflicts.missing_manifest_dependencies.length > 0 ||
-                    profileDetail.conflicts.missing_project_dependencies.length > 0) && (
-                    <div className="rounded-xs border-2 border-status-exp/50 bg-status-exp/10 p-4 space-y-2">
-                      <div className="flex items-center gap-2 font-mono text-xs font-extrabold text-status-exp uppercase">
-                        <AlertTriangle className="h-4 w-4 shrink-0" />
-                        <span>Missing Pack Dependencies</span>
-                      </div>
-                      <ul className="space-y-1 text-xs text-muted">
-                        {profileDetail.conflicts.missing_manifest_dependencies.map((d, idx) => (
-                          <li key={`${d.pack_id}-${d.required_uuid}-${idx}`}>
-                            <strong className="text-main">{d.pack_name}</strong> requires manifest
-                            UUID <code className="text-status-exp">{d.required_uuid}</code>
-                            {d.required_version ? ` (v${d.required_version})` : ''}.
-                          </li>
-                        ))}
-                        {profileDetail.conflicts.missing_project_dependencies.map((d) => (
-                          <li key={`${d.pack_id}-${d.project_id}`}>
-                            <strong className="text-main">{d.pack_name}</strong> requires{' '}
-                            <Link
-                              to={`/${d.project_type}/${d.slug}`}
-                              className="font-bold text-accent underline"
-                            >
-                              {d.name}
-                            </Link>
-                            .
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-
-                {/* Add / Import Packs Strip */}
-                <div className="mc-panel p-5 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h3 className="text-base font-black text-main">
-                      Installed Content ({profileDetail.packs.length})
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Link
-                        to="/discover/addons"
-                        className="mc-btn px-3 py-1.5 text-xs font-bold text-accent"
-                      >
-                        <Compass className="h-3.5 w-3.5" />
-                        <span>Browse Discover</span>
-                      </Link>
-                    </div>
-                  </div>
-
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <form onSubmit={(e) => void handleImportFile(e)} className="flex gap-2">
-                      <input
-                        type="text"
-                        value={importPath}
-                        onChange={(e) => setImportPath(e.target.value)}
-                        placeholder="Import local .mcaddon / .mcpack path..."
-                        className="mc-input flex-1 px-3 py-2 text-xs"
-                      />
-                      <button
-                        type="submit"
-                        disabled={busyAction !== null || !importPath.trim()}
-                        className="mc-btn cursor-pointer px-3 py-2 text-xs font-bold disabled:opacity-50"
-                      >
-                        Import
-                      </button>
-                    </form>
-
-                    {localPacks.length > 0 && (
-                      <div className="flex gap-2">
-                        <div className="flex-1">
-                          <SelectInput
-                            ariaLabel="Add pack from local library"
-                            value={libraryAddPackId}
-                            options={[
-                              { value: '', label: 'Add from local library...' },
-                              ...localPacks.map((lp) => ({
-                                value: lp.id,
-                                label: `${lp.project_name || lp.file_name} (${lp.project_type})`,
-                              })),
-                            ]}
-                            onChange={(val) => setLibraryAddPackId(val)}
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          disabled={!libraryAddPackId || busyAction !== null}
-                          onClick={() => {
-                            if (!libraryAddPackId) return;
-                            void launcher
-                              .addPackToProfile(profileDetail.profile.id, libraryAddPackId)
-                              .then(async () => {
-                                setLibraryAddPackId('');
-                                await loadAll();
-                                await loadSelectedDetail(profileDetail.profile.id);
-                              });
-                          }}
-                          className="mc-btn-accent cursor-pointer px-3 py-2 text-xs font-extrabold disabled:opacity-50"
-                        >
-                          Add
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {profileDetail.packs.length === 0 ? (
-                    <div className="mc-slot p-8 text-center space-y-2">
-                      <Package className="mx-auto h-7 w-7 text-muted" />
-                      <p className="text-sm font-bold text-main">This profile has no packs yet</p>
-                      <p className="text-xs text-muted">
-                        Open any Addon, Resource Pack, Shader, or World on Veinry and click{' '}
-                        <strong className="text-accent">Install to Profile</strong>.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-border border-2 border-border rounded-xs">
-                      {profileDetail.packs.map((entry) => {
-                        const p = entry.pack;
-                        return (
-                          <div
-                            key={p.id}
-                            className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between bg-sidebar/40"
-                          >
-                            <div className="flex items-start gap-3 min-w-0">
-                              {p.icon_url ? (
-                                <img
-                                  src={p.icon_url}
-                                  alt={p.project_name || p.file_name}
-                                  className="mc-slot h-10 w-10 shrink-0 object-cover"
-                                />
-                              ) : (
-                                <div className="mc-slot flex h-10 w-10 shrink-0 items-center justify-center font-mono text-xs font-black text-accent uppercase">
-                                  {(p.project_name || p.file_name).slice(0, 2)}
-                                </div>
-                              )}
-                              <div className="min-w-0 space-y-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="truncate text-sm font-extrabold text-main">
-                                    {p.project_name || p.file_name}
-                                  </span>
-                                  <span className="mc-slot px-1.5 py-0.5 font-mono text-[10px] font-bold text-accent uppercase">
-                                    {p.project_type}
-                                  </span>
-                                  {p.version_number && (
-                                    <span className="font-mono text-xs text-logo-secondary">
-                                      v{p.version_number}
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted">
-                                  <span>{formatBytes(p.file_size)}</span>
-                                  <span>•</span>
-                                  <span title={p.sha256}>
-                                    SHA-256: {p.sha256.slice(0, 10)}…
-                                  </span>
-                                  {p.manifests.length > 0 && (
-                                    <>
-                                      <span>•</span>
-                                      <span>
-                                        {p.manifests.length} manifest
-                                        {p.manifests.length > 1 ? 's' : ''}
-                                      </span>
-                                    </>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-2 shrink-0">
-                              <button
-                                type="button"
-                                disabled={busyAction !== null}
-                                onClick={() =>
-                                  void handleTogglePack(
-                                    profileDetail.profile.id,
-                                    p.id,
-                                    !entry.enabled,
-                                  )
-                                }
-                                className={`mc-btn cursor-pointer px-3 py-1.5 font-mono text-xs font-bold uppercase ${
-                                  entry.enabled
-                                    ? 'border-status-ok/50 text-status-ok'
-                                    : 'text-muted'
-                                }`}
-                              >
-                                {entry.enabled ? 'Enabled' : 'Disabled'}
-                              </button>
-
-                              <button
-                                type="button"
-                                aria-label={`Remove ${p.project_name || p.file_name}`}
-                                disabled={busyAction !== null}
-                                onClick={() =>
-                                  void handleRemovePackFromProfile(profileDetail.profile.id, p.id)
-                                }
-                                className="mc-btn-danger cursor-pointer p-1.5"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </>
-            ) : (
-              <div className="mc-panel p-8 text-center text-sm text-muted">
-                Select a Bedrock profile from the left or create a new one.
-              </div>
-            )}
-          </section>
-        </div>
-      )}
-
-      {/* TAB 2: MULTI-VERSION BEDROCK MANAGER */}
-      {tab === 'versions' && (
-        <div className="space-y-5">
-          <section className="mc-panel p-5 sm:p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-black text-main">
-                  Installed & Registered Bedrock Versions
-                </h2>
-                <p className="text-xs text-muted">
-                  Auto-detects Windows GDK (`XboxGames`), UWP (`Microsoft.MinecraftUWP`), Preview,
-                  or custom version folders for multi-version launching.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={busyAction !== null}
-                  onClick={() => {
-                    setBusyAction('scan');
-                    void launcher
-                      .scanBedrockVersions()
-                      .then((list) => {
-                        setVersions(list);
-                        setNotice({
-                          tone: 'ok',
-                          text: `Scanned system: ${list.length} Bedrock version(s) available.`,
-                        });
-                      })
-                      .finally(() => setBusyAction(null));
-                  }}
-                  className="mc-btn cursor-pointer px-3.5 py-2 text-xs font-bold"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  <span>Scan System</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDlOpen((v) => !v);
-                    setRegOpen(false);
-                  }}
-                  className="mc-btn cursor-pointer px-3.5 py-2 text-xs font-bold"
-                >
-                  <Download className="h-3.5 w-3.5 text-accent" />
-                  <span>Download Version</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRegOpen((v) => !v);
-                    setDlOpen(false);
-                  }}
-                  className="mc-btn-accent cursor-pointer px-3.5 py-2 text-xs font-extrabold uppercase"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Register Version Folder</span>
-                </button>
-              </div>
-            </div>
-
-            {dlOpen && (
-              <form
-                onSubmit={(e) => void handleDownloadVersion(e)}
-                className="mc-panel-muted p-4 grid gap-3 sm:grid-cols-2"
-              >
-                <div className="sm:col-span-2 text-xs text-muted">
-                  Downloads a specific Bedrock version package into Veinry&apos;s isolated versions
-                  cache. Requires an authenticated Microsoft / Xbox account that owns Minecraft for
-                  Windows.
-                </div>
-                <div>
-                  <label className="block font-mono text-[11px] font-bold text-muted uppercase">
-                    Target Version
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={dlVersion}
-                    onChange={(e) => setDlVersion(e.target.value)}
-                    placeholder="e.g. 1.21.120 or 26.65"
-                    className="mc-input mt-1 w-full px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block font-mono text-[11px] font-bold text-muted uppercase">
-                    Microsoft Store Update ID (optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={dlUpdateId}
-                    onChange={(e) => setDlUpdateId(e.target.value)}
-                    placeholder="Store Update GUID (fe3.delivery)"
-                    className="mc-input mt-1 w-full px-3 py-2 font-mono text-sm"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block font-mono text-[11px] font-bold text-muted uppercase">
-                    Direct Package URL (.appx / .zip, optional)
-                  </label>
-                  <input
-                    type="url"
-                    value={dlPackageUrl}
-                    onChange={(e) => setDlPackageUrl(e.target.value)}
-                    placeholder="https://... (if resolving outside Microsoft Store Update ID)"
-                    className="mc-input mt-1 w-full px-3 py-2 font-mono text-sm"
-                  />
-                </div>
-                <div className="sm:col-span-2 flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setDlOpen(false)}
-                    className="mc-btn cursor-pointer px-4 py-2 text-xs font-bold"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={busyAction !== null}
-                    className="mc-btn-accent cursor-pointer px-4 py-2 text-xs font-extrabold uppercase"
-                  >
-                    {busyAction === 'dl_ver' ? 'Downloading...' : 'Download & Install Version'}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {regOpen && (
-              <form
-                onSubmit={(e) => void handleRegisterVersion(e)}
-                className="mc-panel-muted p-4 grid gap-3 sm:grid-cols-2"
-              >
-                <div>
-                  <label className="block font-mono text-[11px] font-bold text-muted uppercase">
-                    Bedrock Version
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={regVersion}
-                    onChange={(e) => setRegVersion(e.target.value)}
-                    placeholder="e.g. 1.21.120 or 26.65"
-                    className="mc-input mt-1 w-full px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block font-mono text-[11px] font-bold text-muted uppercase">
-                    Runtime Type
-                  </label>
-                  <div className="mt-1">
-                    <SelectInput
-                      ariaLabel="Runtime type"
-                      value={regKind}
-                      options={[
-                        { value: 'gdk', label: 'Windows GDK (Content Folder)' },
-                        { value: 'preview', label: 'Minecraft Preview (GDK)' },
-                        { value: 'uwp', label: 'Windows UWP (AppX)' },
-                        { value: 'linux_mcpelauncher', label: 'Linux mcpelauncher' },
-                      ]}
-                      onChange={(val) => setRegKind(val)}
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block font-mono text-[11px] font-bold text-muted uppercase">
-                    Install Directory
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={regDir}
-                    onChange={(e) => setRegDir(e.target.value)}
-                    placeholder="C:\BedrockVersions\1.21.120\Content"
-                    className="mc-input mt-1 w-full px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block font-mono text-[11px] font-bold text-muted uppercase">
-                    Display Label (optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={regLabel}
-                    onChange={(e) => setRegLabel(e.target.value)}
-                    placeholder="Minecraft Bedrock 1.21.120"
-                    className="mc-input mt-1 w-full px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block font-mono text-[11px] font-bold text-muted uppercase">
-                    Executable Path (optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={regExec}
-                    onChange={(e) => setRegExec(e.target.value)}
-                    placeholder="Auto-detects gamelaunchhelper.exe / Minecraft.Windows.exe"
-                    className="mc-input mt-1 w-full px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block font-mono text-[11px] font-bold text-muted uppercase">
-                    Custom com.mojang Path (optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={regComMojang}
-                    onChange={(e) => setRegComMojang(e.target.value)}
-                    placeholder="Defaults to active GDK/UWP com.mojang"
-                    className="mc-input mt-1 w-full px-3 py-2 text-sm"
-                  />
-                </div>
-                <div className="sm:col-span-2 flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setRegOpen(false)}
-                    className="mc-btn cursor-pointer px-4 py-2 text-xs font-bold"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={busyAction !== null}
-                    className="mc-btn-accent cursor-pointer px-4 py-2 text-xs font-extrabold uppercase"
-                  >
-                    Save Version
-                  </button>
-                </div>
-              </form>
-            )}
-
-            <div className="space-y-3">
-              {versions.map((ver) => (
-                <div
-                  key={ver.id}
-                  className="mc-panel-muted flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <HardDrive className="h-4 w-4 text-accent shrink-0" />
-                      <span className="text-sm font-extrabold text-main">{ver.label}</span>
-                      <span className="mc-slot px-2 py-0.5 font-mono text-[10px] font-bold text-logo-secondary uppercase">
-                        v{ver.version} ({ver.raw_version})
-                      </span>
-                      <span className="mc-slot px-2 py-0.5 font-mono text-[10px] font-bold text-accent uppercase">
-                        {runtimeBadgeLabel(ver.runtime_kind)}
-                      </span>
-                      {ver.is_system_detected && (
-                        <span className="rounded-xs bg-status-ok/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-status-ok">
-                          SYSTEM
-                        </span>
-                      )}
-                    </div>
-                    <p className="truncate font-mono text-xs text-muted">{ver.install_dir}</p>
-                    {ver.com_mojang_dir && (
-                      <p className="truncate font-mono text-[11px] text-muted">
-                        com.mojang: {ver.com_mojang_dir}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {ver.is_system_detected &&
-                      (ver.runtime_kind === 'gdk' || ver.runtime_kind === 'preview') && (
-                        <button
-                          type="button"
-                          disabled={busyAction !== null}
-                          onClick={() => {
-                            setBusyAction(`snap:${ver.id}`);
-                            void launcher
-                              .snapshotBedrockVersion(ver.id)
-                              .then(async (snap) => {
-                                await loadAll();
-                                setNotice({
-                                  tone: 'ok',
-                                  text: `Cached GDK snapshot ${snap.version} into Veinry versions store.`,
-                                });
-                              })
-                              .catch((err) => {
-                                setNotice({
-                                  tone: 'err',
-                                  text:
-                                    err instanceof Error
-                                      ? err.message
-                                      : 'Failed to snapshot GDK folder.',
-                                });
-                              })
-                              .finally(() => setBusyAction(null));
-                          }}
-                          className="mc-btn cursor-pointer px-3 py-1.5 text-xs font-bold"
-                          title="Preserve a copy of this GDK version before Store updates"
-                        >
-                          Snapshot Version
-                        </button>
-                      )}
-                    <button
-                      type="button"
-                      onClick={() => void launcher.openPathInExplorer(ver.install_dir)}
-                      className="mc-btn cursor-pointer p-2 text-muted hover:text-main"
-                      title="Open folder"
-                    >
-                      <FolderOpen className="h-4 w-4" />
-                    </button>
-                    {!ver.is_system_detected && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void launcher.removeBedrockVersion(ver.id).then(() => loadAll());
-                        }}
-                        className="mc-btn-danger cursor-pointer p-2"
-                        title="Remove version entry"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        </div>
-      )}
-
-      {/* TAB 3: LOCAL SHA-256 LIBRARY */}
-      {tab === 'library' && (
-        <section className="mc-panel p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-black text-main">
-                Verified Local Pack Cache ({localPacks.length})
-              </h2>
-              <p className="text-xs text-muted">
-                Every pack downloaded or imported is content-addressed by SHA-256 and parsed for{' '}
-                <code>manifest.json</code> UUIDs.
-              </p>
-            </div>
-            {status?.data_dir && (
+      {/* Instances Split View */}
+      <div className="grid gap-5 lg:grid-cols-[290px_minmax(0,1fr)]">
+        {/* Left Instance List */}
+        <aside className="space-y-2">
+          {profiles.length === 0 ? (
+            <div className="mc-panel p-6 text-center space-y-3">
+              <p className="text-sm font-bold text-main">No instances yet</p>
               <button
                 type="button"
-                onClick={() => void launcher.openPathInExplorer(status.data_dir)}
-                className="mc-btn cursor-pointer px-3.5 py-2 text-xs font-bold"
+                onClick={openCreateModal}
+                className="mc-btn-accent cursor-pointer px-4 py-2 text-xs font-extrabold uppercase"
               >
-                <FolderOpen className="h-4 w-4" />
-                <span>Open Veinry Data</span>
+                New Instance
               </button>
-            )}
-          </div>
-
-          {localPacks.length === 0 ? (
-            <div className="mc-slot p-10 text-center space-y-2">
-              <ShieldCheck className="mx-auto h-8 w-8 text-accent" />
-              <p className="text-sm font-bold text-main">Local library is empty</p>
-              <p className="text-xs text-muted">
-                Install packs from Discover or import a local `.mcaddon` / `.mcpack` file.
-              </p>
             </div>
           ) : (
-            <div className="space-y-2.5">
-              {localPacks.map((pack) => (
+            profiles.map((prof) => {
+              const selected = prof.id === selectedProfileId;
+              const provisioningStatus = provisioningInstances[prof.id];
+              const gameState = gameStates[prof.id];
+              return (
                 <div
-                  key={pack.id}
-                  className="mc-panel-muted flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                  key={prof.id}
+                  data-selected={selected ? 'true' : 'false'}
+                  className={`flex items-center justify-between gap-2 p-3 transition ${
+                    selected
+                      ? 'mc-panel-selected'
+                      : 'mc-panel-muted opacity-85 hover:opacity-100 hover:border-accent/45'
+                  }`}
                 >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-extrabold text-main">
-                        {pack.project_name || pack.file_name}
-                      </span>
-                      <span className="mc-slot px-2 py-0.5 font-mono text-[10px] font-bold text-accent uppercase">
-                        {pack.project_type}
-                      </span>
-                      <span className="font-mono text-xs text-muted">
-                        {formatBytes(pack.file_size)}
-                      </span>
+                  <button
+                    type="button"
+                    aria-current={selected ? 'true' : undefined}
+                    onClick={() => {
+                      setSelectedProfileId(prof.id);
+                      setActiveProfileId(prof.id);
+                    }}
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+                  >
+                    <div
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center ${
+                        selected ? 'mc-slot-selected' : 'mc-slot'
+                      }`}
+                    >
+                      <MinecraftBlockIcon block={prof.icon_color} size={30} />
                     </div>
-                    <div className="font-mono text-[11px] text-muted truncate">
-                      SHA-256: {pack.sha256}
-                    </div>
-                    {pack.manifests.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {pack.manifests.map((m) => (
-                          <span
-                            key={m.uuid}
-                            className="mc-slot px-2 py-0.5 font-mono text-[10px] text-logo-secondary"
-                          >
-                            {m.name} • {m.uuid}
-                          </span>
-                        ))}
+                    <div className="min-w-0">
+                      <div
+                        className={`truncate text-sm font-extrabold ${
+                          selected ? 'text-accent' : 'text-main'
+                        }`}
+                      >
+                        {prof.name}
                       </div>
-                    )}
-                  </div>
+                      <div className="font-mono text-[11px] text-muted">
+                        {provisioningStatus
+                          ? `v${prof.bedrock_version} • ${
+                              provisioningStatus.percent !== null
+                                ? `${provisioningStatus.percent}%`
+                                : provisioningStatus.stage
+                            }`
+                          : gameState === 'running'
+                            ? `v${prof.bedrock_version} • Running`
+                            : gameState === 'launching'
+                              ? `v${prof.bedrock_version} • Launching...`
+                              : `v${prof.bedrock_version} • ${prof.enabled_pack_count} packs`}
+                      </div>
+                    </div>
+                  </button>
 
-                  {selectedProfileId && (
+                  <button
+                    type="button"
+                    aria-label={`Play ${prof.name}`}
+                    disabled={busyAction !== null || Boolean(provisioningStatus) || Boolean(gameState)}
+                    onClick={() => void handleLaunchInstance(prof.id)}
+                    className={`shrink-0 cursor-pointer p-2 disabled:opacity-50 ${
+                      gameState === 'running'
+                        ? 'mc-btn border-status-ok/60 text-status-ok'
+                        : 'mc-btn-accent'
+                    }`}
+                  >
+                    {gameState === 'launching' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : gameState === 'running' ? (
+                      <span className="inline-block h-3.5 w-3.5 rounded-full bg-status-ok animate-pulse" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                    )}
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </aside>
+
+        {/* Right Selected Instance */}
+        <section className="space-y-4 min-w-0">
+          {selectedSummary ? (
+            <>
+              <div className="mc-panel p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
                     <button
                       type="button"
-                      disabled={busyAction !== null}
-                      onClick={() => {
-                        void launcher
-                          .addPackToProfile(selectedProfileId, pack.id)
-                          .then(async () => {
-                            await loadAll();
-                            await loadSelectedDetail(selectedProfileId);
-                            setNotice({
-                              tone: 'ok',
-                              text: `Added ${pack.project_name || pack.file_name} to active profile.`,
-                            });
-                          });
-                      }}
-                      className="mc-btn cursor-pointer px-3 py-1.5 text-xs font-bold shrink-0"
+                      aria-label="Change instance icon"
+                      title="Change instance icon"
+                      onClick={() => setIconPickerOpen(true)}
+                      className="mc-slot flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center transition hover:border-accent"
                     >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>Add to Selected Profile</span>
+                      <MinecraftBlockIcon block={selectedSummary.icon_color} size={38} />
                     </button>
-                  )}
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="truncate text-lg font-black text-main">
+                          {selectedSummary.name}
+                        </h2>
+                        <span className="mc-slot px-2 py-0.5 font-mono text-[11px] font-bold text-logo-secondary">
+                          v{selectedSummary.bedrock_version}
+                        </span>
+                        {detailMatchesSelected && profileDetail?.target_version && (
+                          <span className="mc-slot px-2 py-0.5 font-mono text-[11px] font-bold text-accent">
+                            {runtimeBadgeLabel(profileDetail.target_version.runtime_kind)}
+                          </span>
+                        )}
+                        {gameStates[selectedSummary.id] === 'running' && (
+                          <span className="mc-slot inline-flex items-center gap-1.5 border-status-ok/60 px-2 py-0.5 font-mono text-[11px] font-bold text-status-ok">
+                            <span className="h-2 w-2 rounded-full bg-status-ok animate-pulse" />
+                            <span>Running</span>
+                          </span>
+                        )}
+                        {gameStates[selectedSummary.id] === 'launching' && (
+                          <span className="mc-slot inline-flex items-center gap-1.5 px-2 py-0.5 font-mono text-[11px] font-bold text-accent">
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            <span>Launching</span>
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 font-mono text-xs text-muted">
+                        {selectedSummary.enabled_pack_count} enabled /{' '}
+                        {selectedSummary.pack_count} total packs
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {selectedSummary.instance_dir && (
+                      <button
+                        type="button"
+                        aria-label="Open instance folder"
+                        title="Open instance folder"
+                        onClick={() =>
+                          void launcher.openPathInExplorer(selectedSummary.instance_dir)
+                        }
+                        className="mc-btn cursor-pointer p-2 text-muted hover:text-main"
+                      >
+                        <FolderOpen className="h-4 w-4" />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={
+                        busyAction !== null ||
+                        Boolean(provisioningInstances[selectedSummary.id]) ||
+                        Boolean(gameStates[selectedSummary.id]) ||
+                        Boolean(detailMatchesSelected && profileDetail?.conflicts.duplicate_uuids.length)
+                      }
+                      onClick={() => void handleLaunchInstance(selectedSummary.id)}
+                      className={`cursor-pointer px-4 py-2 text-xs font-extrabold uppercase tracking-wide disabled:cursor-not-allowed disabled:opacity-60 ${
+                        gameStates[selectedSummary.id] === 'running'
+                          ? 'mc-btn border-status-ok/60 text-status-ok'
+                          : 'mc-btn-accent'
+                      }`}
+                    >
+                      {gameStates[selectedSummary.id] === 'launching' ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <span>Launching...</span>
+                        </>
+                      ) : gameStates[selectedSummary.id] === 'running' ? (
+                        <>
+                          <span className="h-2 w-2 rounded-full bg-status-ok animate-pulse" />
+                          <span>Running</span>
+                        </>
+                      ) : provisioningInstances[selectedSummary.id] ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <span>
+                            {provisioningInstances[selectedSummary.id].percent !== null
+                              ? `Preparing ${provisioningInstances[selectedSummary.id].percent}%`
+                              : 'Preparing...'}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          <span>Play Bedrock</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Delete instance"
+                      disabled={busyAction !== null}
+                      onClick={() =>
+                        setDeleteInstanceTarget({
+                          id: selectedSummary.id,
+                          name: selectedSummary.name,
+                        })
+                      }
+                      className="mc-btn-danger cursor-pointer p-2"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
-              ))}
+
+                {/* Conflict Alert (Only shown if errors exist) */}
+                {detailMatchesSelected &&
+                  profileDetail &&
+                  profileDetail.conflicts.duplicate_uuids.length > 0 && (
+                  <div
+                    role="alert"
+                    className="rounded-xs border-2 border-status-err/50 bg-status-err/10 p-3.5 space-y-1.5"
+                  >
+                    <div className="flex items-center gap-2 font-mono text-xs font-extrabold text-status-err uppercase">
+                      <AlertTriangle className="h-4 w-4 shrink-0" />
+                      <span>UUID Conflict Detected</span>
+                    </div>
+                    <ul className="space-y-1 text-xs font-mono text-main">
+                      {profileDetail.conflicts.duplicate_uuids.map((c) => (
+                        <li key={c.uuid}>
+                          {c.pack_names.join(' vs ')} ({c.uuid})
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {detailMatchesSelected &&
+                  profileDetail &&
+                  (profileDetail.conflicts.missing_manifest_dependencies.length > 0 ||
+                    profileDetail.conflicts.missing_project_dependencies.length > 0) && (
+                  <div className="rounded-xs border-2 border-status-exp/50 bg-status-exp/10 p-3.5 space-y-1.5">
+                    <div className="flex items-center gap-2 font-mono text-xs font-extrabold text-status-exp uppercase">
+                      <AlertTriangle className="h-4 w-4 shrink-0" />
+                      <span>Missing Dependencies</span>
+                    </div>
+                    <ul className="space-y-1 text-xs text-muted">
+                      {profileDetail.conflicts.missing_manifest_dependencies.map((d, idx) => (
+                        <li key={`${d.pack_id}-${d.required_uuid}-${idx}`}>
+                          <strong className="text-main">{d.pack_name}</strong> requires{' '}
+                          <code>{d.required_uuid}</code>
+                        </li>
+                      ))}
+                      {profileDetail.conflicts.missing_project_dependencies.map((d) => (
+                        <li key={`${d.pack_id}-${d.project_id}`}>
+                          <strong className="text-main">{d.pack_name}</strong> requires{' '}
+                          <Link
+                            to={`/${d.project_type}/${d.slug}`}
+                            className="font-bold text-accent underline"
+                          >
+                            {d.name}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+
+              {/* Installed Content List */}
+              {detailMatchesSelected && profileDetail && (
+              <div className="mc-panel">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-border px-5 py-3.5">
+                  <h3 className="text-sm font-extrabold uppercase tracking-wide text-main">
+                    Installed Content ({profileDetail.packs.length})
+                  </h3>
+                  <div className="flex items-center gap-2">
+                    {localPacks.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setLibraryModalOpen(true)}
+                        className="mc-btn cursor-pointer px-3 py-1.5 text-xs font-bold"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Add from Library</span>
+                      </button>
+                    )}
+                    <Link
+                      to="/discover/addons"
+                      className="mc-btn px-3 py-1.5 text-xs font-bold text-accent"
+                    >
+                      <Compass className="h-3.5 w-3.5" />
+                      <span>Discover</span>
+                    </Link>
+                  </div>
+                </div>
+
+                {profileDetail.packs.length === 0 ? (
+                  <div className="p-8 text-center space-y-2">
+                    <Package className="mx-auto h-7 w-7 text-muted" />
+                    <p className="text-sm font-bold text-main">No content installed</p>
+                    <p className="text-xs text-muted">
+                      Browse Discover and click <strong className="text-accent">Install</strong>.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-border">
+                    {profileDetail.packs.map((entry) => {
+                      const p = entry.pack;
+                      return (
+                        <div
+                          key={p.id}
+                          className="flex items-center justify-between gap-3 px-5 py-3"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            {p.icon_url ? (
+                              <img
+                                src={p.icon_url}
+                                alt={p.project_name || p.file_name}
+                                className="mc-slot h-9 w-9 shrink-0 object-cover"
+                              />
+                            ) : (
+                              <div className="mc-slot flex h-9 w-9 shrink-0 items-center justify-center font-mono text-xs font-black text-accent uppercase">
+                                {(p.project_name || p.file_name).slice(0, 2)}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="truncate text-sm font-extrabold text-main">
+                                  {p.project_name || p.file_name}
+                                </span>
+                                <span className="mc-slot px-1.5 py-0.5 font-mono text-[10px] font-bold text-accent uppercase">
+                                  {p.project_type}
+                                </span>
+                                {p.version_number && (
+                                  <span className="font-mono text-xs text-muted">
+                                    v{p.version_number}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2.5 shrink-0">
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={entry.enabled}
+                              aria-label={`Toggle ${p.project_name || p.file_name}`}
+                              title={entry.enabled ? 'Enabled' : 'Disabled'}
+                              disabled={busyAction !== null}
+                              onClick={() =>
+                                void handleTogglePack(
+                                  profileDetail.profile.id,
+                                  p.id,
+                                  !entry.enabled,
+                                )
+                              }
+                              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-xs border-2 transition disabled:opacity-50 ${
+                                entry.enabled
+                                  ? 'border-status-ok/70 bg-status-ok/25'
+                                  : 'border-border bg-icon-bg'
+                              }`}
+                            >
+                              <span
+                                className={`inline-block h-4 w-4 rounded-xs transition-transform ${
+                                  entry.enabled
+                                    ? 'translate-x-5 bg-status-ok'
+                                    : 'translate-x-0.5 bg-muted'
+                                }`}
+                              />
+                            </button>
+
+                            <button
+                              type="button"
+                              aria-label={`Remove ${p.project_name || p.file_name}`}
+                              disabled={busyAction !== null}
+                              onClick={() =>
+                                setRemovePackTarget({
+                                  profileId: profileDetail.profile.id,
+                                  packId: p.id,
+                                  packName: p.project_name || p.file_name,
+                                })
+                              }
+                              className="mc-btn-danger cursor-pointer p-1.5"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              )}
+            </>
+          ) : (
+            <div className="mc-panel p-8 text-center text-sm text-muted">
+              Select an instance to manage its packs.
             </div>
           )}
         </section>
+      </div>
+
+      {/* CHANGE INSTANCE ICON MODAL */}
+      {iconPickerOpen && profileDetail && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          onClick={() => setIconPickerOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Choose Instance Icon"
+            onClick={(e) => e.stopPropagation()}
+            className="mc-panel max-h-[calc(100vh-2rem)] w-full max-w-md overflow-y-auto p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b-2 border-border pb-3">
+              <h2 className="text-lg font-black text-main">Choose Block Icon</h2>
+              <button
+                type="button"
+                aria-label="Close icon picker"
+                onClick={() => setIconPickerOpen(false)}
+                className="cursor-pointer p-1 text-muted hover:text-main"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-4 gap-2.5 sm:grid-cols-8">
+              {MINECRAFT_BLOCKS.map((b) => {
+                const selected = resolveMinecraftBlockId(profileDetail.profile.icon_color) === b.id;
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    aria-label={b.label}
+                    aria-pressed={selected}
+                    title={b.label}
+                    disabled={busyAction !== null}
+                    onClick={() => void handleChangeInstanceIcon(b.id)}
+                    className={`relative flex h-11 w-11 cursor-pointer items-center justify-center transition ${
+                      selected
+                        ? 'mc-slot-selected scale-105'
+                        : 'mc-slot hover:border-accent/60'
+                    }`}
+                  >
+                    <MinecraftBlockIcon block={b.id} size={30} />
+                    {selected && (
+                      <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-canvas bg-accent text-accent-text">
+                        <Check className="h-2.5 w-2.5 stroke-[3]" />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       )}
 
-      {/* CREATE PROFILE MODAL */}
+      {/* ADD FROM LIBRARY MODAL */}
+      {libraryModalOpen && profileDetail && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          onClick={() => setLibraryModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Add from Library"
+            onClick={(e) => e.stopPropagation()}
+            className="mc-panel max-h-[calc(100vh-2rem)] w-full max-w-lg overflow-y-auto p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b-2 border-border pb-3">
+              <div className="flex items-center gap-2">
+                <Package className="h-5 w-5 text-accent" />
+                <h2 className="text-lg font-black text-main">Add from Library</h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close library picker"
+                onClick={() => setLibraryModalOpen(false)}
+                className="cursor-pointer p-1 text-muted hover:text-main"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="max-h-80 divide-y divide-border overflow-y-auto rounded-xs border-2 border-border">
+              {localPacks.map((pack) => {
+                const alreadyAdded = installedPackIds.has(pack.id);
+                return (
+                  <div
+                    key={pack.id}
+                    className="flex items-center justify-between gap-3 px-4 py-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-extrabold text-main">
+                        {pack.project_name || pack.file_name}
+                      </div>
+                      <div className="flex items-center gap-2 font-mono text-[11px] text-muted">
+                        <span className="uppercase text-accent">{pack.project_type}</span>
+                        <span>•</span>
+                        <span>{formatBytes(pack.file_size)}</span>
+                      </div>
+                    </div>
+
+                    {alreadyAdded ? (
+                      <span className="mc-slot inline-flex items-center gap-1 px-2.5 py-1 font-mono text-[11px] font-bold text-status-ok">
+                        <Check className="h-3.5 w-3.5" />
+                        <span>Added</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={() => {
+                          setBusyAction(`add:${pack.id}`);
+                          void launcher
+                            .addPackToProfile(profileDetail.profile.id, pack.id)
+                            .then(async () => {
+                              await Promise.all([
+                                refreshLauncher(),
+                                loadSelectedDetail(profileDetail.profile.id),
+                              ]);
+                              setNotice({
+                                tone: 'ok',
+                                text: `Added ${pack.project_name || pack.file_name} to "${profileDetail.profile.name}".`,
+                              });
+                            })
+                            .finally(() => setBusyAction(null));
+                        }}
+                        className="mc-btn-accent cursor-pointer px-3 py-1.5 text-xs font-extrabold shrink-0"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Add</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CREATE INSTANCE MODAL */}
       {createOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
@@ -1520,17 +1091,18 @@ export function ProfilesPage({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Create Bedrock Profile"
+            aria-label="Create Bedrock Instance"
             onClick={(e) => e.stopPropagation()}
-            className="mc-panel w-full max-w-md p-6 space-y-4"
+            className="mc-panel max-h-[calc(100vh-2rem)] w-full max-w-md overflow-y-auto p-6 space-y-4"
           >
             <div className="flex items-center justify-between border-b-2 border-border pb-3">
               <div className="flex items-center gap-2">
                 <Gamepad2 className="h-5 w-5 text-accent" />
-                <h2 className="text-lg font-black text-main">New Bedrock Profile</h2>
+                <h2 className="text-lg font-black text-main">New Instance</h2>
               </div>
               <button
                 type="button"
+                aria-label="Close modal"
                 onClick={() => setCreateOpen(false)}
                 className="cursor-pointer p-1 text-muted hover:text-main"
               >
@@ -1538,10 +1110,10 @@ export function ProfilesPage({
               </button>
             </div>
 
-            <form onSubmit={(e) => void handleCreateProfile(e)} className="space-y-3.5">
+            <form onSubmit={(e) => void handleCreateInstance(e)} className="space-y-3.5">
               <div>
                 <label className="block font-mono text-[11px] font-bold text-muted uppercase">
-                  Profile Name
+                  Instance Name
                 </label>
                 <input
                   type="text"
@@ -1553,75 +1125,126 @@ export function ProfilesPage({
                 />
               </div>
 
-              <div>
-                <label className="block font-mono text-[11px] font-bold text-muted uppercase">
-                  Target Bedrock Version
-                </label>
-                <div className="mt-1">
-                  <SelectInput
-                    ariaLabel="Target Bedrock version"
-                    value={newBedrockVersion}
-                    options={mergedBedrockVersionOptions}
-                    onChange={(val) => {
-                      setNewBedrockVersion(val);
-                      const matched = versions.find((v) => v.version === val);
-                      setNewVersionId(matched?.id ?? '');
-                    }}
-                  />
-                </div>
-              </div>
-
-              {versions.length > 0 && (
-                <div>
-                  <label className="block font-mono text-[11px] font-bold text-muted uppercase">
-                    Launch Runtime Binding
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="font-mono text-[11px] font-bold text-muted uppercase">
+                    Game Version
                   </label>
-                  <div className="mt-1">
-                    <SelectInput
-                      ariaLabel="Launch runtime"
-                      value={newVersionId}
-                      options={[
-                        { value: '', label: 'Auto-match version at launch' },
-                        ...versions.map((v) => ({
-                          value: v.id,
-                          label: v.label,
-                        })),
-                      ]}
-                      onChange={(val) => setNewVersionId(val)}
-                    />
+                  <div
+                    role="group"
+                    aria-label="Release channel"
+                    className="mc-slot inline-flex gap-1 p-0.5"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={newChannel === 'release'}
+                      onClick={() => handleChannelChange('release')}
+                      className={`cursor-pointer rounded-xs border px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase transition ${
+                        newChannel === 'release'
+                          ? 'border-accent bg-accent/20 text-accent'
+                          : 'border-transparent text-muted hover:text-main'
+                      }`}
+                    >
+                      Release
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={newChannel === 'preview'}
+                      onClick={() => handleChannelChange('preview')}
+                      className={`cursor-pointer rounded-xs border px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase transition ${
+                        newChannel === 'preview'
+                          ? 'border-accent bg-accent/20 text-accent'
+                          : 'border-transparent text-muted hover:text-main'
+                      }`}
+                    >
+                      Preview
+                    </button>
                   </div>
                 </div>
-              )}
 
-              <div>
-                <label className="block font-mono text-[11px] font-bold text-muted uppercase">
-                  Description
-                </label>
-                <input
-                  type="text"
-                  value={newDescription}
-                  onChange={(e) => setNewDescription(e.target.value)}
-                  placeholder="Optional notes for this profile"
-                  className="mc-input mt-1 w-full px-3 py-2 text-sm"
+                <SelectInput
+                  ariaLabel="Target Bedrock version"
+                  searchable
+                  searchPlaceholder="Search Bedrock version..."
+                  value={newBedrockVersion}
+                  options={versionOptions}
+                  onChange={(val) => setNewBedrockVersion(val)}
                 />
+
+                <div className="font-mono text-[11px] text-muted">
+                  {showCustomFolder && customFolderDir.trim() ? (
+                    <span className="text-accent">
+                      Uses custom folder ({newChannel === 'preview' ? 'Preview' : 'Release'})
+                    </span>
+                  ) : matchedLocalVersionForModal ? (
+                    <span className="text-status-ok">
+                      Ready locally — {matchedLocalVersionForModal.label}
+                    </span>
+                  ) : (
+                    <span className="text-logo-secondary">
+                      Will download Minecraft {newChannel === 'preview' ? 'Preview ' : ''}
+                      {newBedrockVersion} automatically
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div>
-                <span className="block font-mono text-[11px] font-bold text-muted uppercase">
-                  Accent Color
-                </span>
-                <div className="mt-1.5 flex gap-2">
-                  {PROFILE_COLORS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setNewColor(c)}
-                      className={`h-7 w-7 cursor-pointer rounded-xs border-2 ${
-                        newColor === c ? 'border-main scale-110' : 'border-border'
-                      }`}
-                      style={{ backgroundColor: c }}
+                <button
+                  type="button"
+                  onClick={() => setShowCustomFolder((v) => !v)}
+                  className="cursor-pointer font-mono text-[11px] font-bold text-muted underline hover:text-accent"
+                >
+                  {showCustomFolder ? 'Hide custom game folder' : 'Advanced: Use custom game folder'}
+                </button>
+                {showCustomFolder && (
+                  <div className="mt-2">
+                    <input
+                      type="text"
+                      value={customFolderDir}
+                      onChange={(e) => setCustomFolderDir(e.target.value)}
+                      placeholder="C:\BedrockVersions\1.21.120\Content"
+                      className="mc-input w-full px-3 py-2 font-mono text-xs"
                     />
-                  ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[11px] font-bold text-muted uppercase">
+                    Block Icon
+                  </span>
+                  <span className="font-mono text-[11px] font-bold text-accent">
+                    {MINECRAFT_BLOCKS.find((b) => b.id === newBlockIcon)?.label}
+                  </span>
+                </div>
+                <div className="mt-2 grid grid-cols-8 gap-2">
+                  {MINECRAFT_BLOCKS.map((b) => {
+                    const selected = newBlockIcon === b.id;
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        aria-label={b.label}
+                        aria-pressed={selected}
+                        title={b.label}
+                        onClick={() => setNewBlockIcon(b.id)}
+                        className={`relative flex h-10 w-10 cursor-pointer items-center justify-center transition ${
+                          selected
+                            ? 'mc-slot-selected scale-105'
+                            : 'mc-slot hover:border-accent/60'
+                        }`}
+                      >
+                        <MinecraftBlockIcon block={b.id} size={26} />
+                        {selected && (
+                          <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-canvas bg-accent text-accent-text">
+                            <Check className="h-2.5 w-2.5 stroke-[3]" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1638,7 +1261,7 @@ export function ProfilesPage({
                   disabled={busyAction !== null}
                   className="mc-btn-accent cursor-pointer px-4 py-2 text-xs font-extrabold uppercase"
                 >
-                  Create Profile
+                  Create
                 </button>
               </div>
             </form>
@@ -1646,179 +1269,60 @@ export function ProfilesPage({
         </div>
       )}
 
-      {/* MICROSOFT / XBOX LIVE ACCOUNT MODAL */}
-      {xboxModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
-          onClick={() => setXboxModalOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Microsoft and Xbox Live Accounts"
-            onClick={(e) => e.stopPropagation()}
-            className="mc-panel w-full max-w-lg p-6 space-y-5"
-          >
-            <div className="flex items-center justify-between border-b-2 border-border pb-3">
-              <div className="flex items-center gap-2">
-                <UserCheck className="h-5 w-5 text-accent" />
-                <h2 className="text-lg font-black text-main">Microsoft / Xbox Account</h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setXboxModalOpen(false)}
-                className="cursor-pointer p-1 text-muted hover:text-main"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+      <XboxAccountModal open={xboxModalOpen} onClose={() => setXboxModalOpen(false)} />
 
-            <p className="text-xs leading-relaxed text-muted">
-              Your Microsoft / Xbox Live session is separate from your Veinry hub account and is
-              used for Bedrock ownership/XUID profile mapping and Xbox Live authentication.
-            </p>
+      <ConfirmModal
+        open={Boolean(deleteInstanceTarget)}
+        title="Delete Instance"
+        message={
+          deleteInstanceTarget
+            ? `Are you sure you want to delete "${deleteInstanceTarget.name}"? This removes the instance configuration and its isolated directory.`
+            : ''
+        }
+        confirmLabel="Delete Instance"
+        busy={busyAction === 'delete_instance'}
+        onCancel={() => setDeleteInstanceTarget(null)}
+        onConfirm={() => {
+          if (!deleteInstanceTarget) return;
+          const targetId = deleteInstanceTarget.id;
+          const targetName = deleteInstanceTarget.name;
+          setBusyAction('delete_instance');
+          void launcher
+            .deleteProfile(targetId)
+            .then(async () => {
+              setDeleteInstanceTarget(null);
+              await refreshLauncher();
+              setNotice({ tone: 'ok', text: `Deleted instance "${targetName}".` });
+            })
+            .catch((err) => {
+              setNotice({
+                tone: 'err',
+                text: err instanceof Error ? err.message : 'Failed to delete instance.',
+              });
+            })
+            .finally(() => setBusyAction(null));
+        }}
+      />
 
-            {/* Saved / Detected Accounts */}
-            <div className="space-y-2">
-              <h3 className="font-mono text-[11px] font-bold text-muted uppercase">
-                Xbox Accounts ({xboxAccounts.length})
-              </h3>
-              {xboxAccounts.length === 0 ? (
-                <div className="mc-slot p-4 text-xs text-muted">
-                  No Xbox accounts linked or detected yet.
-                </div>
-              ) : (
-                <div className="space-y-2 max-h-48 overflow-y-auto">
-                  {xboxAccounts.map((acc) => (
-                    <div
-                      key={acc.xuid}
-                      className={`mc-panel-muted flex items-center justify-between gap-3 p-3 ${
-                        acc.is_active ? 'border-accent/70' : ''
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-sm font-extrabold text-main">
-                            {acc.gamertag}
-                          </span>
-                          {acc.is_active && (
-                            <CheckCircle2 className="h-4 w-4 text-status-ok shrink-0" />
-                          )}
-                          <span className="mc-slot px-1.5 py-0.5 font-mono text-[10px] text-logo-secondary">
-                            {acc.has_oauth_session ? 'XSTS' : 'LOCAL XUID'}
-                          </span>
-                        </div>
-                        <div className="font-mono text-[11px] text-muted">XUID: {acc.xuid}</div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {!acc.is_active && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void launcher
-                                .setActiveXboxAccount(acc.xuid)
-                                .then(() => loadAll());
-                            }}
-                            className="mc-btn cursor-pointer px-2.5 py-1 text-xs font-bold"
-                          >
-                            Use
-                          </button>
-                        )}
-                        {acc.has_oauth_session && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void launcher
-                                .refreshXboxAccount(acc.xuid)
-                                .then(() => loadAll());
-                            }}
-                            className="mc-btn cursor-pointer p-1.5 text-muted hover:text-main"
-                            title="Refresh Xbox Live token"
-                          >
-                            <RefreshCw className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* OAuth Device Code Section */}
-            <div className="mc-panel-muted p-4 space-y-3">
-              <div className="font-mono text-[11px] font-bold text-main uppercase">
-                Sign In via Microsoft Device Code (XBL + XSTS)
-              </div>
-              <div>
-                <label className="block font-mono text-[10px] font-bold text-muted uppercase">
-                  Azure App Client ID (Public Client / Consumers)
-                </label>
-                <input
-                  type="text"
-                  value={xboxClientId}
-                  onChange={(e) => setXboxClientId(e.target.value)}
-                  placeholder="00000000-0000-0000-0000-000000000000"
-                  className="mc-input mt-1 w-full px-3 py-2 font-mono text-xs"
-                />
-              </div>
-
-              {deviceCodeSession ? (
-                <div className="mc-slot p-3.5 space-y-2.5">
-                  <div className="text-xs text-muted">
-                    Open{' '}
-                    <span className="font-mono text-accent">
-                      {deviceCodeSession.verification_uri}
-                    </span>{' '}
-                    and enter code:
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xl font-black tracking-widest text-main">
-                      {deviceCodeSession.user_code}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (typeof navigator !== 'undefined' && navigator.clipboard) {
-                            void navigator.clipboard.writeText(deviceCodeSession.user_code);
-                          }
-                        }}
-                        className="mc-btn cursor-pointer p-2"
-                        title="Copy code"
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void bridge.openExternalUrl(deviceCodeSession.verification_uri)
-                        }
-                        className="mc-btn-accent cursor-pointer px-3 py-1.5 text-xs font-extrabold"
-                      >
-                        <span>Open Link</span>
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={busyAction !== null}
-                  onClick={() => void handleStartXboxAuth()}
-                  className="mc-btn-accent w-full cursor-pointer py-2 text-xs font-extrabold uppercase"
-                >
-                  Start Microsoft / Xbox Sign-In
-                </button>
-              )}
-
-              {deviceCodeStatus && <p className="text-xs text-logo-secondary">{deviceCodeStatus}</p>}
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        open={Boolean(removePackTarget)}
+        title="Remove Pack"
+        message={
+          removePackTarget
+            ? `Remove "${removePackTarget.packName}" from this instance? The downloaded file will remain cached in your local library.`
+            : ''
+        }
+        confirmLabel="Remove"
+        busy={busyAction !== null && busyAction.startsWith('rm:')}
+        onCancel={() => setRemovePackTarget(null)}
+        onConfirm={() => {
+          if (!removePackTarget) return;
+          const { profileId, packId } = removePackTarget;
+          void handleRemovePack(profileId, packId).finally(() => {
+            setRemovePackTarget(null);
+          });
+        }}
+      />
     </div>
   );
 }

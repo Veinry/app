@@ -190,7 +190,7 @@ function AppRoutes({
   onOAuthNavigate?: (authorizeUrl: string) => void;
 }) {
   const { capabilities } = usePlatform();
-  const { pathname, searchParams, fullPath } = useRouter();
+  const { pathname, fullPath } = useRouter();
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -364,18 +364,11 @@ function AppRoutes({
   }
 
   if (pathname === '/instances' || pathname === '/profiles') {
-    const requestedTab = searchParams.get('tab');
-    const initialTab =
-      requestedTab === 'versions' || requestedTab === 'library' ? requestedTab : 'profiles';
-    return <ProfilesPage initialTab={initialTab} />;
+    return <ProfilesPage />;
   }
 
-  if (pathname === '/versions') {
-    return <ProfilesPage initialTab="versions" />;
-  }
-
-  if (pathname === '/library') {
-    return <ProfilesPage initialTab="library" />;
+  if (pathname === '/versions' || pathname === '/library') {
+    return capabilities.isNative ? <LauncherSettingsPage /> : <ProfilesPage />;
   }
 
   // Project page & settings routes: /{type}/{slug} and /{type}/{slug}/settings/*

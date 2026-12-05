@@ -26,6 +26,36 @@ export interface LauncherNotice {
   text: string;
 }
 
+export interface CreateInstanceOptions {
+  name: string;
+  bedrockVersion: string;
+  channel?: 'release' | 'preview';
+  customInstallDir?: string;
+  iconColor?: string;
+}
+
+export interface ProvisioningInstanceStatus {
+  instanceName: string;
+  version: string;
+  channel: 'release' | 'preview';
+  stage: 'resolving' | 'downloading' | 'installing' | 'copying' | 'extracting';
+  percent: number | null;
+  message: string;
+}
+
+interface BedrockDownloadProgressPayload {
+  version: string;
+  channel: string;
+  stage: 'resolving' | 'downloading' | 'installing' | 'copying' | 'extracting';
+  downloaded_bytes: number;
+  total_bytes: number | null;
+  percent: number | null;
+}
+
+function formatMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export interface LauncherContextValue {
   isLauncherReady: boolean;
   status: LauncherStatus | null;
@@ -39,9 +69,12 @@ export interface LauncherContextValue {
   localPacks: LocalPack[];
   loading: boolean;
   busyAction: string | null;
+  provisioningInstances: Record<string, ProvisioningInstanceStatus>;
+  gameStates: Record<string, 'launching' | 'running'>;
   notice: LauncherNotice | null;
   setNotice: (notice: LauncherNotice | null) => void;
   refreshLauncher: () => Promise<void>;
+  createInstance: (opts: CreateInstanceOptions) => Promise<ProfileSummary>;
   installProjectVersion: (
     input: DownloadInstallInput,
   ) => Promise<{ pack: LocalPack; conflicts: ProfileConflictReport }>;
@@ -87,6 +120,10 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   const [localPacks, setLocalPacks] = useState<LocalPack[]>([]);
   const [loading, setLoading] = useState<boolean>(enabled);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [provisioningInstances, setProvisioningInstances] = useState<
+    Record<string, ProvisioningInstanceStatus>
+  >({});
+  const [gameStates, setGameStates] = useState<Record<string, 'launching' | 'running'>>({});
   const [notice, setNotice] = useState<LauncherNotice | null>(null);
 
   const setActiveProfileId = useCallback((id: string) => {
@@ -99,18 +136,16 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       setLoading(false);
       return;
     }
-    setLoading(true);
     try {
-      const [st, profs, vers, packs, accs] = await Promise.all([
+      const [st, profs, packs, accs] = await Promise.all([
         launcher.getLauncherStatus(),
         launcher.listProfiles(),
-        launcher.scanBedrockVersions(),
         launcher.listLocalPacks(),
         launcher.listXboxAccounts(),
       ]);
       setStatus(st);
       setProfiles(profs);
-      setVersions(vers);
+      setVersions(st.detected_versions);
       setLocalPacks(packs);
       setXboxAccounts(accs);
 
@@ -138,6 +173,88 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     void refreshLauncher();
   }, [refreshLauncher]);
 
+  useEffect(() => {
+    if (!enabled || typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) {
+      return;
+    }
+    let unlistenDownload: (() => void) | null = null;
+    let unlistenGame: (() => void) | null = null;
+    let mounted = true;
+    void import('@tauri-apps/api/event')
+      .then(async ({ listen }) => {
+        const fn1 = await listen<BedrockDownloadProgressPayload>('bedrock-download-progress', (event) => {
+          const p = event.payload;
+          setProvisioningInstances((prev) => {
+            let changed = false;
+            const next: Record<string, ProvisioningInstanceStatus> = { ...prev };
+            for (const [id, curr] of Object.entries(prev)) {
+              if (curr.version !== p.version || curr.channel !== p.channel) continue;
+              changed = true;
+              let message = curr.message;
+              let percent = curr.percent;
+              if (p.stage === 'resolving') {
+                message = `Resolving package for ${p.version}...`;
+                percent = null;
+              } else if (p.stage === 'downloading') {
+                percent = p.percent;
+                if (p.total_bytes && p.percent !== null) {
+                  message = `Downloading ${p.version} — ${p.percent}% (${formatMb(p.downloaded_bytes)} / ${formatMb(p.total_bytes)})`;
+                } else {
+                  message = `Downloading ${p.version} — ${formatMb(p.downloaded_bytes)}`;
+                }
+              } else if (p.stage === 'installing') {
+                percent = null;
+                message = `Installing Windows GDK package ${p.version}...`;
+              } else if (p.stage === 'copying') {
+                percent = null;
+                message = `Caching Bedrock ${p.version} runtime files...`;
+              } else if (p.stage === 'extracting') {
+                percent = null;
+                message = `Extracting Bedrock ${p.version}...`;
+              }
+              next[id] = {
+                ...curr,
+                stage: p.stage,
+                percent,
+                message,
+              };
+            }
+            return changed ? next : prev;
+          });
+        });
+
+        const fn2 = await listen<{ profile_id: string; state: string }>('bedrock-game-state', (event) => {
+          const { profile_id, state } = event.payload;
+          setGameStates((prev) => {
+            if (state === 'running') {
+              return { ...prev, [profile_id]: 'running' };
+            }
+            if (!(profile_id in prev)) return prev;
+            const next = { ...prev };
+            delete next[profile_id];
+            return next;
+          });
+        });
+
+        if (mounted) {
+          unlistenDownload = fn1;
+          unlistenGame = fn2;
+        } else {
+          fn1();
+          fn2();
+        }
+      })
+      .catch(() => {
+        // Ignore if event API is unavailable
+      });
+
+    return () => {
+      mounted = false;
+      unlistenDownload?.();
+      unlistenGame?.();
+    };
+  }, [enabled]);
+
   const activeProfile = useMemo(
     () => profiles.find((p) => p.id === activeProfileIdState) ?? profiles[0] ?? null,
     [activeProfileIdState, profiles],
@@ -150,6 +267,94 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       xboxAccounts[0] ??
       null,
     [status?.active_xbox_account, xboxAccounts],
+  );
+
+  const createInstance = useCallback(
+    async (opts: CreateInstanceOptions): Promise<ProfileSummary> => {
+      if (!launcher) {
+        throw new Error('Desktop launcher runtime is unavailable.');
+      }
+      const channel = opts.channel ?? 'release';
+      const customDir = opts.customInstallDir?.trim();
+      let matchedVersionId: string | null = null;
+      let needsDownload = false;
+
+      if (customDir) {
+        const reg = await launcher.registerBedrockVersion({
+          version: opts.bedrockVersion,
+          is_preview: channel === 'preview',
+          install_dir: customDir,
+        });
+        matchedVersionId = reg.id;
+      } else {
+        const matched = versions.find((v) => {
+          if (v.version !== opts.bedrockVersion) return false;
+          if (channel === 'preview') return v.runtime_kind === 'preview';
+          return v.runtime_kind !== 'preview';
+        });
+        if (matched) {
+          matchedVersionId = matched.id;
+        } else {
+          needsDownload = true;
+        }
+      }
+
+      const created = await launcher.createProfile({
+        name: opts.name,
+        bedrock_version: opts.bedrockVersion,
+        version_id: matchedVersionId,
+        icon_color: opts.iconColor,
+      });
+      setActiveProfileId(created.id);
+      await refreshLauncher();
+
+      if (needsDownload) {
+        const versionLabel = `${channel === 'preview' ? 'Preview ' : ''}${opts.bedrockVersion}`;
+        setProvisioningInstances((prev) => ({
+          ...prev,
+          [created.id]: {
+            instanceName: created.name,
+            version: opts.bedrockVersion,
+            channel,
+            stage: 'resolving',
+            percent: null,
+            message: `Preparing ${versionLabel}...`,
+          },
+        }));
+        void launcher
+          .downloadBedrockVersion({
+            version: opts.bedrockVersion,
+            channel,
+          })
+          .then(async (dl) => {
+            await launcher.updateProfile(created.id, { version_id: dl.id });
+            await refreshLauncher();
+            setNotice({
+              tone: 'ok',
+              text: `Instance "${created.name}" (${opts.bedrockVersion}) is ready to play.`,
+            });
+          })
+          .catch((err) => {
+            const msg =
+              err instanceof Error
+                ? err.message
+                : `Created "${created.name}", but downloading Bedrock ${opts.bedrockVersion} failed.`;
+            setNotice({ tone: 'warn', text: msg });
+          })
+          .finally(() => {
+            setProvisioningInstances((prev) => {
+              const next = { ...prev };
+              delete next[created.id];
+              return next;
+            });
+          });
+      } else {
+        setNotice({ tone: 'ok', text: `Created instance "${created.name}".` });
+      }
+
+      return created;
+    },
+    [launcher, refreshLauncher, setActiveProfileId, versions],
   );
 
   const installProjectVersion = useCallback(
@@ -205,9 +410,14 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         throw new Error('No Bedrock profile selected.');
       }
       setBusyAction(`launch:${targetId}`);
+      setGameStates((prev) => ({ ...prev, [targetId]: 'launching' }));
       try {
         const res = await launcher.launchProfile(targetId);
         setActiveProfileId(targetId);
+        setGameStates((prev) => ({
+          ...prev,
+          [targetId]: 'running',
+        }));
         await refreshLauncher();
         setNotice({
           tone: 'ok',
@@ -215,6 +425,11 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         });
         return res;
       } catch (err) {
+        setGameStates((prev) => {
+          const next = { ...prev };
+          delete next[targetId];
+          return next;
+        });
         const msg = err instanceof Error ? err.message : 'Failed to launch Minecraft Bedrock.';
         setNotice({ tone: 'err', text: msg });
         throw err;
@@ -239,9 +454,12 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       localPacks,
       loading,
       busyAction,
+      provisioningInstances,
+      gameStates,
       notice,
       setNotice,
       refreshLauncher,
+      createInstance,
       installProjectVersion,
       launchActiveProfile,
     }),
@@ -249,13 +467,16 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       activeProfile,
       activeXboxAccount,
       busyAction,
+      createInstance,
       enabled,
+      gameStates,
       installProjectVersion,
       launchActiveProfile,
       loading,
       localPacks,
       notice,
       profiles,
+      provisioningInstances,
       refreshLauncher,
       setActiveProfileId,
       status,

@@ -5,6 +5,7 @@ import {
   Compass,
   Download,
   Gamepad2,
+  Loader2,
   Play,
   Plus,
   Sparkles,
@@ -15,6 +16,7 @@ import {
   type DiscoverProjectItem,
 } from '../api/client';
 import { XboxAccountModal } from '../components/XboxAccountModal';
+import { MinecraftBlockIcon } from '../components/MinecraftBlockIcon';
 import { useLauncher } from '../launcher/LauncherContext';
 import { usePlatform } from '../platform/context';
 import { Link, useRouter } from '../router/Router';
@@ -49,6 +51,7 @@ export function LauncherHomePage({ skipInitialFetch = false }: { skipInitialFetc
     setActiveProfileId,
     activeXboxAccount,
     busyAction,
+    gameStates,
     installProjectVersion,
     launchActiveProfile,
     setNotice,
@@ -114,6 +117,7 @@ export function LauncherHomePage({ skipInitialFetch = false }: { skipInitialFetc
         version_id: targetVer.id,
         version_number: targetVer.version_number,
         icon_url: detail.icon_url,
+        skin_model: detail.project_type === 'skins' ? 'classic' : null,
         dependencies: targetVer.dependencies ?? [],
       });
       setInstalledSlugs((prev) => ({ ...prev, [item.slug]: true }));
@@ -171,11 +175,8 @@ export function LauncherHomePage({ skipInitialFetch = false }: { skipInitialFetc
                   }}
                   className="flex min-w-0 flex-1 cursor-pointer items-center gap-3.5 text-left"
                 >
-                  <div
-                    className="mc-slot flex h-10 w-10 shrink-0 items-center justify-center font-mono text-sm font-black uppercase"
-                    style={{ color: inst.icon_color || '#5EB2E5' }}
-                  >
-                    {inst.name.slice(0, 2)}
+                  <div className="mc-slot flex h-10 w-10 shrink-0 items-center justify-center">
+                    <MinecraftBlockIcon block={inst.icon_color} size={30} />
                   </div>
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2">
@@ -194,13 +195,31 @@ export function LauncherHomePage({ skipInitialFetch = false }: { skipInitialFetc
 
                 <button
                   type="button"
-                  disabled={busyAction !== null}
+                  disabled={busyAction !== null || Boolean(gameStates[inst.id])}
                   onClick={() => handlePlayInstance(inst.id)}
                   aria-label={`Play ${inst.name}`}
-                  className="mc-btn-accent shrink-0 cursor-pointer px-4 py-2 text-xs font-extrabold uppercase tracking-wide disabled:opacity-50"
+                  className={`shrink-0 cursor-pointer px-4 py-2 text-xs font-extrabold uppercase tracking-wide disabled:opacity-60 ${
+                    gameStates[inst.id] === 'running'
+                      ? 'mc-btn border-status-ok/60 text-status-ok'
+                      : 'mc-btn-accent'
+                  }`}
                 >
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                  <span>{busyAction === `launch:${inst.id}` ? 'Launching...' : 'Play'}</span>
+                  {gameStates[inst.id] === 'launching' ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>Launching...</span>
+                    </>
+                  ) : gameStates[inst.id] === 'running' ? (
+                    <>
+                      <span className="h-2 w-2 rounded-full bg-status-ok animate-pulse" />
+                      <span>Running</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      <span>Play</span>
+                    </>
+                  )}
                 </button>
               </li>
             ))}
