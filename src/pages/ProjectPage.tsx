@@ -626,7 +626,7 @@ export function ProjectPage({
             />
           </div>
         )}
-        <div className="w-44">
+        <div className="w-52">
           <SelectInput
             ariaLabel="Game version"
             value={gameVersionFilter}
@@ -1342,7 +1342,7 @@ export function ProjectPage({
                 </div>
               ) : (
                 <section className="mc-panel">
-                  <div className="overflow-x-auto">
+                  <div className="overflow-x-auto md:overflow-visible">
                     <table className="w-full border-collapse text-left text-sm">
                       <thead>
                         <tr className="border-b-2 border-border bg-sidebar text-xs font-extrabold uppercase tracking-wider text-muted">
@@ -1417,10 +1417,10 @@ export function ProjectPage({
 
                                           <div
                                             role="tooltip"
-                                            className={`mc-panel absolute left-0 top-full z-30 mt-1.5 w-64 space-y-1.5 p-2.5 shadow-2xl transition-all duration-150 ${
+                                            className={`mc-panel absolute left-0 top-full z-30 mt-1.5 w-64 space-y-1.5 p-2.5 shadow-2xl ${
                                               depsOpen
-                                                ? "visible pointer-events-auto translate-y-0 opacity-100"
-                                                : "invisible pointer-events-none -translate-y-1 opacity-0 group-hover/deps:visible group-hover/deps:pointer-events-auto group-hover/deps:translate-y-0 group-hover/deps:opacity-100 group-focus-within/deps:visible group-focus-within/deps:pointer-events-auto group-focus-within/deps:translate-y-0 group-focus-within/deps:opacity-100"
+                                                ? "block"
+                                                : "hidden group-hover/deps:block group-focus-within/deps:block"
                                             }`}
                                           >
                                             <div className="font-mono text-[10px] font-extrabold uppercase tracking-wider text-muted">
