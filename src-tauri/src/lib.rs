@@ -21,11 +21,37 @@ pub struct LauncherState {
     pub discord_rpc: DiscordRpcManager,
 }
 
-fn resolve_launcher_data_dir() -> PathBuf {
+pub fn default_launcher_data_dir() -> PathBuf {
     if let Some(proj) = ProjectDirs::from("com", "veinry", "Veinry") {
         return proj.data_local_dir().to_path_buf();
     }
     PathBuf::from(".veinry")
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+pub struct StorageOverrideConfig {
+    pub custom_data_dir: Option<String>,
+}
+
+pub fn read_custom_data_dir_override() -> Option<PathBuf> {
+    let cfg_path = default_launcher_data_dir().join("storage-config.json");
+    let raw = std::fs::read_to_string(cfg_path).ok()?;
+    let parsed: StorageOverrideConfig = serde_json::from_str(&raw).ok()?;
+    let path_str = parsed.custom_data_dir?.trim().to_string();
+    if path_str.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(path_str))
+    }
+}
+
+fn resolve_launcher_data_dir() -> PathBuf {
+    if let Some(custom) = read_custom_data_dir_override()
+        && std::fs::create_dir_all(&custom).is_ok()
+    {
+        return custom;
+    }
+    default_launcher_data_dir()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -113,6 +139,7 @@ pub fn run() {
             commands::list_local_packs,
             commands::download_and_install_pack,
             commands::import_local_pack_file,
+            commands::import_local_pack_bytes,
             commands::add_pack_to_profile,
             commands::toggle_profile_pack,
             commands::remove_pack_from_profile,
@@ -122,6 +149,13 @@ pub fn run() {
             commands::get_discord_rpc_status,
             commands::set_discord_rpc_settings,
             commands::reconnect_discord_rpc,
+            commands::get_launcher_preferences,
+            commands::set_launcher_preferences,
+            commands::get_storage_stats,
+            commands::clear_unused_cache,
+            commands::remove_local_pack,
+            commands::set_custom_data_dir,
+            commands::get_app_info,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Veinry Tauri application");

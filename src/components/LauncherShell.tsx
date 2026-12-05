@@ -29,6 +29,28 @@ export function LauncherShell({ children }: { children: ReactNode }) {
   const [xboxModalOpen, setXboxModalOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
+  const startupAppliedRef = useRef(false);
+
+  useEffect(() => {
+    if (startupAppliedRef.current) return;
+    startupAppliedRef.current = true;
+    if (pathname !== '/' || !bridge.launcher?.getLauncherPreferences) return;
+    let active = true;
+    void bridge.launcher
+      .getLauncherPreferences()
+      .then((prefs) => {
+        if (!active) return;
+        if (prefs.startup_page && prefs.startup_page !== '/') {
+          navigate(prefs.startup_page, { replace: true });
+        }
+      })
+      .catch(() => {
+        // Ignore preference load failures on startup
+      });
+    return () => {
+      active = false;
+    };
+  }, [bridge.launcher, navigate, pathname]);
 
   useEffect(() => {
     setUserMenuOpen(false);

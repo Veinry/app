@@ -854,6 +854,46 @@ impl LauncherDb {
         Ok(out)
     }
 
+    pub fn list_unused_local_packs(&self) -> Result<Vec<LocalPack>, LauncherError> {
+        let conn = self.conn.lock().expect("db lock poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT id, sha256, file_name, file_path, file_size,
+                    project_id, project_slug, project_name, project_type,
+                    version_id, version_number, icon_url, manifests_json, dependencies_json, created_at
+             FROM local_packs
+             WHERE id NOT IN (SELECT pack_id FROM profile_packs)
+             ORDER BY created_at DESC",
+        )?;
+        let rows = stmt.query_map([], map_local_pack_row)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn list_profiles_referencing_pack(&self, pack_id: &str) -> Result<Vec<String>, LauncherError> {
+        let conn = self.conn.lock().expect("db lock poisoned");
+        let mut stmt =
+            conn.prepare("SELECT profile_id FROM profile_packs WHERE pack_id = ?1")?;
+        let rows = stmt.query_map(params![pack_id], |row| row.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn delete_local_pack(&self, pack_id: &str) -> Result<Option<LocalPack>, LauncherError> {
+        let existing = self.get_local_pack(pack_id)?;
+        if existing.is_none() {
+            return Ok(None);
+        }
+        let conn = self.conn.lock().expect("db lock poisoned");
+        conn.execute("DELETE FROM local_packs WHERE id = ?1", params![pack_id])?;
+        Ok(existing)
+    }
+
     pub fn add_pack_to_profile(
         &self,
         profile_id: &str,
@@ -1084,5 +1124,13 @@ mod tests {
         db.toggle_profile_pack(&profile.id, &pack.id, false).unwrap();
         let entries = db.list_profile_packs(&profile.id).unwrap();
         assert!(!entries[0].enabled);
+
+        assert!(db.list_unused_local_packs().unwrap().is_empty());
+        assert_eq!(db.list_profiles_referencing_pack(&pack.id).unwrap(), vec![profile.id.clone()]);
+        db.remove_pack_from_profile(&profile.id, &pack.id).unwrap();
+        let unused = db.list_unused_local_packs().unwrap();
+        assert_eq!(unused.len(), 1);
+        assert!(db.delete_local_pack(&pack.id).unwrap().is_some());
+        assert!(db.list_local_packs().unwrap().is_empty());
     }
 }

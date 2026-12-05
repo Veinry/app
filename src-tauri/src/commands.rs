@@ -7,9 +7,10 @@ use crate::{
     LauncherState, bedrock, discord_rpc,
     error::LauncherError,
     models::{
-        BedrockInstallation, BedrockVersionCatalog, CreateProfileInput, DiscordRpcStatus,
-        DownloadBedrockVersionInput, DownloadInstallRequest, LaunchProfileResult, LauncherStatus,
-        LocalPack, ProfileConflictReport, ProfileDetail, ProfileSummary, RegisterVersionInput,
+        AppInfo, BedrockInstallation, BedrockVersionCatalog, CacheCleanupResult,
+        CreateProfileInput, DiscordRpcStatus, DownloadBedrockVersionInput, DownloadInstallRequest,
+        LaunchProfileResult, LauncherPreferences, LauncherStatus, LocalPack,
+        ProfileConflictReport, ProfileDetail, ProfileSummary, RegisterVersionInput, StorageStats,
         SyncProfileResult, UpdateProfileInput, XboxAccount, XboxDeviceCodePollResult,
         XboxDeviceCodeSession,
     },
@@ -166,6 +167,17 @@ pub fn remove_bedrock_version(
     state: State<'_, LauncherState>,
     version_id: String,
 ) -> Result<(), LauncherError> {
+    if let Some(existing) = state.db.get_bedrock_version(&version_id)? {
+        let versions_root = state.data_dir.join("versions");
+        let install_path = PathBuf::from(&existing.install_dir);
+        if !existing.is_system_detected
+            && existing.source != "custom"
+            && install_path.starts_with(&versions_root)
+            && install_path.is_dir()
+        {
+            let _ = std::fs::remove_dir_all(&install_path);
+        }
+    }
     state.db.remove_bedrock_version(&version_id)
 }
 
@@ -435,12 +447,18 @@ pub fn launch_profile(
         0
     };
 
+    let on_game_launch = state
+        .db
+        .get_kv("launcher_on_game_launch")?
+        .unwrap_or_else(|| "keep".to_string());
+
     let launch_res = bedrock::launch_bedrock_runtime(
         &target_version,
         &profile_id,
         &profile.name,
         profile.enabled_pack_count,
         synced_packs,
+        &on_game_launch,
         Some(&app),
         Some(&state.discord_rpc),
     )?;
@@ -480,6 +498,72 @@ pub fn import_local_pack_file(
         &state.data_dir,
         &PathBuf::from(file_path),
         project_type_hint.as_deref(),
+        profile_id.as_deref(),
+    )?;
+    if let Some(pid) = profile_id.as_deref() {
+        sync_profile_instance_dir_if_present(&state.db, &state.data_dir, pid);
+    }
+    Ok(pack)
+}
+
+fn percent_decode_header(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (
+                (bytes[i + 1] as char).to_digit(16),
+                (bytes[i + 2] as char).to_digit(16),
+            )
+        {
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn read_decoded_header(request: &tauri::ipc::Request<'_>, name: &str) -> Option<String> {
+    request
+        .headers()
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .map(percent_decode_header)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+#[tauri::command]
+pub fn import_local_pack_bytes(
+    state: State<'_, LauncherState>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<LocalPack, LauncherError> {
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(data) => data.as_slice(),
+        tauri::ipc::InvokeBody::Json(_) => {
+            return Err(LauncherError::Validation(
+                "Expected raw binary payload for pack import".to_string(),
+            ));
+        }
+    };
+    let file_name = read_decoded_header(&request, "x-file-name")
+        .ok_or_else(|| LauncherError::Validation("Missing x-file-name header".to_string()))?;
+    let project_type_hint = read_decoded_header(&request, "x-project-type");
+    let skin_model = read_decoded_header(&request, "x-skin-model");
+    let profile_id = read_decoded_header(&request, "x-profile-id");
+
+    let pack = pack_manager::import_local_pack_bytes(
+        &state.db,
+        &state.data_dir,
+        &file_name,
+        bytes,
+        project_type_hint.as_deref(),
+        skin_model.as_deref(),
         profile_id.as_deref(),
     )?;
     if let Some(pid) = profile_id.as_deref() {
@@ -599,4 +683,241 @@ pub fn reconnect_discord_rpc(state: State<'_, LauncherState>) -> DiscordRpcStatu
     state.discord_rpc.reconnect();
     std::thread::sleep(std::time::Duration::from_millis(120));
     state.discord_rpc.status()
+}
+
+const KV_ON_GAME_LAUNCH: &str = "launcher_on_game_launch";
+const KV_STARTUP_PAGE: &str = "launcher_startup_page";
+
+fn normalize_on_game_launch(raw: &str) -> &'static str {
+    match raw.trim() {
+        "minimize" => "minimize",
+        "hide" => "hide",
+        _ => "keep",
+    }
+}
+
+fn normalize_startup_page(raw: &str) -> &'static str {
+    match raw.trim() {
+        "/instances" => "/instances",
+        "/discover/addons" => "/discover/addons",
+        _ => "/",
+    }
+}
+
+#[tauri::command]
+pub fn get_launcher_preferences(
+    state: State<'_, LauncherState>,
+) -> Result<LauncherPreferences, LauncherError> {
+    let on_game_launch = state
+        .db
+        .get_kv(KV_ON_GAME_LAUNCH)?
+        .map(|s| normalize_on_game_launch(&s).to_string())
+        .unwrap_or_else(|| "keep".to_string());
+    let startup_page = state
+        .db
+        .get_kv(KV_STARTUP_PAGE)?
+        .map(|s| normalize_startup_page(&s).to_string())
+        .unwrap_or_else(|| "/".to_string());
+    Ok(LauncherPreferences {
+        on_game_launch,
+        startup_page,
+    })
+}
+
+#[tauri::command]
+pub fn set_launcher_preferences(
+    state: State<'_, LauncherState>,
+    on_game_launch: String,
+    startup_page: String,
+) -> Result<LauncherPreferences, LauncherError> {
+    let clean_launch = normalize_on_game_launch(&on_game_launch).to_string();
+    let clean_page = normalize_startup_page(&startup_page).to_string();
+    state.db.set_kv(KV_ON_GAME_LAUNCH, Some(&clean_launch))?;
+    state.db.set_kv(KV_STARTUP_PAGE, Some(&clean_page))?;
+    Ok(LauncherPreferences {
+        on_game_launch: clean_launch,
+        startup_page: clean_page,
+    })
+}
+
+fn dir_size_bytes(path: &std::path::Path) -> u64 {
+    if !path.exists() {
+        return 0;
+    }
+    let Ok(rd) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if let Ok(meta) = entry.metadata() {
+            if meta.is_dir() {
+                total = total.saturating_add(dir_size_bytes(&p));
+            } else if meta.is_file() {
+                total = total.saturating_add(meta.len());
+            }
+        }
+    }
+    total
+}
+
+fn temp_download_files_bytes(dir: &std::path::Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for entry in rd.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if (name.starts_with(".dl_") || name.ends_with(".tmp") || name.ends_with(".msixvc"))
+            && let Ok(meta) = entry.metadata()
+            && meta.is_file()
+        {
+            total = total.saturating_add(meta.len());
+        }
+    }
+    total
+}
+
+fn remove_temp_download_files(dir: &std::path::Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut freed = 0u64;
+    for entry in rd.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if (name.starts_with(".dl_") || name.ends_with(".tmp") || name.ends_with(".msixvc"))
+            && let Ok(meta) = entry.metadata()
+            && meta.is_file()
+            && std::fs::remove_file(entry.path()).is_ok()
+        {
+            freed = freed.saturating_add(meta.len());
+        }
+    }
+    freed
+}
+
+#[tauri::command]
+pub fn get_storage_stats(state: State<'_, LauncherState>) -> Result<StorageStats, LauncherError> {
+    let versions_dir = state.data_dir.join("versions");
+    let packs_dir = state.data_dir.join("packs");
+    let library_dir = state.data_dir.join("library");
+    let instances_dir = state.data_dir.join("instances");
+
+    let versions_bytes = dir_size_bytes(&versions_dir);
+    let packs_bytes = dir_size_bytes(&packs_dir).saturating_add(dir_size_bytes(&library_dir));
+    let instances_bytes = dir_size_bytes(&instances_dir);
+    let temp_downloads_bytes = temp_download_files_bytes(&versions_dir)
+        .saturating_add(temp_download_files_bytes(&packs_dir));
+
+    let unused_packs = state.db.list_unused_local_packs()?;
+    let unused_packs_count = unused_packs.len();
+    let unused_packs_bytes = unused_packs.iter().map(|p| p.file_size).sum();
+
+    let default_dir = crate::default_launcher_data_dir();
+    let custom_data_dir = crate::read_custom_data_dir_override()
+        .map(|p| p.to_string_lossy().to_string());
+
+    Ok(StorageStats {
+        data_dir: state.data_dir.to_string_lossy().to_string(),
+        default_data_dir: default_dir.to_string_lossy().to_string(),
+        custom_data_dir,
+        versions_bytes,
+        packs_bytes,
+        instances_bytes,
+        temp_downloads_bytes,
+        unused_packs_count,
+        unused_packs_bytes,
+    })
+}
+
+#[tauri::command]
+pub fn clear_unused_cache(state: State<'_, LauncherState>) -> Result<CacheCleanupResult, LauncherError> {
+    let versions_dir = state.data_dir.join("versions");
+    let packs_dir = state.data_dir.join("packs");
+    let library_dir = state.data_dir.join("library");
+
+    let mut freed_bytes = remove_temp_download_files(&versions_dir)
+        .saturating_add(remove_temp_download_files(&packs_dir));
+
+    let unused = state.db.list_unused_local_packs()?;
+    let mut removed_packs_count = 0usize;
+    for pack in unused {
+        let pack_dir = packs_dir.join(&pack.sha256);
+        let lib_dir = library_dir.join(&pack.sha256);
+        let disk_size = dir_size_bytes(&pack_dir).saturating_add(dir_size_bytes(&lib_dir));
+        if state.db.delete_local_pack(&pack.id)?.is_some() {
+            let _ = std::fs::remove_dir_all(&pack_dir);
+            let _ = std::fs::remove_dir_all(&lib_dir);
+            freed_bytes = freed_bytes.saturating_add(disk_size.max(pack.file_size));
+            removed_packs_count += 1;
+        }
+    }
+
+    Ok(CacheCleanupResult {
+        freed_bytes,
+        removed_packs_count,
+    })
+}
+
+#[tauri::command]
+pub fn remove_local_pack(
+    state: State<'_, LauncherState>,
+    pack_id: String,
+) -> Result<(), LauncherError> {
+    let affected_profiles = state.db.list_profiles_referencing_pack(&pack_id)?;
+    if let Some(removed) = state.db.delete_local_pack(&pack_id)? {
+        for pid in affected_profiles {
+            sync_profile_instance_dir_if_present(&state.db, &state.data_dir, &pid);
+        }
+        let pack_dir = state.data_dir.join("packs").join(&removed.sha256);
+        let lib_dir = state.data_dir.join("library").join(&removed.sha256);
+        let _ = std::fs::remove_dir_all(pack_dir);
+        let _ = std::fs::remove_dir_all(lib_dir);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_custom_data_dir(
+    state: State<'_, LauncherState>,
+    custom_dir: Option<String>,
+) -> Result<Option<String>, LauncherError> {
+    let default_root = crate::default_launcher_data_dir();
+    std::fs::create_dir_all(&default_root)?;
+    let cfg_path = default_root.join("storage-config.json");
+
+    let cleaned = custom_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+
+    if let Some(ref target) = cleaned {
+        let target_path = PathBuf::from(target);
+        std::fs::create_dir_all(&target_path)?;
+        let current_db = state.data_dir.join("veinry-launcher.db");
+        let next_db = target_path.join("veinry-launcher.db");
+        if current_db.is_file() && !next_db.exists() {
+            let _ = std::fs::copy(&current_db, &next_db);
+        }
+    }
+
+    let payload = crate::StorageOverrideConfig {
+        custom_data_dir: cleaned.clone(),
+    };
+    std::fs::write(&cfg_path, serde_json::to_string_pretty(&payload)?)?;
+    Ok(cleaned)
+}
+
+#[tauri::command]
+pub fn get_app_info(app: tauri::AppHandle, state: State<'_, LauncherState>) -> AppInfo {
+    AppInfo {
+        version: app.package_info().version.to_string(),
+        platform: std::env::consts::OS.to_string(),
+        db_path: state
+            .data_dir
+            .join("veinry-launcher.db")
+            .to_string_lossy()
+            .to_string(),
+    }
 }

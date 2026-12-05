@@ -1,21 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   Activity,
   ExternalLink,
   FolderOpen,
   Gamepad2,
   HardDrive,
+  Info,
   LogOut,
   RefreshCw,
+  Sliders,
   Trash2,
   User,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { SelectInput } from '../components/CustomInputs';
 import { XboxAccountModal } from '../components/XboxAccountModal';
 import { useLauncher } from '../launcher/LauncherContext';
 import { usePlatform } from '../platform/context';
-import type { BedrockRuntimeKind, DiscordRpcStatus } from '../platform/types';
+import type {
+  AppInfo,
+  BedrockRuntimeKind,
+  DiscordRpcStatus,
+  LauncherPreferences,
+  OnGameLaunchAction,
+  StartupPageRoute,
+  StorageStats,
+} from '../platform/types';
 import { Link, useRouter } from '../router/Router';
 
 function runtimeBadgeLabel(kind: BedrockRuntimeKind): string {
@@ -31,6 +43,13 @@ function runtimeBadgeLabel(kind: BedrockRuntimeKind): string {
   }
 }
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
 export function LauncherSettingsPage() {
   const { bridge, capabilities } = usePlatform();
   const { status: authStatus, user, logout } = useAuth();
@@ -38,7 +57,6 @@ export function LauncherSettingsPage() {
     status,
     activeXboxAccount,
     versions,
-    localPacks,
     refreshLauncher,
     setNotice,
     loading,
@@ -50,30 +68,101 @@ export function LauncherSettingsPage() {
     id: string;
     label: string;
   } | null>(null);
+  const [clearCacheConfirmOpen, setClearCacheConfirmOpen] = useState(false);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
 
+  // Launcher Behavior Preferences
+  const [prefs, setPrefs] = useState<LauncherPreferences>({
+    on_game_launch: 'keep',
+    startup_page: '/',
+  });
+  const [savingPrefs, setSavingPrefs] = useState(false);
+
+  // Storage & Custom Data Dir modal
+  const [storageStats, setStorageStats] = useState<StorageStats | null>(null);
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
+  const [storageModalOpen, setStorageModalOpen] = useState(false);
+  const [customDirInput, setCustomDirInput] = useState('');
+  const [savingCustomDir, setSavingCustomDir] = useState(false);
+
+  // Discord RPC
   const [discordStatus, setDiscordStatus] = useState<DiscordRpcStatus | null>(null);
   const [discordSaving, setDiscordSaving] = useState(false);
 
   const isXboxLoggedIn = Boolean(activeXboxAccount && activeXboxAccount.has_oauth_session);
   const launcher = bridge.launcher;
 
+  const refreshStorageStats = useCallback(async () => {
+    if (!launcher?.getStorageStats) return;
+    try {
+      const stats = await launcher.getStorageStats();
+      setStorageStats(stats);
+    } catch {
+      // Ignore if unavailable
+    }
+  }, [launcher]);
+
   useEffect(() => {
-    if (!launcher?.getDiscordRpcStatus) return;
+    if (!launcher) return;
     let active = true;
-    void launcher
-      .getDiscordRpcStatus()
-      .then((st) => {
-        if (!active) return;
-        setDiscordStatus(st);
-      })
-      .catch(() => {
-        // Ignore if unavailable
-      });
+
+    if (launcher.getDiscordRpcStatus) {
+      void launcher
+        .getDiscordRpcStatus()
+        .then((st) => {
+          if (active) setDiscordStatus(st);
+        })
+        .catch(() => {});
+    }
+    if (launcher.getLauncherPreferences) {
+      void launcher
+        .getLauncherPreferences()
+        .then((p) => {
+          if (active) setPrefs(p);
+        })
+        .catch(() => {});
+    }
+    if (launcher.getStorageStats) {
+      void launcher
+        .getStorageStats()
+        .then((st) => {
+          if (active) setStorageStats(st);
+        })
+        .catch(() => {});
+    }
+    if (launcher.getAppInfo) {
+      void launcher
+        .getAppInfo()
+        .then((info) => {
+          if (active) setAppInfo(info);
+        })
+        .catch(() => {});
+    }
+
     return () => {
       active = false;
     };
   }, [launcher]);
+
+  const handleUpdatePrefs = async (
+    nextLaunch: OnGameLaunchAction,
+    nextStartup: StartupPageRoute,
+  ) => {
+    setPrefs({ on_game_launch: nextLaunch, startup_page: nextStartup });
+    if (!launcher?.setLauncherPreferences) return;
+    setSavingPrefs(true);
+    try {
+      const saved = await launcher.setLauncherPreferences(nextLaunch, nextStartup);
+      setPrefs(saved);
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to save launcher preferences.',
+      });
+    } finally {
+      setSavingPrefs(false);
+    }
+  };
 
   const handleToggleDiscordRpc = async () => {
     if (!launcher?.setDiscordRpcSettings || !discordStatus) return;
@@ -94,12 +183,40 @@ export function LauncherSettingsPage() {
     }
   };
 
+  const handleSaveCustomDir = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!launcher?.setCustomDataDir) return;
+    setSavingCustomDir(true);
+    try {
+      const saved = await launcher.setCustomDataDir(customDirInput.trim() || null);
+      setStorageModalOpen(false);
+      await refreshStorageStats();
+      setNotice({
+        tone: 'ok',
+        text: saved
+          ? `Storage location updated to "${saved}". Restart Veinry to apply.`
+          : 'Storage location reset to default. Restart Veinry to apply.',
+      });
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to update storage folder.',
+      });
+    } finally {
+      setSavingCustomDir(false);
+    }
+  };
+
+  const totalStorageBytes = storageStats
+    ? storageStats.versions_bytes + storageStats.packs_bytes + storageStats.instances_bytes
+    : 0;
+
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <div>
         <h1 className="text-2xl font-black tracking-tight text-main">Settings</h1>
         <p className="mt-1 text-sm text-muted">
-          Manage your Minecraft account, local storage directories, cached Bedrock versions, and Veinry account.
+          Manage your Minecraft account, launcher behavior, storage &amp; cache, Discord activity, and Veinry account.
         </p>
       </div>
 
@@ -151,53 +268,174 @@ export function LauncherSettingsPage() {
         </div>
       </section>
 
-      {/* Storage & Cached Versions */}
+      {/* Launcher Behavior */}
+      <section className="mc-panel">
+        <div className="flex items-center gap-2.5 border-b-2 border-border px-5 py-3.5">
+          <Sliders className="h-4 w-4 text-accent" />
+          <h2 className="text-sm font-extrabold uppercase tracking-wide text-main">
+            Launcher Behavior
+          </h2>
+        </div>
+
+        <div className="grid gap-4 p-5 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <label className="block font-mono text-[11px] font-bold text-muted uppercase">
+              Action on Game Launch
+            </label>
+            <SelectInput
+              ariaLabel="Action on Game Launch"
+              disabled={savingPrefs}
+              value={prefs.on_game_launch}
+              options={[
+                { value: 'keep', label: 'Keep launcher open' },
+                { value: 'minimize', label: 'Minimize to taskbar' },
+                { value: 'hide', label: 'Hide window until exit' },
+              ]}
+              onChange={(val) =>
+                void handleUpdatePrefs(val as OnGameLaunchAction, prefs.startup_page)
+              }
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block font-mono text-[11px] font-bold text-muted uppercase">
+              Startup Page
+            </label>
+            <SelectInput
+              ariaLabel="Startup Page"
+              disabled={savingPrefs}
+              value={prefs.startup_page}
+              options={[
+                { value: '/', label: 'Home' },
+                { value: '/instances', label: 'Instances' },
+                { value: '/discover/addons', label: 'Discover' },
+              ]}
+              onChange={(val) =>
+                void handleUpdatePrefs(prefs.on_game_launch, val as StartupPageRoute)
+              }
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Storage, Cache & Cached Versions */}
       <section className="mc-panel overflow-hidden">
-        <div className="flex items-center justify-between gap-3 border-b-2 border-border px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-border px-5 py-3.5">
           <div className="flex items-center gap-2.5">
             <HardDrive className="h-4 w-4 text-logo-secondary" />
             <h2 className="text-sm font-extrabold uppercase tracking-wide text-main">
-              Storage & Cached Versions
+              Storage &amp; Cache
             </h2>
           </div>
-          <button
-            type="button"
-            disabled={loading || busyVersionAction !== null || !launcher}
-            onClick={() => {
-              if (!launcher) return;
-              setBusyVersionAction('scan');
-              void launcher
-                .scanBedrockVersions()
-                .then(() => refreshLauncher())
-                .finally(() => setBusyVersionAction(null));
-            }}
-            className="mc-btn cursor-pointer px-3 py-1.5 text-xs font-bold"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${busyVersionAction === 'scan' || loading ? 'animate-spin' : ''}`} />
-            <span>Re-scan</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {launcher?.clearUnusedCache && (
+              <button
+                type="button"
+                disabled={busyVersionAction !== null}
+                onClick={() => setClearCacheConfirmOpen(true)}
+                className="mc-btn cursor-pointer px-3 py-1.5 text-xs font-bold text-accent"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Clear Unused Cache</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={loading || busyVersionAction !== null || !launcher}
+              onClick={() => {
+                if (!launcher) return;
+                setBusyVersionAction('scan');
+                void launcher
+                  .scanBedrockVersions()
+                  .then(() => Promise.all([refreshLauncher(), refreshStorageStats()]))
+                  .finally(() => setBusyVersionAction(null));
+              }}
+              className="mc-btn cursor-pointer px-3 py-1.5 text-xs font-bold"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${busyVersionAction === 'scan' || loading ? 'animate-spin' : ''}`}
+              />
+              <span>Re-scan</span>
+            </button>
+          </div>
         </div>
 
         <div className="divide-y divide-border">
+          {/* Disk Breakdown */}
+          {storageStats && (
+            <div className="grid grid-cols-2 gap-3 px-5 py-3.5 sm:grid-cols-4">
+              <div className="mc-slot p-2.5">
+                <div className="font-mono text-[10px] font-bold text-muted uppercase">
+                  Game Versions
+                </div>
+                <div className="mt-0.5 font-mono text-sm font-black text-main">
+                  {formatBytes(storageStats.versions_bytes)}
+                </div>
+              </div>
+              <div className="mc-slot p-2.5">
+                <div className="font-mono text-[10px] font-bold text-muted uppercase">
+                  Instances
+                </div>
+                <div className="mt-0.5 font-mono text-sm font-black text-main">
+                  {formatBytes(storageStats.instances_bytes)}
+                </div>
+              </div>
+              <div className="mc-slot p-2.5">
+                <div className="font-mono text-[10px] font-bold text-muted uppercase">
+                  Pack Library
+                </div>
+                <div className="mt-0.5 font-mono text-sm font-black text-main">
+                  {formatBytes(storageStats.packs_bytes)}
+                </div>
+              </div>
+              <div className="mc-slot p-2.5">
+                <div className="font-mono text-[10px] font-bold text-muted uppercase">
+                  Total Managed
+                </div>
+                <div className="mt-0.5 font-mono text-sm font-black text-accent">
+                  {formatBytes(totalStorageBytes)}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Launcher Data Location */}
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className="font-mono text-[11px] font-bold text-muted uppercase">
-                Launcher Data ({localPacks.length} cached pack{localPacks.length === 1 ? '' : 's'})
+                Launcher Data Location
+                {storageStats?.custom_data_dir ? ' (Custom)' : ''}
               </div>
               <div className="truncate font-mono text-xs text-main">
-                {status?.data_dir ?? '—'}
+                {storageStats?.data_dir ?? status?.data_dir ?? '—'}
               </div>
             </div>
-            {status?.data_dir && launcher && (
-              <button
-                type="button"
-                onClick={() => void launcher.openPathInExplorer(status.data_dir)}
-                className="mc-btn cursor-pointer px-3 py-1.5 text-xs font-bold shrink-0"
-              >
-                <FolderOpen className="h-3.5 w-3.5" />
-                <span>Open</span>
-              </button>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              {launcher?.setCustomDataDir && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomDirInput(storageStats?.custom_data_dir ?? '');
+                    setStorageModalOpen(true);
+                  }}
+                  className="mc-btn cursor-pointer px-3 py-1.5 text-xs font-bold"
+                >
+                  Change Location
+                </button>
+              )}
+              {(storageStats?.data_dir ?? status?.data_dir) && launcher && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void launcher.openPathInExplorer(storageStats?.data_dir ?? status!.data_dir)
+                  }
+                  className="mc-btn cursor-pointer px-3 py-1.5 text-xs font-bold"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  <span>Open</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
@@ -255,7 +493,7 @@ export function LauncherSettingsPage() {
                             void launcher
                               .snapshotBedrockVersion(ver.id)
                               .then(async (snap) => {
-                                await refreshLauncher();
+                                await Promise.all([refreshLauncher(), refreshStorageStats()]);
                                 setNotice({
                                   tone: 'ok',
                                   text: `Cached snapshot for Bedrock ${snap.version}.`,
@@ -450,6 +688,104 @@ export function LauncherSettingsPage() {
         </div>
       </section>
 
+      {/* About & Diagnostics */}
+      <section className="mc-panel overflow-hidden">
+        <div className="flex items-center justify-between gap-3 border-b-2 border-border px-5 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <Info className="h-4 w-4 text-logo-secondary" />
+            <h2 className="text-sm font-extrabold uppercase tracking-wide text-main">
+              About &amp; Diagnostics
+            </h2>
+          </div>
+          {status?.data_dir && launcher && (
+            <button
+              type="button"
+              onClick={() => void launcher.openPathInExplorer(status.data_dir)}
+              className="mc-btn cursor-pointer px-3 py-1.5 text-xs font-bold"
+            >
+              <FolderOpen className="h-3.5 w-3.5" />
+              <span>Open Data &amp; DB Folder</span>
+            </button>
+          )}
+        </div>
+
+        <div className="grid gap-3 p-5 sm:grid-cols-2">
+          <div>
+            <div className="font-mono text-[11px] font-bold text-muted uppercase">
+              Veinry Desktop Version
+            </div>
+            <div className="mt-0.5 font-mono text-sm font-extrabold text-main">
+              v{appInfo?.version ?? '0.1.0'} ({appInfo?.platform ?? capabilities.platform})
+            </div>
+          </div>
+          <div className="min-w-0">
+            <div className="font-mono text-[11px] font-bold text-muted uppercase">
+              SQLite Database
+            </div>
+            <div className="mt-0.5 truncate font-mono text-xs text-muted">
+              {appInfo?.db_path ?? (status?.data_dir ? `${status.data_dir}\\veinry-launcher.db` : '—')}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Change Storage Folder Modal */}
+      {storageModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          onClick={() => setStorageModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Change Storage Location"
+            onClick={(e) => e.stopPropagation()}
+            className="mc-panel max-h-[calc(100vh-2rem)] w-full max-w-md overflow-y-auto p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b-2 border-border pb-3">
+              <h2 className="text-lg font-black text-main">Storage Location</h2>
+              <button
+                type="button"
+                aria-label="Close storage modal"
+                onClick={() => setStorageModalOpen(false)}
+                className="cursor-pointer p-1 text-muted hover:text-main"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleSaveCustomDir(e)} className="space-y-3">
+              <p className="text-xs text-muted">
+                Choose a custom folder for Veinry instances, cached versions, and packs (leave empty to restore the default folder). Restart Veinry after saving.
+              </p>
+              <input
+                type="text"
+                aria-label="Custom storage folder path"
+                value={customDirInput}
+                onChange={(e) => setCustomDirInput(e.target.value)}
+                placeholder={storageStats?.default_data_dir ?? 'D:\\Veinry'}
+                className="mc-input w-full px-3 py-2 font-mono text-xs"
+              />
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setStorageModalOpen(false)}
+                  className="mc-btn cursor-pointer px-4 py-2 text-xs font-bold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingCustomDir}
+                  className="mc-btn-accent cursor-pointer px-4 py-2 text-xs font-extrabold uppercase disabled:opacity-50"
+                >
+                  Save Location
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       <XboxAccountModal open={xboxModalOpen} onClose={() => setXboxModalOpen(false)} />
 
       <ConfirmModal
@@ -471,7 +807,35 @@ export function LauncherSettingsPage() {
             .removeBedrockVersion(targetId)
             .then(async () => {
               setRemoveVersionTarget(null);
-              await refreshLauncher();
+              await Promise.all([refreshLauncher(), refreshStorageStats()]);
+            })
+            .finally(() => setBusyVersionAction(null));
+        }}
+      />
+
+      <ConfirmModal
+        open={clearCacheConfirmOpen}
+        title="Clear Unused Cache"
+        message={
+          storageStats
+            ? `Remove temporary download files and ${storageStats.unused_packs_count} unused pack(s) not attached to any instance?`
+            : 'Remove temporary download files and unused cached packs?'
+        }
+        confirmLabel="Clear Cache"
+        busy={busyVersionAction === 'clear_cache'}
+        onCancel={() => setClearCacheConfirmOpen(false)}
+        onConfirm={() => {
+          if (!launcher?.clearUnusedCache) return;
+          setBusyVersionAction('clear_cache');
+          void launcher
+            .clearUnusedCache()
+            .then(async (res) => {
+              setClearCacheConfirmOpen(false);
+              await Promise.all([refreshLauncher(), refreshStorageStats()]);
+              setNotice({
+                tone: 'ok',
+                text: `Cleared ${res.removed_packs_count} unused pack(s) and freed ${formatBytes(res.freed_bytes)}.`,
+              });
             })
             .finally(() => setBusyVersionAction(null));
         }}

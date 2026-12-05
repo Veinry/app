@@ -1,14 +1,18 @@
 import type {
+  AppInfo,
   BedrockInstallation,
   BedrockVersionCatalog,
+  CacheCleanupResult,
   CreateProfileInput,
   DiscordRpcStatus,
   DownloadBedrockVersionInput,
   DownloadInstallInput,
   LauncherBridge,
+  LauncherPreferences,
   LauncherStatus,
   LaunchProfileResult,
   LocalPack,
+  OnGameLaunchAction,
   PlatformBridge,
   PlatformCapabilities,
   PlatformKind,
@@ -16,6 +20,8 @@ import type {
   ProfileDetail,
   ProfileSummary,
   RegisterVersionInput,
+  StartupPageRoute,
+  StorageStats,
   SyncProfileResult,
   UpdateProfileInput,
   XboxAccount,
@@ -148,6 +154,38 @@ export class TauriLauncherBridge implements LauncherBridge {
     });
   }
 
+  async importLocalPackBytes(
+    fileName: string,
+    bytes: Uint8Array,
+    options?: {
+      projectTypeHint?: string;
+      skinModel?: 'classic' | 'slim';
+      profileId?: string;
+    },
+  ): Promise<LocalPack> {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const headers: Record<string, string> = {
+      'x-file-name': encodeURIComponent(fileName),
+    };
+    if (options?.projectTypeHint) {
+      headers['x-project-type'] = encodeURIComponent(options.projectTypeHint);
+    }
+    if (options?.skinModel) {
+      headers['x-skin-model'] = encodeURIComponent(options.skinModel);
+    }
+    if (options?.profileId) {
+      headers['x-profile-id'] = encodeURIComponent(options.profileId);
+    }
+    try {
+      return await invoke<LocalPack>('import_local_pack_bytes', bytes, { headers });
+    } catch (err) {
+      if (err && typeof err === 'object' && 'message' in err) {
+        throw new Error(String((err as { message: unknown }).message));
+      }
+      throw err instanceof Error ? err : new Error(String(err));
+    }
+  }
+
   addPackToProfile(profileId: string, packId: string): Promise<void> {
     return invokeTauri<void>('add_pack_to_profile', { profileId, packId });
   }
@@ -178,6 +216,40 @@ export class TauriLauncherBridge implements LauncherBridge {
 
   reconnectDiscordRpc(): Promise<DiscordRpcStatus> {
     return invokeTauri<DiscordRpcStatus>('reconnect_discord_rpc');
+  }
+
+  getLauncherPreferences(): Promise<LauncherPreferences> {
+    return invokeTauri<LauncherPreferences>('get_launcher_preferences');
+  }
+
+  setLauncherPreferences(
+    onGameLaunch: OnGameLaunchAction,
+    startupPage: StartupPageRoute,
+  ): Promise<LauncherPreferences> {
+    return invokeTauri<LauncherPreferences>('set_launcher_preferences', {
+      onGameLaunch,
+      startupPage,
+    });
+  }
+
+  getStorageStats(): Promise<StorageStats> {
+    return invokeTauri<StorageStats>('get_storage_stats');
+  }
+
+  clearUnusedCache(): Promise<CacheCleanupResult> {
+    return invokeTauri<CacheCleanupResult>('clear_unused_cache');
+  }
+
+  removeLocalPack(packId: string): Promise<void> {
+    return invokeTauri<void>('remove_local_pack', { packId });
+  }
+
+  setCustomDataDir(customDir: string | null): Promise<string | null> {
+    return invokeTauri<string | null>('set_custom_data_dir', { customDir });
+  }
+
+  getAppInfo(): Promise<AppInfo> {
+    return invokeTauri<AppInfo>('get_app_info');
   }
 }
 

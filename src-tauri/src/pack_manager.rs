@@ -658,11 +658,60 @@ pub fn import_local_pack_file(
         .to_string();
 
     let bytes = std::fs::read(source_path)?;
+    import_local_pack_bytes(
+        db,
+        data_dir,
+        &file_name,
+        &bytes,
+        project_type_hint,
+        None,
+        profile_id,
+    )
+}
+
+pub fn import_local_pack_bytes(
+    db: &LauncherDb,
+    data_dir: &Path,
+    raw_file_name: &str,
+    bytes: &[u8],
+    project_type_hint: Option<&str>,
+    skin_model: Option<&str>,
+    profile_id: Option<&str>,
+) -> Result<LocalPack, LauncherError> {
+    if bytes.is_empty() {
+        return Err(LauncherError::Validation(
+            "Imported pack file is empty".to_string(),
+        ));
+    }
+
+    let file_name = Path::new(raw_file_name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| LauncherError::Validation("Invalid file name".to_string()))?
+        .to_string();
+
+    let lower = file_name.to_ascii_lowercase();
+    let supported = lower.ends_with(".mcpack")
+        || lower.ends_with(".mcaddon")
+        || lower.ends_with(".mcworld")
+        || lower.ends_with(".mcstructure")
+        || lower.ends_with(".png")
+        || lower.ends_with(".zip");
+    if !supported {
+        return Err(LauncherError::Validation(format!(
+            "Unsupported file type \"{file_name}\". Supported: .mcpack, .mcaddon, .mcworld, .mcstructure, .png, .zip"
+        )));
+    }
+
     let file_size = bytes.len() as u64;
-    let sha256 = hex::encode(Sha256::digest(&bytes));
-    let mut manifests = inspect_archive_bytes(&bytes, &file_name)?;
+    let sha256 = hex::encode(Sha256::digest(bytes));
+    let mut manifests = inspect_archive_bytes(bytes, &file_name)?;
 
     let inferred_type = project_type_hint
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned)
         .unwrap_or_else(|| infer_project_type(&file_name, &manifests));
 
@@ -670,7 +719,7 @@ pub fn import_local_pack_file(
     std::fs::create_dir_all(&pack_storage_dir)?;
     let final_path = pack_storage_dir.join(&file_name);
     if !final_path.exists() {
-        std::fs::write(&final_path, &bytes)?;
+        std::fs::write(&final_path, bytes)?;
     }
 
     let (_, generated_manifest) = prepare_library_payload(
@@ -679,12 +728,19 @@ pub fn import_local_pack_file(
         &file_name,
         &inferred_type,
         None,
-        None,
-        &bytes,
+        skin_model,
+        bytes,
         &manifests,
     )?;
     if let Some(gm) = generated_manifest {
         manifests.push(gm);
+    }
+
+    if manifests.is_empty()
+        && let Some(existing) = db.find_pack_by_sha256(&sha256)?
+        && !existing.manifests.is_empty()
+    {
+        manifests = existing.manifests;
     }
 
     let display_name = manifests
@@ -1183,5 +1239,58 @@ mod tests {
         let sync_on = sync_instance_dir_only(&db, &data_dir, &profile.id, &instance_dir).unwrap();
         assert!(sync_on.linked_count >= 2);
         assert!(instance_dir.join("games").join("com.mojang").join("skin_packs").is_dir());
+    }
+
+    #[test]
+    fn imports_external_pack_and_slim_skin_from_raw_bytes() {
+        let temp = tempfile::tempdir().unwrap();
+        let data_dir = temp.path().join("veinry_data");
+        let db = LauncherDb::open_in_memory().unwrap();
+        let profile = db
+            .create_profile("Byte Import", "26.65", None, None, "", "grass")
+            .unwrap();
+
+        let mcpack_bytes = build_test_mcpack(
+            "External Shader",
+            "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "resources",
+            None,
+        );
+        let imported_pack = import_local_pack_bytes(
+            &db,
+            &data_dir,
+            "external-shader.mcpack",
+            &mcpack_bytes,
+            None,
+            None,
+            Some(&profile.id),
+        )
+        .unwrap();
+        assert_eq!(imported_pack.project_type, "resource-packs");
+        assert_eq!(imported_pack.project_name.as_deref(), Some("External Shader"));
+
+        let imported_skin = import_local_pack_bytes(
+            &db,
+            &data_dir,
+            "alex-frost.png",
+            b"\x89PNG\r\n\x1a\nslimskin",
+            None,
+            Some("slim"),
+            Some(&profile.id),
+        )
+        .unwrap();
+        assert_eq!(imported_skin.project_type, "skins");
+        assert_eq!(db.list_profile_packs(&profile.id).unwrap().len(), 2);
+
+        let skins_json = std::fs::read_to_string(
+            data_dir
+                .join("library")
+                .join(&imported_skin.sha256)
+                .join("skin_packs")
+                .join("alex-frost")
+                .join("skins.json"),
+        )
+        .unwrap();
+        assert!(skins_json.contains("geometry.humanoid.customSlim"));
     }
 }

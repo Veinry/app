@@ -306,3 +306,35 @@ pub struct DiscordRpcStatus {
     pub activity_state: String,
     pub detail: Option<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LauncherPreferences {
+    pub on_game_launch: String,
+    pub startup_page: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StorageStats {
+    pub data_dir: String,
+    pub default_data_dir: String,
+    pub custom_data_dir: Option<String>,
+    pub versions_bytes: u64,
+    pub packs_bytes: u64,
+    pub instances_bytes: u64,
+    pub temp_downloads_bytes: u64,
+    pub unused_packs_count: usize,
+    pub unused_packs_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CacheCleanupResult {
+    pub freed_bytes: u64,
+    pub removed_packs_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppInfo {
+    pub version: String,
+    pub platform: String,
+    pub db_path: String,
+}

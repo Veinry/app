@@ -248,6 +248,37 @@ export interface DiscordRpcStatus {
   detail: string | null;
 }
 
+export type OnGameLaunchAction = 'keep' | 'minimize' | 'hide';
+export type StartupPageRoute = '/' | '/instances' | '/discover/addons';
+
+export interface LauncherPreferences {
+  on_game_launch: OnGameLaunchAction;
+  startup_page: StartupPageRoute;
+}
+
+export interface StorageStats {
+  data_dir: string;
+  default_data_dir: string;
+  custom_data_dir: string | null;
+  versions_bytes: number;
+  packs_bytes: number;
+  instances_bytes: number;
+  temp_downloads_bytes: number;
+  unused_packs_count: number;
+  unused_packs_bytes: number;
+}
+
+export interface CacheCleanupResult {
+  freed_bytes: number;
+  removed_packs_count: number;
+}
+
+export interface AppInfo {
+  version: string;
+  platform: string;
+  db_path: string;
+}
+
 export interface LauncherBridge {
   getLauncherStatus(): Promise<LauncherStatus>;
   scanBedrockVersions(): Promise<BedrockInstallation[]>;
@@ -278,6 +309,15 @@ export interface LauncherBridge {
     projectTypeHint?: string,
     profileId?: string,
   ): Promise<LocalPack>;
+  importLocalPackBytes?(
+    fileName: string,
+    bytes: Uint8Array,
+    options?: {
+      projectTypeHint?: string;
+      skinModel?: 'classic' | 'slim';
+      profileId?: string;
+    },
+  ): Promise<LocalPack>;
   addPackToProfile(profileId: string, packId: string): Promise<void>;
   toggleProfilePack(profileId: string, packId: string, enabled: boolean): Promise<void>;
   removePackFromProfile(profileId: string, packId: string): Promise<void>;
@@ -286,6 +326,16 @@ export interface LauncherBridge {
   getDiscordRpcStatus?(): Promise<DiscordRpcStatus>;
   setDiscordRpcSettings?(enabled: boolean, clientId: string | null): Promise<DiscordRpcStatus>;
   reconnectDiscordRpc?(): Promise<DiscordRpcStatus>;
+  getLauncherPreferences?(): Promise<LauncherPreferences>;
+  setLauncherPreferences?(
+    onGameLaunch: OnGameLaunchAction,
+    startupPage: StartupPageRoute,
+  ): Promise<LauncherPreferences>;
+  getStorageStats?(): Promise<StorageStats>;
+  clearUnusedCache?(): Promise<CacheCleanupResult>;
+  removeLocalPack?(packId: string): Promise<void>;
+  setCustomDataDir?(customDir: string | null): Promise<string | null>;
+  getAppInfo?(): Promise<AppInfo>;
 }
 
 export interface PlatformBridge {

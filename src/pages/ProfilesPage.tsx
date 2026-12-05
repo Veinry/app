@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -11,6 +11,7 @@ import {
   Play,
   Plus,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import type { BedrockVersionOption } from '../api/client';
@@ -210,6 +211,12 @@ export function ProfilesPage({
 
   // Library picker modal
   const [libraryModalOpen, setLibraryModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importFiles, setImportFiles] = useState<File[]>([]);
+  const [importPathInput, setImportPathInput] = useState('');
+  const [importSkinModel, setImportSkinModel] = useState<'classic' | 'slim'>('classic');
+  const [dragOverInstance, setDragOverInstance] = useState(false);
+  const importFileInputRef = useRef<HTMLInputElement>(null);
   const [xboxModalOpen, setXboxModalOpen] = useState(false);
 
   // Confirmation modals
@@ -510,11 +517,145 @@ export function ProfilesPage({
     }
   };
 
+  const openImportModal = () => {
+    setImportFiles([]);
+    setImportPathInput('');
+    setImportSkinModel('classic');
+    setImportModalOpen(true);
+  };
+
+  const handleImportExternalPacks = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!launcher || !profileDetail) return;
+    const targetId = profileDetail.profile.id;
+    const targetName = profileDetail.profile.name;
+    const trimmedPath = importPathInput.trim();
+    if (importFiles.length === 0 && !trimmedPath) return;
+
+    setBusyAction('import_pack');
+    try {
+      const importedNames: string[] = [];
+      for (const file of importFiles) {
+        const isPng = file.name.toLowerCase().endsWith('.png');
+        if (launcher.importLocalPackBytes) {
+          const buf = await file.arrayBuffer();
+          const pack = await launcher.importLocalPackBytes(file.name, new Uint8Array(buf), {
+            profileId: targetId,
+            skinModel: isPng ? importSkinModel : undefined,
+          });
+          importedNames.push(pack.project_name || pack.file_name);
+        } else {
+          const pack = await launcher.importLocalPackFile(file.name, undefined, targetId);
+          importedNames.push(pack.project_name || pack.file_name);
+        }
+      }
+      if (trimmedPath) {
+        const pack = await launcher.importLocalPackFile(trimmedPath, undefined, targetId);
+        importedNames.push(pack.project_name || pack.file_name);
+      }
+
+      setImportModalOpen(false);
+      setImportFiles([]);
+      setImportPathInput('');
+      await Promise.all([refreshLauncher(), loadSelectedDetail(targetId)]);
+      setNotice({
+        tone: 'ok',
+        text:
+          importedNames.length === 1
+            ? `Imported "${importedNames[0]}" into "${targetName}".`
+            : `Imported ${importedNames.length} packs into "${targetName}".`,
+      });
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to import external pack.',
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  useEffect(() => {
+    if (
+      !launcher ||
+      !selectedProfileId ||
+      typeof window === 'undefined' ||
+      !('__TAURI_INTERNALS__' in window)
+    ) {
+      return;
+    }
+    let unlisten: (() => void) | null = null;
+    let active = true;
+
+    void import('@tauri-apps/api/webview').then(async ({ getCurrentWebview }) => {
+      const stop = await getCurrentWebview().onDragDropEvent((event) => {
+        if (!active) return;
+        if (event.payload.type === 'enter' || event.payload.type === 'over') {
+          setDragOverInstance(true);
+          return;
+        }
+        if (event.payload.type === 'leave') {
+          setDragOverInstance(false);
+          return;
+        }
+        if (event.payload.type === 'drop') {
+          setDragOverInstance(false);
+          const paths = event.payload.paths.filter((p) =>
+            /\.(mcpack|mcaddon|mcworld|mcstructure|png|zip)$/i.test(p),
+          );
+          if (paths.length === 0) {
+            setNotice({
+              tone: 'err',
+              text: 'Drop a .mcpack, .mcaddon, .mcworld, .mcstructure, or .png file to import it.',
+            });
+            return;
+          }
+          setBusyAction('import_pack');
+          void (async () => {
+            try {
+              const names: string[] = [];
+              for (const p of paths) {
+                const pack = await launcher.importLocalPackFile(p, undefined, selectedProfileId);
+                names.push(pack.project_name || pack.file_name);
+              }
+              await Promise.all([refreshLauncher(), loadSelectedDetail(selectedProfileId)]);
+              setNotice({
+                tone: 'ok',
+                text:
+                  names.length === 1
+                    ? `Imported "${names[0]}" into this instance.`
+                    : `Imported ${names.length} packs into this instance.`,
+              });
+            } catch (err) {
+              setNotice({
+                tone: 'err',
+                text: err instanceof Error ? err.message : 'Failed to import dropped pack.',
+              });
+            } finally {
+              setBusyAction(null);
+            }
+          })();
+        }
+      });
+      if (!active) {
+        stop();
+      } else {
+        unlisten = stop;
+      }
+    });
+
+    return () => {
+      active = false;
+      setDragOverInstance(false);
+      if (unlisten) unlisten();
+    };
+  }, [launcher, loadSelectedDetail, refreshLauncher, selectedProfileId, setNotice]);
+
   const installedPackIds = new Set((profileDetail?.packs ?? []).map((entry) => entry.pack.id));
   const selectedSummary =
     profiles.find((p) => p.id === selectedProfileId) ?? profileDetail?.profile ?? null;
   const detailMatchesSelected = Boolean(
-    profileDetail && selectedSummary && profileDetail.profile.id === selectedSummary.id,
+    profileDetail?.profile && selectedSummary && profileDetail.profile.id === selectedSummary.id,
   );
 
   return (
@@ -814,12 +955,25 @@ export function ProfilesPage({
 
               {/* Installed Content List */}
               {detailMatchesSelected && profileDetail && (
-              <div className="mc-panel">
+              <div
+                className={`mc-panel transition ${
+                  dragOverInstance ? 'border-accent ring-2 ring-accent/40' : ''
+                }`}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-border px-5 py-3.5">
                   <h3 className="text-sm font-extrabold uppercase tracking-wide text-main">
                     Installed Content ({profileDetail.packs.length})
                   </h3>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={openImportModal}
+                      className="mc-btn cursor-pointer px-3 py-1.5 text-xs font-bold text-main"
+                    >
+                      <Upload className="h-3.5 w-3.5 text-accent" />
+                      <span>Import Pack</span>
+                    </button>
                     {localPacks.length > 0 && (
                       <button
                         type="button"
@@ -845,7 +999,10 @@ export function ProfilesPage({
                     <Package className="mx-auto h-7 w-7 text-muted" />
                     <p className="text-sm font-bold text-main">No content installed</p>
                     <p className="text-xs text-muted">
-                      Browse Discover and click <strong className="text-accent">Install</strong>.
+                      Browse Discover and click <strong className="text-accent">Install</strong>, or click{' '}
+                      <strong className="text-main">Import Pack</strong> / drag &amp; drop a{' '}
+                      <code>.mcpack</code>, <code>.mcaddon</code>, <code>.mcworld</code>, or{' '}
+                      <code>.png</code> file here.
                     </p>
                   </div>
                 ) : (
@@ -1086,6 +1243,149 @@ export function ProfilesPage({
                 );
               })}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* IMPORT EXTERNAL PACK MODAL */}
+      {importModalOpen && profileDetail && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          onClick={() => setImportModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Import External Pack"
+            onClick={(e) => e.stopPropagation()}
+            className="mc-panel max-h-[calc(100vh-2rem)] w-full max-w-md overflow-y-auto p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b-2 border-border pb-3">
+              <div className="flex items-center gap-2">
+                <Upload className="h-5 w-5 text-accent" />
+                <h2 className="text-lg font-black text-main">Import Pack</h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close import modal"
+                onClick={() => setImportModalOpen(false)}
+                className="cursor-pointer p-1 text-muted hover:text-main"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleImportExternalPacks(e)} className="space-y-4">
+              <p className="text-xs text-muted">
+                Import packs from outside Veinry directly into{' '}
+                <strong className="text-main">{profileDetail.profile.name}</strong>. Veinry will cache, detect UUID conflicts, and sync them to <code>com.mojang</code>.
+              </p>
+
+              <div className="space-y-2">
+                <label className="block font-mono text-[11px] font-bold text-muted uppercase">
+                  Choose File(s)
+                </label>
+                <input
+                  ref={importFileInputRef}
+                  type="file"
+                  multiple
+                  aria-label="Select pack files"
+                  accept=".mcpack,.mcaddon,.mcworld,.mcstructure,.png,.zip"
+                  onChange={(e) => {
+                    const list = e.target.files ? Array.from(e.target.files) : [];
+                    setImportFiles(list);
+                  }}
+                  className="hidden"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => importFileInputRef.current?.click()}
+                    className="mc-btn cursor-pointer px-3.5 py-2 text-xs font-bold text-accent"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                    <span>Browse File(s)</span>
+                  </button>
+                  {importFiles.length > 0 && (
+                    <span className="font-mono text-xs text-main">
+                      {importFiles.length === 1
+                        ? importFiles[0].name
+                        : `${importFiles.length} files selected`}
+                    </span>
+                  )}
+                </div>
+                <p className="font-mono text-[10px] text-muted">
+                  Supports .mcpack, .mcaddon, .mcworld, .mcstructure, .png (skin), .zip
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block font-mono text-[11px] font-bold text-muted uppercase">
+                  Or Enter File Path
+                </label>
+                <input
+                  type="text"
+                  aria-label="External pack file path"
+                  value={importPathInput}
+                  onChange={(e) => setImportPathInput(e.target.value)}
+                  placeholder="C:\Users\You\Downloads\custom-addon.mcaddon"
+                  className="mc-input w-full px-3 py-2 font-mono text-xs"
+                />
+              </div>
+
+              {(importFiles.some((f) => f.name.toLowerCase().endsWith('.png')) ||
+                importPathInput.trim().toLowerCase().endsWith('.png')) && (
+                <div className="space-y-1.5">
+                  <span className="block font-mono text-[11px] font-bold text-muted uppercase">
+                    PNG Skin Model
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setImportSkinModel('classic')}
+                      className={`cursor-pointer rounded-xs border-2 px-3 py-2 text-xs font-bold transition ${
+                        importSkinModel === 'classic'
+                          ? 'border-accent bg-accent/15 text-accent'
+                          : 'border-border bg-icon-bg text-muted hover:text-main'
+                      }`}
+                    >
+                      Classic (Steve)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImportSkinModel('slim')}
+                      className={`cursor-pointer rounded-xs border-2 px-3 py-2 text-xs font-bold transition ${
+                        importSkinModel === 'slim'
+                          ? 'border-accent bg-accent/15 text-accent'
+                          : 'border-border bg-icon-bg text-muted hover:text-main'
+                      }`}
+                    >
+                      Slim (Alex)
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setImportModalOpen(false)}
+                  className="mc-btn cursor-pointer px-4 py-2 text-xs font-bold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    busyAction === 'import_pack' ||
+                    (importFiles.length === 0 && !importPathInput.trim())
+                  }
+                  className="mc-btn-accent cursor-pointer px-4 py-2 text-xs font-extrabold uppercase disabled:opacity-50"
+                >
+                  {busyAction === 'import_pack' ? 'Importing...' : 'Import & Sync'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
