@@ -22,4 +22,24 @@ fn detects_local_bedrock_runtime_and_xbox_folders_cleanly() {
     for a in &accounts {
         println!("DETECTED_XBOX: xuid={} gamertag={}", a.xuid, a.gamertag);
     }
+
+    #[cfg(target_os = "windows")]
+    {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let dirs = bedrock::ensure_windows_vclibs_for_install_dir(tmp.path());
+        if !dirs.is_empty() {
+            for dll in [
+                "vccorlib140_app.dll",
+                "vcruntime140_1_app.dll",
+                "msvcp140_app.dll",
+                "vcruntime140_app.dll",
+            ] {
+                assert!(
+                    tmp.path().join(dll).is_file(),
+                    "Expected VCLibs DLL {} to be copied into isolated runtime dir",
+                    dll
+                );
+            }
+        }
+    }
 }

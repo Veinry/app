@@ -136,13 +136,18 @@ function createMockLauncherBridge(): LauncherBridge {
       xbox_client_id_configured: Boolean(xboxClientId),
     })),
     scanBedrockVersions: vi.fn(async () => versions),
+    getBedrockVersionCatalog: vi.fn(async () => ({
+      release: ['26.65', '1.21.132', '1.21.120'],
+      preview: ['26.65.24', '1.21.132.22', '1.21.120.20'],
+      source: 'mc-w10-versiondb',
+    })),
     registerBedrockVersion: vi.fn(async (input) => {
       const created: BedrockInstallation = {
         id: `custom-${versions.length + 1}`,
         version: input.version,
         raw_version: input.version,
         label: input.label || `Minecraft Bedrock ${input.version} (Custom)`,
-        runtime_kind: input.runtime_kind,
+        runtime_kind: input.runtime_kind ?? (input.is_preview ? 'preview' : 'gdk'),
         install_dir: input.install_dir,
         executable_path: input.executable_path ?? null,
         com_mojang_dir: input.com_mojang_dir ?? null,
@@ -398,6 +403,24 @@ describe('Veinry Desktop Launcher (Profiles, Multi-Version, Xbox Auth, Install-t
     expect(within(launcherNav).queryByRole('link', { name: 'Get App' })).not.toBeInTheDocument();
     expect(within(launcherNav).queryByRole('link', { name: 'Tooling' })).not.toBeInTheDocument();
 
+    // Instances workspace has NO Versions/Library tabs anymore (unified flow)
+    expect(screen.queryByRole('button', { name: /Versions \(/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Library \(/i })).not.toBeInTheDocument();
+
+    // Open Add from Library modal cleanly
+    fireEvent.click(await screen.findByRole('button', { name: 'Add from Library' }));
+    const libDialog = screen.getByRole('dialog', { name: 'Add from Library' });
+    expect(within(libDialog).getByText('Frost HUD')).toBeInTheDocument();
+    fireEvent.click(within(libDialog).getByRole('button', { name: 'Close library picker' }));
+
+    // Toggle pack enabled/disabled via switch element
+    const packToggle = screen.getByRole('switch', { name: 'Toggle Frost HUD' });
+    expect(packToggle).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(packToggle);
+    await waitFor(() => {
+      expect(launcher.toggleProfilePack).toHaveBeenCalledWith('prof-1', 'pack-1', false);
+    });
+
     // Launch existing instance from Instances workspace
     fireEvent.click(screen.getByRole('button', { name: 'Play Bedrock' }));
     await waitFor(() => {
@@ -405,25 +428,80 @@ describe('Veinry Desktop Launcher (Profiles, Multi-Version, Xbox Auth, Install-t
       expect(screen.getByText(/Launched Bedrock 26\.65/i)).toBeInTheDocument();
     });
 
-    // Create a new multi-version instance
+    // Create a new multi-version instance: toggling Preview switches to genuine Preview builds (e.g. 26.65.24, 1.21.120.20)
     fireEvent.click(screen.getByRole('button', { name: /New Instance/i }));
-    const dialog = screen.getByRole('dialog', { name: 'Create Bedrock Profile' });
+    const dialog = screen.getByRole('dialog', { name: 'Create Bedrock Instance' });
+    await waitFor(() => {
+      expect(launcher.getBedrockVersionCatalog).toHaveBeenCalled();
+    });
     fireEvent.change(within(dialog).getByPlaceholderText('Survival Frost'), {
       target: { value: 'Legacy 1.21 Realm' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create Profile' }));
+
+    const releaseBtn = within(dialog).getByRole('button', { name: 'Release' });
+    const previewBtn = within(dialog).getByRole('button', { name: 'Preview' });
+    expect(releaseBtn).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(previewBtn);
+    expect(previewBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(releaseBtn).toHaveAttribute('aria-pressed', 'false');
+
+    const verSelectBtn = within(dialog).getByRole('button', { name: 'Target Bedrock version' });
+    expect(verSelectBtn).toHaveTextContent('26.65.24 Preview');
+    fireEvent.click(verSelectBtn);
+    const verListbox = within(dialog).getByRole('listbox', { name: 'Target Bedrock version' });
+    const opt121 = await within(verListbox).findByRole('option', { name: /1\.21\.120\.20 Preview/ });
+    fireEvent.click(opt121);
+    expect(verSelectBtn).toHaveTextContent('1.21.120.20 Preview');
+    expect(
+      within(dialog).getByText(/Will download Minecraft Preview 1\.21\.120\.20 automatically/i),
+    ).toBeInTheDocument();
+
+    const grassBtn = within(dialog).getByRole('button', { name: 'Grass Block' });
+    const amethystBtn = within(dialog).getByRole('button', { name: 'Amethyst Block' });
+    expect(grassBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(amethystBtn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(amethystBtn);
+    expect(amethystBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(grassBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(amethystBtn.className).toContain('mc-slot-selected');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
 
     await waitFor(() => {
-      expect(launcher.createProfile).toHaveBeenCalled();
+      expect(launcher.createProfile).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Legacy 1.21 Realm',
+          bedrock_version: '1.21.120.20',
+          version_id: null,
+          icon_color: 'amethyst',
+        }),
+      );
+      expect(launcher.downloadBedrockVersion).toHaveBeenCalledWith({
+        version: '1.21.120.20',
+        channel: 'preview',
+      });
+      expect(launcher.updateProfile).toHaveBeenCalledWith('prof-2', { version_id: 'dl-1.21.120.20' });
       expect(screen.getAllByText('Legacy 1.21 Realm').length).toBeGreaterThan(0);
+      expect(
+        screen.getByText(/Instance "Legacy 1\.21 Realm" \(1\.21\.120\.20\) is ready to play\./i),
+      ).toBeInTheDocument();
     });
 
-    // Switch to Versions tab inside Instances and snapshot active GDK build
-    fireEvent.click(screen.getByRole('button', { name: /Versions \(1\)/i }));
-    expect(screen.getByText('Minecraft Bedrock 26.65 (GDK)')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Snapshot Version' }));
+    // Selected instance in the left list has distinct visual selection state vs unselected instances
+    const legacyBtn = screen.getByRole('button', { name: /^Legacy 1\.21 Realm/i });
+    const defaultBtn = screen.getByRole('button', { name: /^Default Bedrock/i });
+    expect(legacyBtn).toHaveAttribute('aria-current', 'true');
+    expect(defaultBtn).not.toHaveAttribute('aria-current');
+    expect(legacyBtn.closest('[data-selected]')?.className).toContain('mc-panel-selected');
+    expect(defaultBtn.closest('[data-selected]')?.className).toContain('mc-panel-muted');
+
+    // Deleting an instance opens confirmation modal first before deleting
+    fireEvent.click(screen.getByRole('button', { name: 'Delete instance' }));
+    const delDialog = screen.getByRole('dialog', { name: 'Delete Instance' });
+    expect(launcher.deleteProfile).not.toHaveBeenCalled();
+    fireEvent.click(within(delDialog).getByRole('button', { name: 'Delete Instance' }));
     await waitFor(() => {
-      expect(launcher.snapshotBedrockVersion).toHaveBeenCalledWith('sys-gdk-26.65');
+      expect(launcher.deleteProfile).toHaveBeenCalledWith('prof-2');
     });
 
     // Click "Playing as" card in sidebar to open simplified Microsoft / Xbox account modal and trigger Device Code flow
@@ -483,13 +561,17 @@ describe('Veinry Desktop Launcher (Profiles, Multi-Version, Xbox Auth, Install-t
     expect(screen.getByRole('button', { name: 'Play Default Bedrock' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Play Instance Five' })).not.toBeInTheDocument();
 
-    // Navigate to Settings via left sidebar -> renders clean Settings without "Tauri v2" badge
+    // Navigate to Settings via left sidebar -> renders clean Settings with Cached Versions & Snapshot action (without "Tauri v2" badge)
     const launcherNav = screen.getByRole('navigation', { name: 'Primary Navigation' });
     fireEvent.click(within(launcherNav).getByRole('link', { name: 'Settings' }));
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.queryByText(/Tauri v2/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Switch / Manage' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Manage Versions' })).toBeInTheDocument();
+    expect(screen.getByText('Minecraft Bedrock 26.65 (GDK)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Snapshot Version' }));
+    await waitFor(() => {
+      expect(launcher.snapshotBedrockVersion).toHaveBeenCalledWith('sys-gdk-26.65');
+    });
   });
 
   it('installs a project version directly into a desktop profile with SHA-256 verification from ProjectPage', async () => {
@@ -560,9 +642,14 @@ describe('Veinry Desktop Launcher (Profiles, Multi-Version, Xbox Auth, Install-t
       expect(screen.getByRole('heading', { name: 'Frost Core' })).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Download' })[0]);
+    // No browser Download button/link exists in Launcher mode; replaced with Install
+    expect(screen.queryByRole('button', { name: 'Download' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Download' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Install' })[0]);
     const modal = await screen.findByRole('dialog');
-    const installBtn = await within(modal).findByRole('button', { name: 'Install to Profile' });
+    expect(within(modal).queryByRole('link', { name: /Download/i })).not.toBeInTheDocument();
+    const installBtn = await within(modal).findByRole('button', { name: 'Install to Instance' });
     fireEvent.click(installBtn);
 
     await waitFor(() => {
@@ -575,6 +662,92 @@ describe('Veinry Desktop Launcher (Profiles, Multi-Version, Xbox Auth, Install-t
       );
       expect(
         within(modal).getByText(/Verified SHA-256 & installed 2\.0\.0 into "Default Bedrock"/i),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('installs PNG skins via Veinry skin-pack packaging with Classic/Slim geometry selection', async () => {
+    const launcher = createMockLauncherBridge();
+    const bridge = new TauriPlatformBridge('windows', launcher);
+    window.history.replaceState(null, '', '/skins/frost-knight');
+
+    const mockSkin: ProjectDetail = {
+      id: 'proj-skin',
+      project_type: 'skins',
+      slug: 'frost-knight',
+      name: 'Frost Knight',
+      summary: 'Nordic Bedrock skin',
+      description: '',
+      icon_url: null,
+      status: 'published',
+      visibility: 'public',
+      environment: 'client_only',
+      license_id: 'CC-BY-4.0',
+      license_url: null,
+      issues_url: null,
+      source_url: null,
+      wiki_url: null,
+      discord_url: null,
+      custom_links: [],
+      categories: ['fantasy'],
+      total_downloads: 50,
+      total_follows: 5,
+      is_following: false,
+      can_edit: false,
+      owner: {
+        owner_type: 'user',
+        id: 'u1',
+        slug: 'nord_builder',
+        name: 'nord_builder',
+        avatar_url: null,
+      },
+      gallery: [],
+      versions: [
+        {
+          id: 'ver-skin-1',
+          version_number: '1.0.0',
+          channel: 'release',
+          changelog: '',
+          game_versions: [],
+          file_name: 'frost-knight.png',
+          file_url: 'https://cdn.veinry.com/packs/frost-knight.png',
+          file_size: 1024,
+          sha256: 'abcd1234',
+          downloads: 50,
+          manifest_json: { width: 64, height: 64 },
+          dependencies: [],
+          created_at: '2026-12-05T00:00:00Z',
+        },
+      ],
+      created_at: '2026-12-05T00:00:00Z',
+      updated_at: '2026-12-05T00:00:00Z',
+    };
+
+    render(<App bridge={bridge} projectRouteFetcher={async () => mockSkin} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Frost Knight' })).toBeInTheDocument();
+    });
+
+    expect(screen.queryByRole('link', { name: 'Download' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Slim' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Install' })[0]);
+
+    const modal = await screen.findByRole('dialog');
+    const installBtn = await within(modal).findByRole('button', { name: 'Install to Instance' });
+    fireEvent.click(installBtn);
+
+    await waitFor(() => {
+      expect(launcher.downloadAndInstallPack).toHaveBeenCalledWith(
+        expect.objectContaining({
+          profile_id: 'prof-1',
+          file_name: 'frost-knight.png',
+          project_type: 'skins',
+          skin_model: 'slim',
+        }),
+      );
+      expect(
+        within(modal).getByText(/packaged Frost Knight \(slim\) as a Bedrock skin pack/i),
       ).toBeInTheDocument();
     });
   });
