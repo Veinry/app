@@ -21,9 +21,15 @@ import { VeinryLogo } from './VeinryLogo';
 import { XboxAccountModal } from './XboxAccountModal';
 
 export function LauncherShell({ children }: { children: ReactNode }) {
-  const { bridge } = usePlatform();
+  const { bridge, capabilities } = usePlatform();
   const { status: authStatus, user, logout } = useAuth();
-  const { activeXboxAccount, provisioningInstances, notice, setNotice } = useLauncher();
+  const {
+    activeXboxAccount,
+    linuxEngineStatus,
+    provisioningInstances,
+    notice,
+    setNotice,
+  } = useLauncher();
   const { pathname, navigate } = useRouter();
 
   const [xboxModalOpen, setXboxModalOpen] = useState(false);
@@ -111,6 +117,9 @@ export function LauncherShell({ children }: { children: ReactNode }) {
   };
 
   const isXboxLoggedIn = Boolean(activeXboxAccount && activeXboxAccount.has_oauth_session);
+  const hasLinuxStore =
+    capabilities.platform === 'linux' && Boolean(linuxEngineStatus?.xodus_authenticated);
+  const hasAnyMcAuth = isXboxLoggedIn || hasLinuxStore;
 
   return (
     <div className="mc-grid-backdrop flex min-h-screen overflow-x-clip text-main md:h-screen md:overflow-hidden">
@@ -155,17 +164,17 @@ export function LauncherShell({ children }: { children: ReactNode }) {
             aria-label="Playing as Minecraft account"
             onClick={() => setXboxModalOpen(true)}
             className={`mc-panel-muted flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left transition ${
-              isXboxLoggedIn
+              hasAnyMcAuth
                 ? 'hover:border-accent/60'
                 : 'border-status-exp/50 hover:border-accent'
             }`}
           >
             <div
               className={`mc-slot flex h-8 w-8 shrink-0 items-center justify-center ${
-                isXboxLoggedIn ? 'text-status-ok' : 'text-status-exp'
+                hasAnyMcAuth ? 'text-status-ok' : 'text-status-exp'
               }`}
             >
-              {isXboxLoggedIn ? (
+              {hasAnyMcAuth ? (
                 <Gamepad2 className="h-4 w-4" />
               ) : (
                 <UserCheck className="h-4 w-4" />
@@ -173,12 +182,18 @@ export function LauncherShell({ children }: { children: ReactNode }) {
             </div>
             <div className="min-w-0 flex-1">
               <div className="font-mono text-[10px] font-bold text-muted uppercase">
-                {isXboxLoggedIn ? 'Playing as' : 'Minecraft Account'}
+                {isXboxLoggedIn
+                  ? 'Playing as'
+                  : hasLinuxStore
+                    ? 'Store Linked'
+                    : 'Minecraft Account'}
               </div>
               <div className="truncate text-xs font-extrabold text-main">
                 {isXboxLoggedIn && activeXboxAccount
                   ? activeXboxAccount.gamertag
-                  : 'Sign in required'}
+                  : hasLinuxStore
+                    ? 'Microsoft Store (Xodus)'
+                    : 'Sign in required'}
               </div>
             </div>
           </button>

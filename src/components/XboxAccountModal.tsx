@@ -11,13 +11,14 @@ export function XboxAccountModal({
   open: boolean;
   onClose: () => void;
 }) {
-  const { bridge } = usePlatform();
+  const { bridge, capabilities } = usePlatform();
   const launcher = bridge.launcher;
-  const { xboxAccounts, refreshLauncher, setNotice } = useLauncher();
+  const { xboxAccounts, linuxEngineStatus, refreshLauncher, setNotice } = useLauncher();
 
   const [clientId, setClientId] = useState('');
   const [showClientIdConfig, setShowClientIdConfig] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [xodusBusy, setXodusBusy] = useState(false);
   const [deviceCodeSession, setDeviceCodeSession] = useState<XboxDeviceCodeSession | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -120,8 +121,75 @@ export function XboxAccountModal({
         </div>
 
         <p className="text-xs text-muted">
-          Sign in with a Microsoft account that owns Minecraft for Windows.
+          {capabilities.platform === 'linux'
+            ? 'Sign in with a Microsoft account that owns Minecraft for Windows.'
+            : 'Sign in with a Microsoft account that owns Minecraft for Windows.'}
         </p>
+
+        {capabilities.platform === 'linux' && launcher.startXodusLogin && (
+          <div className="mc-slot p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-mono text-[11px] font-bold text-main uppercase">
+                Microsoft Store (WineGDK / Xodus)
+              </div>
+              <span
+                className={`font-mono text-[11px] font-bold ${
+                  linuxEngineStatus?.xodus_authenticated
+                    ? 'text-status-ok'
+                    : 'text-logo-secondary'
+                }`}
+              >
+                {linuxEngineStatus?.xodus_authenticated ? 'Signed In' : 'Sign-In Required'}
+              </span>
+            </div>
+            <p className="text-[11px] text-muted">
+              Used on Linux to download and decrypt Minecraft Bedrock (.msixvc) builds.
+            </p>
+            <button
+              type="button"
+              disabled={xodusBusy || !linuxEngineStatus?.xodus_installed}
+              onClick={() => {
+                setXodusBusy(true);
+                setStatusMessage(null);
+                void launcher
+                  .startXodusLogin?.()
+                  .then(async () => {
+                    await refreshLauncher();
+                    setNotice({
+                      tone: 'ok',
+                      text: 'Microsoft Store (Xodus) account linked for Linux downloads and launch.',
+                    });
+                  })
+                  .catch((err) => {
+                    setStatusMessage(
+                      err instanceof Error ? err.message : 'Xodus Store sign-in failed.',
+                    );
+                  })
+                  .finally(() => setXodusBusy(false));
+              }}
+              className="mc-btn-accent w-full cursor-pointer py-2 text-xs font-extrabold uppercase disabled:opacity-50"
+            >
+              {xodusBusy
+                ? 'Waiting for Store Sign-In...'
+                : !linuxEngineStatus?.xodus_installed
+                  ? 'Install Linux Engine in Settings First'
+                  : linuxEngineStatus.xodus_authenticated
+                    ? 'Re-link Store Account (Xodus)'
+                    : 'Sign In Microsoft Store (Xodus)'}
+            </button>
+          </div>
+        )}
+
+        {capabilities.platform === 'linux' && (
+          <div className="border-t border-border pt-3">
+            <div className="font-mono text-[11px] font-bold text-muted uppercase">
+              Xbox Live Profile (Optional)
+            </div>
+            <p className="mt-0.5 text-[11px] text-muted">
+              Optional on WineGDK — displays your Gamertag in the sidebar or supports mcpelauncher.
+            </p>
+          </div>
+        )}
 
         {signedInAccounts.length > 0 && (
           <div className="space-y-2">

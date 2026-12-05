@@ -928,7 +928,9 @@ describe('Veinry Desktop Launcher (Profiles, Multi-Version, Xbox Auth, Install-t
     vi.mocked(launcher.getLauncherStatus).mockResolvedValue({
       ...baseStatus,
       detected_versions: [linuxVersion],
+      active_xbox_account: null,
     });
+    vi.mocked(launcher.listXboxAccounts).mockResolvedValue([]);
     vi.mocked(launcher.getProfileDetail).mockResolvedValue({
       profile: (await launcher.listProfiles())[0],
       packs: [],
@@ -940,6 +942,32 @@ describe('Veinry Desktop Launcher (Profiles, Multi-Version, Xbox Auth, Install-t
       },
       target_version: linuxVersion,
       target_com_mojang: linuxVersion.com_mojang_dir,
+    });
+
+    let engineReady = false;
+    let xodusAuthed = false;
+    vi.mocked(launcher.getLinuxEngineStatus!).mockImplementation(async () => ({
+      supported: true,
+      ready: engineReady,
+      engine_dir: '/home/test/.local/share/Veinry/linux-engine',
+      winegdk_installed: engineReady,
+      winegdk_rev: 'wow64-archs-native29',
+      xodus_installed: engineReady,
+      xodus_rev: '64d39eb87a56-p15',
+      xodus_authenticated: xodusAuthed,
+      gdk_deps_installed: engineReady,
+      prefix_dir: '/home/test/.local/share/Veinry/linux-engine/compatdata/pfx',
+      com_mojang_dir:
+        '/home/test/.local/share/Veinry/linux-engine/compatdata/pfx/drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/Users/Shared/games/com.mojang',
+      missing_components: engineReady ? [] : ['winegdk', 'xodus', 'gdk_deps', 'wine_prefix'],
+    }));
+    vi.mocked(launcher.setupLinuxEngine!).mockImplementation(async () => {
+      engineReady = true;
+      return launcher.getLinuxEngineStatus!();
+    });
+    vi.mocked(launcher.startXodusLogin!).mockImplementation(async () => {
+      xodusAuthed = true;
+      return launcher.getLinuxEngineStatus!();
     });
 
     const bridge = new TauriPlatformBridge('linux', launcher);
@@ -958,11 +986,16 @@ describe('Veinry Desktop Launcher (Profiles, Multi-Version, Xbox Auth, Install-t
       expect(screen.getByText('Engine Ready')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sign In Microsoft Store (Xodus)' }));
+    // Unified Microsoft Account modal handles both Xodus Store sign-in and optional Xbox Live
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Microsoft' }));
+    const accountDialog = screen.getByRole('dialog', { name: 'Minecraft and Xbox Live Account' });
+    fireEvent.click(within(accountDialog).getByRole('button', { name: 'Sign In Microsoft Store (Xodus)' }));
     await waitFor(() => {
       expect(launcher.startXodusLogin).toHaveBeenCalled();
-      expect(screen.getByText('Signed In')).toBeInTheDocument();
+      expect(within(accountDialog).getByText('Signed In')).toBeInTheDocument();
     });
+    fireEvent.click(within(accountDialog).getByRole('button', { name: 'Close modal' }));
+    expect(screen.getByText('Store Linked')).toBeInTheDocument();
 
     const launcherNav = screen.getByRole('navigation', { name: 'Primary Navigation' });
     fireEvent.click(within(launcherNav).getByRole('link', { name: 'Instances' }));

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   Activity,
-  CheckCircle2,
   Cpu,
   Download,
   ExternalLink,
@@ -63,6 +62,7 @@ export function LauncherSettingsPage() {
   const {
     status,
     activeXboxAccount,
+    linuxEngineStatus,
     versions,
     refreshLauncher,
     setNotice,
@@ -97,11 +97,15 @@ export function LauncherSettingsPage() {
   const [discordSaving, setDiscordSaving] = useState(false);
 
   // Linux WineGDK Engine
-  const [linuxEngine, setLinuxEngine] = useState<LinuxEngineStatus | null>(null);
-  const [linuxEngineBusy, setLinuxEngineBusy] = useState<'setup' | 'login' | null>(null);
+  const [linuxEngineOverride, setLinuxEngineOverride] = useState<LinuxEngineStatus | null>(null);
+  const [linuxEngineBusy, setLinuxEngineBusy] = useState<'setup' | null>(null);
   const [linuxEngineProgress, setLinuxEngineProgress] = useState<LinuxEngineProgress | null>(null);
 
+  const linuxEngine = linuxEngineOverride ?? linuxEngineStatus;
   const isXboxLoggedIn = Boolean(activeXboxAccount && activeXboxAccount.has_oauth_session);
+  const hasLinuxStore =
+    capabilities.platform === 'linux' && Boolean(linuxEngine?.xodus_authenticated);
+  const hasAnyMcAuth = isXboxLoggedIn || hasLinuxStore;
   const launcher = bridge.launcher;
 
   const refreshStorageStats = useCallback(async () => {
@@ -154,7 +158,7 @@ export function LauncherSettingsPage() {
       void launcher
         .getLinuxEngineStatus()
         .then((st) => {
-          if (active) setLinuxEngine(st);
+          if (active) setLinuxEngineOverride(st);
         })
         .catch(() => {});
     }
@@ -277,23 +281,33 @@ export function LauncherSettingsPage() {
             onClick={() => setXboxModalOpen(true)}
             className="mc-btn-accent cursor-pointer px-3.5 py-1.5 text-xs font-extrabold uppercase"
           >
-            {isXboxLoggedIn ? 'Switch / Manage' : 'Sign in with Microsoft'}
+            {hasAnyMcAuth ? 'Switch / Manage' : 'Sign in with Microsoft'}
           </button>
         </div>
 
-        <div className="p-5">
-          {isXboxLoggedIn && activeXboxAccount ? (
+        <div className="p-5 space-y-3">
+          {hasAnyMcAuth ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <div className="text-base font-extrabold text-main">
-                  {activeXboxAccount.gamertag}
+                  {isXboxLoggedIn && activeXboxAccount
+                    ? activeXboxAccount.gamertag
+                    : 'Microsoft Store (Xodus)'}
                 </div>
                 <div className="font-mono text-xs text-muted">
-                  XUID {activeXboxAccount.xuid}
+                  {isXboxLoggedIn && activeXboxAccount
+                    ? `XUID ${activeXboxAccount.xuid}${
+                        hasLinuxStore ? ' • Microsoft Store (Xodus) Linked' : ''
+                      }`
+                    : 'Microsoft Store license linked for WineGDK downloads & launch'}
                 </div>
               </div>
               <span className="mc-slot px-2.5 py-1 font-mono text-xs font-bold text-status-ok">
-                {activeXboxAccount.owns_minecraft ? 'Minecraft Owned' : 'Xbox Live Connected'}
+                {hasLinuxStore
+                  ? 'Store Linked'
+                  : activeXboxAccount?.owns_minecraft
+                    ? 'Minecraft Owned'
+                    : 'Xbox Live Connected'}
               </span>
             </div>
           ) : (
@@ -301,7 +315,7 @@ export function LauncherSettingsPage() {
               <span className="text-sm text-muted">
                 {capabilities.platform === 'windows'
                   ? 'On Windows, Microsoft Store & Gaming Services verify your license on launch. Sign in to download specific versions or sync Xbox Live.'
-                  : 'Not signed in. Required on Linux to verify ownership and launch instances.'}
+                  : 'Not signed in. Sign in with your Microsoft account (Xodus Store for WineGDK, or Xbox Live) to download and launch.'}
               </span>
               <span className="mc-slot px-2.5 py-1 font-mono text-xs font-bold text-logo-secondary">
                 {capabilities.platform === 'windows' ? 'Store Managed' : 'Sign in required'}
@@ -390,11 +404,11 @@ export function LauncherSettingsPage() {
           <div className="space-y-4 p-5">
             <p className="text-xs text-muted">
               Runs official Windows GDK Bedrock builds natively on Linux via WineGDK and Xodus
-              MSIXVC decryption (requires a Microsoft account that owns Minecraft for Windows).
+              MSIXVC decryption. Sign in above under Minecraft Account once setup completes.
             </p>
 
             {linuxEngine && (
-              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-2.5 sm:grid-cols-3">
                 <div className="mc-slot p-2.5 space-y-1">
                   <div className="font-mono text-[10px] font-bold text-muted uppercase">
                     WineGDK
@@ -433,19 +447,6 @@ export function LauncherSettingsPage() {
                     {linuxEngine.gdk_deps_installed ? 'Verified' : 'Missing'}
                   </div>
                 </div>
-
-                <div className="mc-slot p-2.5 space-y-1">
-                  <div className="font-mono text-[10px] font-bold text-muted uppercase">
-                    Microsoft Store (Xodus)
-                  </div>
-                  <div
-                    className={`font-mono text-xs font-extrabold ${
-                      linuxEngine.xodus_authenticated ? 'text-status-ok' : 'text-logo-secondary'
-                    }`}
-                  >
-                    {linuxEngine.xodus_authenticated ? 'Signed In' : 'Sign-In Required'}
-                  </div>
-                </div>
               </div>
             )}
 
@@ -481,7 +482,7 @@ export function LauncherSettingsPage() {
                     void launcher
                       .setupLinuxEngine?.()
                       .then(async (next) => {
-                        setLinuxEngine(next);
+                        setLinuxEngineOverride(next);
                         await refreshLauncher();
                         setNotice({
                           tone: 'ok',
@@ -506,51 +507,6 @@ export function LauncherSettingsPage() {
                       : linuxEngine?.ready
                         ? 'Verify / Repair Engine'
                         : 'Install Linux Engine'}
-                  </span>
-                </button>
-              )}
-
-              {launcher?.startXodusLogin && (
-                <button
-                  type="button"
-                  disabled={
-                    linuxEngineBusy !== null ||
-                    !linuxEngine?.xodus_installed
-                  }
-                  onClick={() => {
-                    setLinuxEngineBusy('login');
-                    void launcher
-                      .startXodusLogin?.()
-                      .then(async (next) => {
-                        setLinuxEngine(next);
-                        await refreshLauncher();
-                        setNotice({
-                          tone: 'ok',
-                          text: 'Microsoft Store (Xodus) account linked for Linux downloads.',
-                        });
-                      })
-                      .catch((err) => {
-                        setNotice({
-                          tone: 'err',
-                          text:
-                            err instanceof Error ? err.message : 'Xodus sign-in failed.',
-                        });
-                      })
-                      .finally(() => setLinuxEngineBusy(null));
-                  }}
-                  className="mc-btn cursor-pointer px-4 py-2 text-xs font-bold disabled:opacity-50"
-                >
-                  {linuxEngine?.xodus_authenticated ? (
-                    <CheckCircle2 className="h-3.5 w-3.5 text-status-ok" />
-                  ) : (
-                    <User className="h-3.5 w-3.5" />
-                  )}
-                  <span>
-                    {linuxEngineBusy === 'login'
-                      ? 'Waiting for Store Sign-In...'
-                      : linuxEngine?.xodus_authenticated
-                        ? 'Re-link Store Account (Xodus)'
-                        : 'Sign In Microsoft Store (Xodus)'}
                   </span>
                 </button>
               )}
