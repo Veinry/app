@@ -21,9 +21,19 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import com.veinry.app.play.PlayClient
+import com.veinry.app.play.PlayException
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 @InvokeArg
 class ImportPackArgs {
@@ -38,6 +48,13 @@ class OpenUrlArgs {
 @InvokeArg
 class InspectApkArgs {
     var apkPath: String = ""
+}
+
+@InvokeArg
+class DownloadPlayVersionArgs {
+    var versionCode: Long = 0L
+    var destDir: String = ""
+    var offerType: Int = 1
 }
 
 @InvokeArg
@@ -61,9 +78,19 @@ class VeinryCompanionPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val downloadHttp = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .build()
+
     @Volatile
     private var activeGameProfileId: String? = null
     private var exitReceiverRegistered = false
+
+    @Volatile
+    private var playDownloadStage: String = "idle"
+    private val playDownloadDone = AtomicLong(0L)
+    private val playDownloadTotal = AtomicLong(0L)
 
     private val gameExitReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -93,6 +120,241 @@ class VeinryCompanionPlugin(private val activity: Activity) : Plugin(activity) {
             }
             exitReceiverRegistered = true
         }
+    }
+
+    @Command
+    fun getGooglePlayStatus(invoke: Invoke) {
+        val ret = JSObject()
+        val signedIn = PlayClient.isSignedIn(activity)
+        ret.put("signedIn", signedIn)
+        ret.put("email", if (signedIn) PlayClient.signedInEmail(activity) else null)
+        invoke.resolve(ret)
+    }
+
+    @Command
+    fun startGooglePlayLogin(invoke: Invoke) {
+        try {
+            val intent = Intent(activity, GoogleLoginActivity::class.java)
+            startActivityForResult(invoke, intent, "handleGooglePlayLoginResult")
+        } catch (e: Exception) {
+            invoke.reject("Failed to open Google Play sign-in: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    @ActivityCallback
+    private fun handleGooglePlayLoginResult(invoke: Invoke, result: ActivityResult) {
+        val signedIn = result.resultCode == Activity.RESULT_OK && PlayClient.isSignedIn(activity)
+        val ret = JSObject()
+        ret.put("signedIn", signedIn)
+        ret.put("cancelled", !signedIn)
+        ret.put("email", if (signedIn) PlayClient.signedInEmail(activity) else null)
+        invoke.resolve(ret)
+    }
+
+    @Command
+    fun signOutGooglePlay(invoke: Invoke) {
+        PlayClient.signOut(activity)
+        val ret = JSObject()
+        ret.put("signedIn", false)
+        ret.put("email", null)
+        invoke.resolve(ret)
+    }
+
+    @Command
+    fun getLatestPlayVersion(invoke: Invoke) {
+        ioExecutor.execute {
+            try {
+                PlayClient(activity).use { client ->
+                    val details = client.details(MINECRAFT_PACKAGE)
+                    val ret = JSObject()
+                    ret.put("versionCode", details.versionCode)
+                    ret.put("versionName", details.versionName)
+                    ret.put("offerType", details.offerType)
+                    ret.put("downloadSize", details.downloadSize)
+                    invoke.resolve(ret)
+                }
+            } catch (e: PlayException) {
+                if (e.kind == PlayException.Kind.UNAUTHORIZED) {
+                    PlayClient.signOut(activity)
+                }
+                invoke.reject(e.message ?: "Google Play query failed (${e.kind})")
+            } catch (e: Exception) {
+                invoke.reject("Google Play query failed: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    @Command
+    fun getPlayDownloadProgress(invoke: Invoke) {
+        val ret = JSObject()
+        ret.put("stage", playDownloadStage)
+        ret.put("downloadedBytes", playDownloadDone.get())
+        val total = playDownloadTotal.get()
+        ret.put("totalBytes", if (total > 0L) total else null)
+        invoke.resolve(ret)
+    }
+
+    @Command
+    fun downloadPlayVersion(invoke: Invoke) {
+        val args = invoke.parseArgs(DownloadPlayVersionArgs::class.java)
+        if (args.versionCode <= 0L || args.destDir.isBlank()) {
+            invoke.reject("Invalid Google Play download parameters.")
+            return
+        }
+
+        ioExecutor.execute {
+            playDownloadStage = "resolving"
+            playDownloadDone.set(0L)
+            playDownloadTotal.set(0L)
+            try {
+                val delivery = PlayClient(activity).use { client ->
+                    val offer = if (args.offerType > 0) {
+                        args.offerType
+                    } else {
+                        try {
+                            client.details(MINECRAFT_PACKAGE).offerType
+                        } catch (_: Exception) {
+                            1
+                        }
+                    }
+                    client.delivery(MINECRAFT_PACKAGE, args.versionCode, offer)
+                }
+
+                val destDir = File(args.destDir)
+                val splitsDir = File(destDir, "splits")
+                destDir.mkdirs()
+                splitsDir.mkdirs()
+
+                var totalBytes = 0L
+                for (f in delivery.files) {
+                    totalBytes += f.size.coerceAtLeast(0L)
+                }
+                playDownloadTotal.set(totalBytes)
+                playDownloadDone.set(0L)
+                playDownloadStage = "downloading"
+
+                val cookieHeader = delivery.cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
+                var baseApkPath = ""
+                val splitApkPaths = JSArray()
+
+                for (file in delivery.files) {
+                    val isBase = file.name.isNullOrBlank() || file.name == "base"
+                    val outFile = if (isBase) {
+                        File(destDir, "base.apk")
+                    } else {
+                        val safeSplit = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        File(splitsDir, "split_$safeSplit.apk")
+                    }
+
+                    downloadPlayFile(file, outFile, cookieHeader)
+                    if (isBase) {
+                        baseApkPath = outFile.absolutePath
+                    } else {
+                        splitApkPaths.put(outFile.absolutePath)
+                    }
+                }
+
+                if (baseApkPath.isBlank()) {
+                    throw IllegalStateException("Google Play did not return base.apk for versionCode ${args.versionCode}.")
+                }
+
+                playDownloadStage = "extracting"
+                val ret = JSObject()
+                ret.put("versionCode", args.versionCode)
+                ret.put("baseApkPath", baseApkPath)
+                ret.put("splitApkPaths", splitApkPaths)
+                ret.put("totalBytes", totalBytes)
+                invoke.resolve(ret)
+            } catch (e: PlayException) {
+                if (e.kind == PlayException.Kind.UNAUTHORIZED) {
+                    PlayClient.signOut(activity)
+                }
+                invoke.reject(e.message ?: "Google Play download failed (${e.kind})")
+            } catch (e: Exception) {
+                invoke.reject("Google Play download failed: ${e.message ?: e.javaClass.simpleName}")
+            } finally {
+                playDownloadStage = "idle"
+            }
+        }
+    }
+
+    private fun downloadPlayFile(
+        file: PlayClient.DeliveryFile,
+        target: File,
+        cookieHeader: String
+    ) {
+        if (target.isFile && file.size > 0L && target.length() == file.size && verifyFileHash(target, file)) {
+            playDownloadDone.addAndGet(file.size)
+            return
+        }
+
+        val part = File("${target.absolutePath}.part")
+        if (target.exists()) target.delete()
+        var offset = if (part.isFile) part.length() else 0L
+        if (file.size > 0L && offset > file.size) {
+            part.delete()
+            offset = 0L
+        }
+
+        val reqBuilder = Request.Builder().url(file.url)
+        if (cookieHeader.isNotEmpty()) reqBuilder.header("Cookie", cookieHeader)
+        if (offset > 0L) reqBuilder.header("Range", "bytes=$offset-")
+
+        downloadHttp.newCall(reqBuilder.build()).execute().use { resp ->
+            if (offset > 0L && resp.code != 206) {
+                offset = 0L
+            }
+            if (!resp.isSuccessful) {
+                throw IllegalStateException("HTTP ${resp.code} while downloading ${target.name}")
+            }
+            val body = resp.body ?: throw IllegalStateException("Empty download body for ${target.name}")
+            if (offset > 0L) {
+                playDownloadDone.addAndGet(offset)
+            }
+            body.byteStream().use { input ->
+                RandomAccessFile(part, "rw").use { out ->
+                    out.setLength(offset)
+                    out.seek(offset)
+                    val buffer = ByteArray(256 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        out.write(buffer, 0, read)
+                        playDownloadDone.addAndGet(read.toLong())
+                    }
+                }
+            }
+        }
+
+        if (file.size > 0L && part.length() != file.size) {
+            throw IllegalStateException("${target.name} is incomplete (${part.length()} / ${file.size} bytes)")
+        }
+        if (!verifyFileHash(part, file)) {
+            part.delete()
+            throw IllegalStateException("${target.name} failed SHA checksum verification")
+        }
+        if (!part.renameTo(target)) {
+            throw IllegalStateException("Failed to finalize ${target.name}")
+        }
+    }
+
+    private fun verifyFileHash(file: File, expected: PlayClient.DeliveryFile): Boolean {
+        val (algo, expectedHex) = when {
+            !expected.sha256.isNullOrBlank() -> "SHA-256" to expected.sha256
+            !expected.sha1.isNullOrBlank() -> "SHA-1" to expected.sha1
+            else -> return true
+        }
+        val digest = MessageDigest.getInstance(algo)
+        FileInputStream(file).use { input ->
+            val buf = ByteArray(256 * 1024)
+            while (true) {
+                val read = input.read(buf)
+                if (read == -1) break
+                digest.update(buf, 0, read)
+            }
+        }
+        val actual = digest.digest().joinToString("") { String.format(Locale.ROOT, "%02x", it) }
+        return actual.equals(expectedHex, ignoreCase = true)
     }
 
     @Command

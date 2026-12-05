@@ -53,6 +53,50 @@ pub struct AndroidGameRunningInfo {
     pub profile_id: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GooglePlayStatus {
+    pub signed_in: bool,
+    #[serde(default)]
+    pub cancelled: bool,
+    pub email: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LatestPlayVersionInfo {
+    pub version_code: i64,
+    pub version_name: String,
+    pub offer_type: i32,
+    pub download_size: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayDownloadProgressInfo {
+    pub stage: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayDownloadResult {
+    pub version_code: i64,
+    pub base_apk_path: String,
+    pub split_apk_paths: Vec<String>,
+    pub total_bytes: u64,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadPlayVersionArgs {
+    version_code: i64,
+    dest_dir: String,
+    offer_type: i32,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchMinecraftGameArgs {
@@ -206,6 +250,140 @@ pub fn is_game_running<R: Runtime>(app: &AppHandle<R>) -> Option<AndroidGameRunn
     {
         let _ = app;
         None
+    }
+}
+
+pub fn get_google_play_status<R: Runtime>(app: &AppHandle<R>) -> GooglePlayStatus {
+    #[cfg(target_os = "android")]
+    {
+        if let Some(state) = app.try_state::<AndroidCompanionState<R>>()
+            && let Ok(st) = state
+                .0
+                .run_mobile_plugin::<GooglePlayStatus>("getGooglePlayStatus", ())
+        {
+            return st;
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = app;
+    GooglePlayStatus {
+        signed_in: false,
+        cancelled: false,
+        email: None,
+    }
+}
+
+pub fn start_google_play_login<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<GooglePlayStatus, LauncherError> {
+    #[cfg(target_os = "android")]
+    {
+        let state = app.try_state::<AndroidCompanionState<R>>().ok_or_else(|| {
+            LauncherError::Runtime("Android companion plugin is not initialized.".to_string())
+        })?;
+        state
+            .0
+            .run_mobile_plugin::<GooglePlayStatus>("startGooglePlayLogin", ())
+            .map_err(|e| LauncherError::Runtime(format!("Google Play sign-in failed: {e}")))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err(LauncherError::Runtime(
+            "Google Play sign-in is only supported on Android.".to_string(),
+        ))
+    }
+}
+
+pub fn sign_out_google_play<R: Runtime>(app: &AppHandle<R>) -> GooglePlayStatus {
+    #[cfg(target_os = "android")]
+    {
+        if let Some(state) = app.try_state::<AndroidCompanionState<R>>()
+            && let Ok(st) = state
+                .0
+                .run_mobile_plugin::<GooglePlayStatus>("signOutGooglePlay", ())
+        {
+            return st;
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = app;
+    GooglePlayStatus {
+        signed_in: false,
+        cancelled: false,
+        email: None,
+    }
+}
+
+pub fn get_latest_play_version<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<LatestPlayVersionInfo, LauncherError> {
+    #[cfg(target_os = "android")]
+    {
+        let state = app.try_state::<AndroidCompanionState<R>>().ok_or_else(|| {
+            LauncherError::Runtime("Android companion plugin is not initialized.".to_string())
+        })?;
+        state
+            .0
+            .run_mobile_plugin::<LatestPlayVersionInfo>("getLatestPlayVersion", ())
+            .map_err(|e| LauncherError::Runtime(format!("Google Play lookup failed: {e}")))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err(LauncherError::Runtime(
+            "Google Play lookup is only supported on Android.".to_string(),
+        ))
+    }
+}
+
+pub fn get_play_download_progress<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Option<PlayDownloadProgressInfo> {
+    #[cfg(target_os = "android")]
+    {
+        let state = app.try_state::<AndroidCompanionState<R>>()?;
+        state
+            .0
+            .run_mobile_plugin::<PlayDownloadProgressInfo>("getPlayDownloadProgress", ())
+            .ok()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        None
+    }
+}
+
+pub fn download_play_version<R: Runtime>(
+    app: &AppHandle<R>,
+    version_code: i64,
+    dest_dir: &Path,
+    offer_type: i32,
+) -> Result<PlayDownloadResult, LauncherError> {
+    #[cfg(target_os = "android")]
+    {
+        let state = app.try_state::<AndroidCompanionState<R>>().ok_or_else(|| {
+            LauncherError::Runtime("Android companion plugin is not initialized.".to_string())
+        })?;
+        state
+            .0
+            .run_mobile_plugin::<PlayDownloadResult>(
+                "downloadPlayVersion",
+                DownloadPlayVersionArgs {
+                    version_code,
+                    dest_dir: dest_dir.to_string_lossy().to_string(),
+                    offer_type,
+                },
+            )
+            .map_err(|e| LauncherError::Runtime(format!("Google Play download failed: {e}")))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, version_code, dest_dir, offer_type);
+        Err(LauncherError::Runtime(
+            "Google Play download is only supported on Android.".to_string(),
+        ))
     }
 }
 

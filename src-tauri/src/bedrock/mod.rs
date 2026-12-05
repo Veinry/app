@@ -15,7 +15,6 @@ use crate::{
         BedrockInstallation, BedrockRuntimeKind, DownloadBedrockVersionInput,
         LaunchProfileResult, LinuxEngineStatus,
     },
-    xbox_auth,
 };
 
 pub use catalog::{
@@ -178,15 +177,15 @@ pub async fn download_and_register_version(
     input: DownloadBedrockVersionInput,
     app: Option<&tauri::AppHandle>,
 ) -> Result<BedrockInstallation, LauncherError> {
-    #[cfg(not(target_os = "linux"))]
-    let _account = xbox_auth::require_authenticated_xbox_account(db)?;
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    let _account = crate::xbox_auth::require_authenticated_xbox_account(db)?;
 
     #[cfg(target_os = "linux")]
     {
         // On Linux WineGDK, Xodus carries its own Microsoft Store keyring,
         // or the user may also have linked an Xbox account in Veinry.
         if !linux::is_xodus_authenticated(data_dir) {
-            let _account = xbox_auth::require_authenticated_xbox_account(db)?;
+            let _account = crate::xbox_auth::require_authenticated_xbox_account(db)?;
         }
     }
 
@@ -199,6 +198,10 @@ pub async fn download_and_register_version(
     } else {
         "release"
     };
+
+    #[cfg(target_os = "android")]
+    let clean_version = input.version.trim().to_string();
+    #[cfg(not(target_os = "android"))]
     let clean_version = if is_preview_channel {
         normalize_preview_bedrock_version(&input.version)
     } else {
@@ -213,12 +216,33 @@ pub async fn download_and_register_version(
     if let Ok(existing) = db.list_bedrock_versions()
         && let Some(found) = existing.into_iter().find(|v| {
             v.version == clean_version
-                && (!is_preview_channel || v.runtime_kind == BedrockRuntimeKind::Preview)
+                && (cfg!(target_os = "android")
+                    || !is_preview_channel
+                    || v.runtime_kind == BedrockRuntimeKind::Preview)
         })
     {
         return Ok(found);
     }
 
+    #[cfg(target_os = "android")]
+    {
+        let _ = channel_str;
+        let handle = app.ok_or_else(|| {
+            LauncherError::Runtime("AppHandle unavailable for Android download.".to_string())
+        })?;
+        return android::download_android_play_version(
+            http,
+            handle,
+            db,
+            data_dir,
+            &clean_version,
+            is_preview_channel,
+        )
+        .await;
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
     let versions_cache_dir = data_dir.join("versions");
     windows::emit_download_progress(app, &clean_version, channel_str, "resolving", 0, None);
     let pkg_source =
@@ -276,6 +300,7 @@ pub async fn download_and_register_version(
             )
             .await
         }
+    }
     }
 }
 

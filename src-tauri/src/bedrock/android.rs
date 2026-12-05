@@ -11,6 +11,7 @@ use zip::ZipArchive;
 
 use crate::{
     android_companion::{self, LaunchMinecraftGameArgs},
+    bedrock::{catalog, windows},
     db::{LauncherDb, slugify},
     discord_rpc::DiscordRpcManager,
     error::LauncherError,
@@ -702,6 +703,165 @@ pub fn snapshot_android_installed_version(
         None,
         false,
         "snapshot",
+    )
+}
+
+#[allow(dead_code)]
+async fn resolve_android_play_version_code(
+    http: &reqwest::Client,
+    app: &AppHandle,
+    target_version: &str,
+    is_preview: bool,
+) -> Result<(i64, i32), LauncherError> {
+    if let Ok(resp) = http
+        .get(catalog::ANDROID_VERSIONDB_URL)
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await
+        && resp.status().is_success()
+        && let Ok(text) = resp.text().await
+        && let Some(code) =
+            catalog::find_android_version_code_in_versiondb_json(&text, target_version, is_preview)
+    {
+        return Ok((code, 1));
+    }
+
+    if let Ok(latest) = android_companion::get_latest_play_version(app)
+        && latest.version_name.eq_ignore_ascii_case(target_version.trim())
+        && latest.version_code > 0
+    {
+        return Ok((latest.version_code, latest.offer_type.max(1)));
+    }
+
+    Err(LauncherError::Runtime(format!(
+        "Could not locate Google Play versionCode for Android Bedrock {}{}.",
+        target_version,
+        if is_preview { " Preview" } else { "" }
+    )))
+}
+
+#[allow(dead_code)]
+pub async fn download_android_play_version(
+    http: &reqwest::Client,
+    app: &AppHandle,
+    db: &LauncherDb,
+    data_dir: &Path,
+    target_version: &str,
+    is_preview: bool,
+) -> Result<BedrockInstallation, LauncherError> {
+    let channel_str = if is_preview { "preview" } else { "release" };
+    windows::emit_download_progress(Some(app), target_version, channel_str, "resolving", 0, None);
+
+    let mut play_status = android_companion::get_google_play_status(app);
+    if !play_status.signed_in {
+        let login_res = android_companion::start_google_play_login(app)?;
+        if !login_res.signed_in {
+            return Err(LauncherError::Validation(
+                "Google Play sign-in is required to download Android Minecraft versions."
+                    .to_string(),
+            ));
+        }
+        play_status = login_res;
+    }
+    let _ = play_status;
+
+    let (version_code, offer_type) =
+        resolve_android_play_version_code(http, app, target_version, is_preview).await?;
+
+    let final_dir = data_dir.join("versions").join(format!(
+        "android-play-{}-{version_code}",
+        slugify(target_version)
+    ));
+    let staging_dir = data_dir
+        .join("versions")
+        .join(format!(".play_dl_{version_code}_{}", &Uuid::new_v4().to_string()[..8]));
+    std::fs::create_dir_all(&staging_dir)?;
+
+    let stop_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let relay_stop = stop_flag.clone();
+    let relay_app = app.clone();
+    let relay_ver = target_version.to_string();
+    let relay_ch = channel_str.to_string();
+    let relay_handle = tokio::spawn(async move {
+        while !relay_stop.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Some(p) = android_companion::get_play_download_progress(&relay_app)
+                && (p.stage == "downloading" || p.stage == "resolving" || p.stage == "extracting")
+            {
+                windows::emit_download_progress(
+                    Some(&relay_app),
+                    &relay_ver,
+                    &relay_ch,
+                    &p.stage,
+                    p.downloaded_bytes,
+                    p.total_bytes,
+                );
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+        }
+    });
+
+    let dl_app = app.clone();
+    let dl_staging = staging_dir.clone();
+    let dl_res = tokio::task::spawn_blocking(move || {
+        android_companion::download_play_version(&dl_app, version_code, &dl_staging, offer_type)
+    })
+    .await
+    .map_err(|e| LauncherError::Runtime(format!("Download task failed: {e}")))?;
+
+    stop_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = relay_handle.await;
+
+    let dl = match dl_res {
+        Ok(res) => res,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&staging_dir);
+            return Err(e);
+        }
+    };
+
+    windows::emit_download_progress(
+        Some(app),
+        target_version,
+        channel_str,
+        "extracting",
+        dl.total_bytes,
+        (dl.total_bytes > 0).then_some(dl.total_bytes),
+    );
+
+    if final_dir.exists() {
+        let _ = std::fs::remove_dir_all(&final_dir);
+    }
+    if let Err(e) = std::fs::rename(&staging_dir, &final_dir) {
+        let _ = std::fs::remove_dir_all(&staging_dir);
+        return Err(e.into());
+    }
+
+    let (base_apk, splits) = collect_version_apks(&final_dir)?;
+    let mut all_apks = Vec::with_capacity(1 + splits.len());
+    all_apks.push(base_apk.clone());
+    all_apks.extend(splits);
+
+    let abi = android_companion::get_minecraft_info(app)
+        .and_then(|m| m.device_abi)
+        .unwrap_or_else(|| "arm64-v8a".to_string());
+    if let Err(e) = ensure_android_libs_extracted(&all_apks, &final_dir.join("lib"), &abi) {
+        let _ = std::fs::remove_dir_all(&final_dir);
+        return Err(e);
+    }
+
+    let id = format!("android-play-{version_code}");
+    let label = format!("Minecraft Bedrock {target_version} (Google Play)");
+    db.upsert_bedrock_version(
+        &id,
+        target_version,
+        target_version,
+        &label,
+        BedrockRuntimeKind::Android,
+        &final_dir.to_string_lossy(),
+        Some(&base_apk.to_string_lossy()),
+        None,
+        false,
+        "google_play",
     )
 }
 

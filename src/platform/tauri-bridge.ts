@@ -1,5 +1,6 @@
 import type {
   AndroidMinecraftInfo,
+  AndroidPlayAccountStatus,
   AppInfo,
   BedrockInstallation,
   BedrockVersionCatalog,
@@ -276,6 +277,18 @@ export class TauriLauncherBridge implements LauncherBridge {
 
   pickAndImportAndroidApk(): Promise<BedrockInstallation | null> {
     return invokeTauri<BedrockInstallation | null>('pick_and_import_android_apk');
+  }
+
+  getAndroidPlayAccountStatus(): Promise<AndroidPlayAccountStatus> {
+    return invokeTauri<AndroidPlayAccountStatus>('get_android_play_account_status');
+  }
+
+  signInAndroidPlayAccount(): Promise<AndroidPlayAccountStatus> {
+    return invokeTauri<AndroidPlayAccountStatus>('sign_in_android_play_account');
+  }
+
+  signOutAndroidPlayAccount(): Promise<AndroidPlayAccountStatus> {
+    return invokeTauri<AndroidPlayAccountStatus>('sign_out_android_play_account');
   }
 }
 

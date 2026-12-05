@@ -62,10 +62,10 @@ function inferBedrockChannel(version: string, versionId?: string | null): 'relea
     return 'preview';
   }
   const parts = version.split('.').map((p) => Number.parseInt(p, 10));
-  if (parts.length >= 3 && Number.isFinite(parts[0]) && parts[0] >= 26) {
-    return 'preview';
-  }
   if (parts.length >= 4 && parts[0] === 1) {
+    return Number.isFinite(parts[3]) && parts[3] >= 20 ? 'preview' : 'release';
+  }
+  if (parts.length >= 3 && Number.isFinite(parts[0]) && parts[0] >= 26) {
     return 'preview';
   }
   return 'release';
@@ -329,7 +329,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       setActiveProfileId(created.id);
       await refreshLauncher();
 
-      if (needsDownload && capabilities.platform !== 'android') {
+      if (needsDownload) {
         const versionLabel = `${channel === 'preview' ? 'Preview ' : ''}${opts.bedrockVersion}`;
         setProvisioningInstances((prev) => ({
           ...prev,
@@ -375,7 +375,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
       return created;
     },
-    [capabilities.platform, launcher, refreshLauncher, setActiveProfileId, versions],
+    [launcher, refreshLauncher, setActiveProfileId, versions],
   );
 
   const installProjectVersion = useCallback(
@@ -444,6 +444,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
         );
 
         if (!hasInstalledVersion && targetProfile) {
+          let resolvedOnAndroidRescan = false;
           if (capabilities.platform === 'android') {
             const scanned = await launcher.scanBedrockVersions();
             const foundOnRescan = scanned.find(
@@ -451,18 +452,13 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
                 (targetProfile.version_id && v.id === targetProfile.version_id) ||
                 v.version === targetProfile.bedrock_version,
             );
-            if (!foundOnRescan) {
-              if (scanned.length === 0) {
-                throw new Error(
-                  'Minecraft: Bedrock Edition (com.mojang.minecraftpe) was not detected on this Android device.',
-                );
-              }
-              throw new Error(
-                `Bedrock ${targetProfile.bedrock_version} is not installed or imported on Android. Import its .apk/.apks or switch the instance version.`,
-              );
+            if (foundOnRescan) {
+              await launcher.updateProfile(targetId, { version_id: foundOnRescan.id });
+              resolvedOnAndroidRescan = true;
             }
-            await launcher.updateProfile(targetId, { version_id: foundOnRescan.id });
-          } else {
+          }
+
+          if (!resolvedOnAndroidRescan) {
             if (capabilities.platform === 'linux' && linuxEngineStatus && !linuxEngineStatus.ready) {
               throw new Error(
                 'Linux WineGDK engine is not installed yet. Open Settings -> Linux WineGDK Engine and click Install Linux Engine first.',

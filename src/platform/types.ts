@@ -316,6 +316,12 @@ export interface AndroidMinecraftInfo {
   packageName: string;
 }
 
+export interface AndroidPlayAccountStatus {
+  signed_in: boolean;
+  cancelled?: boolean;
+  email: string | null;
+}
+
 export interface LauncherBridge {
   getLauncherStatus(): Promise<LauncherStatus>;
   scanBedrockVersions(): Promise<BedrockInstallation[]>;
@@ -379,6 +385,9 @@ export interface LauncherBridge {
   getAndroidMinecraftInfo?(): Promise<AndroidMinecraftInfo | null>;
   importPackToAndroid?(packId: string): Promise<void>;
   pickAndImportAndroidApk?(): Promise<BedrockInstallation | null>;
+  getAndroidPlayAccountStatus?(): Promise<AndroidPlayAccountStatus>;
+  signInAndroidPlayAccount?(): Promise<AndroidPlayAccountStatus>;
+  signOutAndroidPlayAccount?(): Promise<AndroidPlayAccountStatus>;
 }
 
 export interface PlatformBridge {

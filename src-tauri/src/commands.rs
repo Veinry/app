@@ -1104,3 +1104,24 @@ pub fn import_pack_to_android(
     let import_path = pack_manager::prepare_android_import_file(&state.data_dir, &pack)?;
     crate::android_companion::import_pack(&app, &import_path)
 }
+
+#[tauri::command]
+pub fn get_android_play_account_status(
+    app: tauri::AppHandle,
+) -> crate::android_companion::GooglePlayStatus {
+    crate::android_companion::get_google_play_status(&app)
+}
+
+#[tauri::command]
+pub fn sign_in_android_play_account(
+    app: tauri::AppHandle,
+) -> Result<crate::android_companion::GooglePlayStatus, LauncherError> {
+    crate::android_companion::start_google_play_login(&app)
+}
+
+#[tauri::command]
+pub fn sign_out_android_play_account(
+    app: tauri::AppHandle,
+) -> crate::android_companion::GooglePlayStatus {
+    crate::android_companion::sign_out_google_play(&app)
+}

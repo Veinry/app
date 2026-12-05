@@ -22,6 +22,7 @@ import { XboxAccountModal } from '../components/XboxAccountModal';
 import { useLauncher } from '../launcher/LauncherContext';
 import { usePlatform } from '../platform/context';
 import type {
+  AndroidPlayAccountStatus,
   AppInfo,
   BedrockRuntimeKind,
   DiscordRpcStatus,
@@ -105,6 +106,10 @@ export function LauncherSettingsPage() {
   const [linuxEngineBusy, setLinuxEngineBusy] = useState<'setup' | null>(null);
   const [linuxEngineProgress, setLinuxEngineProgress] = useState<LinuxEngineProgress | null>(null);
 
+  // Android Google Play Version Downloader
+  const [androidPlayAccount, setAndroidPlayAccount] = useState<AndroidPlayAccountStatus | null>(null);
+  const [androidPlayBusy, setAndroidPlayBusy] = useState(false);
+
   const linuxEngine = linuxEngineOverride ?? linuxEngineStatus;
   const isXboxLoggedIn = Boolean(activeXboxAccount && activeXboxAccount.has_oauth_session);
   const hasLinuxStore =
@@ -163,6 +168,14 @@ export function LauncherSettingsPage() {
         .getLinuxEngineStatus()
         .then((st) => {
           if (active) setLinuxEngineOverride(st);
+        })
+        .catch(() => {});
+    }
+    if (capabilities.platform === 'android' && launcher.getAndroidPlayAccountStatus) {
+      void launcher
+        .getAndroidPlayAccountStatus()
+        .then((st) => {
+          if (active) setAndroidPlayAccount(st);
         })
         .catch(() => {});
     }
@@ -378,6 +391,91 @@ export function LauncherSettingsPage() {
           </div>
         </div>
       </section>
+
+      {/* Android Google Play Version Downloader */}
+      {capabilities.platform === 'android' && (
+        <section className="mc-panel overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-border px-5 py-3.5">
+            <div className="flex items-center gap-2.5">
+              <Download className="h-4 w-4 text-accent" />
+              <h2 className="text-sm font-extrabold uppercase tracking-wide text-main">
+                Google Play Version Downloader
+              </h2>
+            </div>
+
+            {androidPlayAccount?.signed_in ? (
+              <button
+                type="button"
+                disabled={androidPlayBusy}
+                onClick={() => {
+                  if (!launcher?.signOutAndroidPlayAccount) return;
+                  setAndroidPlayBusy(true);
+                  void launcher
+                    .signOutAndroidPlayAccount()
+                    .then((st) => setAndroidPlayAccount(st))
+                    .finally(() => setAndroidPlayBusy(false));
+                }}
+                className="mc-btn cursor-pointer px-3 py-1.5 text-xs font-bold"
+              >
+                Sign Out
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={androidPlayBusy || !launcher?.signInAndroidPlayAccount}
+                onClick={() => {
+                  if (!launcher?.signInAndroidPlayAccount) return;
+                  setAndroidPlayBusy(true);
+                  void launcher
+                    .signInAndroidPlayAccount()
+                    .then((st) => {
+                      setAndroidPlayAccount(st);
+                      if (st.signed_in) {
+                        setNotice({
+                          tone: 'ok',
+                          text: `Connected Google Play account${st.email ? ` (${st.email})` : ''} for automatic version downloads.`,
+                        });
+                      }
+                    })
+                    .catch((err) => {
+                      setNotice({
+                        tone: 'err',
+                        text:
+                          err instanceof Error
+                            ? err.message
+                            : 'Google Play sign-in failed.',
+                      });
+                    })
+                    .finally(() => setAndroidPlayBusy(false));
+                }}
+                className="mc-btn-accent cursor-pointer px-3.5 py-1.5 text-xs font-extrabold uppercase"
+              >
+                {androidPlayBusy ? 'Signing In...' : 'Sign In Google Play'}
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+            <div className="space-y-0.5">
+              <div className="text-sm font-bold text-main">
+                {androidPlayAccount?.signed_in
+                  ? androidPlayAccount.email || 'Google Play Connected'
+                  : 'Optional for downloading historical / specific Android versions'}
+              </div>
+              <p className="text-xs text-muted">
+                Used only when creating an instance with a Minecraft version different from your installed Play Store app.
+              </p>
+            </div>
+            <span
+              className={`mc-slot px-2.5 py-1 font-mono text-xs font-bold ${
+                androidPlayAccount?.signed_in ? 'text-status-ok' : 'text-muted'
+              }`}
+            >
+              {androidPlayAccount?.signed_in ? 'Connected' : 'Not Signed In'}
+            </span>
+          </div>
+        </section>
+      )}
 
       {/* Linux WineGDK Engine */}
       {capabilities.platform === 'linux' && (

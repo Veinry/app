@@ -14,6 +14,8 @@ pub const GDK_VERSIONDB_PROXY_URL: &str =
     "https://github.bibk.top/LiteLDev/minecraft-windows-gdk-version-db/raw/refs/heads/main/historical_versions.json";
 pub const GDK_LINKS_URL: &str =
     "https://raw.githubusercontent.com/MinecraftBedrockArchiver/GdkLinks/refs/heads/master/urls.json";
+pub const ANDROID_VERSIONDB_URL: &str =
+    "https://raw.githubusercontent.com/minecraft-linux/mcpelauncher-versiondb/master/versions.arm64-v8a.json.min";
 
 pub enum ResolvedBedrockPackage {
     GdkMsixvc { urls: Vec<String> },
@@ -707,7 +709,136 @@ pub fn parse_gdk_links_catalog_json(json_str: &str) -> Option<BedrockVersionCata
     })
 }
 
+pub fn parse_android_versiondb_catalog_json(json_str: &str) -> Option<BedrockVersionCatalog> {
+    let rows: Vec<serde_json::Value> = serde_json::from_str(json_str).ok()?;
+    let mut release_pairs: Vec<(String, (u32, u32, u32, u32))> = Vec::new();
+    let mut preview_pairs: Vec<(String, (u32, u32, u32, u32))> = Vec::new();
+    let mut seen_rel = std::collections::HashSet::new();
+    let mut seen_prev = std::collections::HashSet::new();
+
+    for row in rows {
+        let Some(arr) = row.as_array() else {
+            continue;
+        };
+        if arr.len() < 3 {
+            continue;
+        }
+        let Some(code) = arr[0].as_i64() else {
+            continue;
+        };
+        let Some(ver) = arr[1].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        if code <= 0 {
+            continue;
+        }
+        let sort_key = version_sort_key(ver);
+        if sort_key < (1, 21, 80, 0) {
+            continue;
+        }
+        let is_beta = arr[2].as_i64().unwrap_or(0) == 1;
+        if is_beta {
+            if seen_prev.insert(ver.to_string()) {
+                preview_pairs.push((ver.to_string(), sort_key));
+            }
+        } else if seen_rel.insert(ver.to_string()) {
+            release_pairs.push((ver.to_string(), sort_key));
+        }
+    }
+
+    if release_pairs.is_empty() && preview_pairs.is_empty() {
+        return None;
+    }
+
+    release_pairs.sort_by(|a, b| b.1.cmp(&a.1));
+    preview_pairs.sort_by(|a, b| b.1.cmp(&a.1));
+
+    Some(BedrockVersionCatalog {
+        release: release_pairs.into_iter().map(|(v, _)| v).collect(),
+        preview: preview_pairs.into_iter().map(|(v, _)| v).collect(),
+        source: "mcpelauncher-versiondb-arm64".to_string(),
+    })
+}
+
+pub fn find_android_version_code_in_versiondb_json(
+    json_str: &str,
+    target_version: &str,
+    is_preview: bool,
+) -> Option<i64> {
+    let target = target_version.trim();
+    if target.is_empty() {
+        return None;
+    }
+    let rows: Vec<serde_json::Value> = serde_json::from_str(json_str).ok()?;
+    let mut fallback_match: Option<i64> = None;
+
+    for row in rows.into_iter().rev() {
+        let Some(arr) = row.as_array() else {
+            continue;
+        };
+        if arr.len() < 3 {
+            continue;
+        }
+        let Some(code) = arr[0].as_i64() else {
+            continue;
+        };
+        let Some(ver) = arr[1].as_str().map(str::trim) else {
+            continue;
+        };
+        if code <= 0 || !ver.eq_ignore_ascii_case(target) {
+            continue;
+        }
+        let row_is_beta = arr[2].as_i64().unwrap_or(0) == 1;
+        if row_is_beta == is_preview {
+            return Some(code);
+        }
+        if fallback_match.is_none() {
+            fallback_match = Some(code);
+        }
+    }
+    fallback_match
+}
+
 pub fn fallback_bedrock_version_catalog() -> BedrockVersionCatalog {
+    #[cfg(target_os = "android")]
+    {
+        return BedrockVersionCatalog {
+            release: vec![
+                "1.26.66.1",
+                "1.26.62.1",
+                "1.26.60.4",
+                "1.26.52.3",
+                "1.26.51.1",
+                "1.26.50.4",
+                "1.26.45.1",
+                "1.21.132.1",
+                "1.21.131.1",
+                "1.21.130.3",
+                "1.21.124.2",
+                "1.21.120.4",
+                "1.21.114.1",
+                "1.21.101.1",
+                "1.21.94.1",
+                "1.21.82.1",
+            ]
+            .into_iter()
+            .map(ToOwned::to_owned)
+            .collect(),
+            preview: vec![
+                "1.26.70.26",
+                "1.26.70.24",
+                "1.26.70.20",
+                "1.26.60.30",
+                "1.26.50.27",
+            ]
+            .into_iter()
+            .map(ToOwned::to_owned)
+            .collect(),
+            source: "android-fallback".to_string(),
+        };
+    }
+
+    #[cfg(not(target_os = "android"))]
     BedrockVersionCatalog {
         release: vec![
             "26.65", "26.63", "26.62", "26.60", "26.52", "26.51", "26.50", "26.45",
@@ -743,6 +874,24 @@ pub fn fallback_bedrock_version_catalog() -> BedrockVersionCatalog {
 }
 
 pub async fn fetch_bedrock_version_catalog(http: &reqwest::Client) -> BedrockVersionCatalog {
+    #[cfg(target_os = "android")]
+    {
+        if let Ok(resp) = http
+            .get(ANDROID_VERSIONDB_URL)
+            .timeout(std::time::Duration::from_secs(8))
+            .send()
+            .await
+            && resp.status().is_success()
+            && let Ok(text) = resp.text().await
+            && let Some(parsed) = parse_android_versiondb_catalog_json(&text)
+        {
+            return parsed;
+        }
+        return fallback_bedrock_version_catalog();
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
     let gdk_hist_fut = async {
         for url in [GDK_VERSIONDB_GITHUB_URL, GDK_VERSIONDB_PROXY_URL] {
             if let Ok(resp) = http
@@ -834,6 +983,7 @@ pub async fn fetch_bedrock_version_catalog(http: &reqwest::Client) -> BedrockVer
         release,
         preview,
         source: "windows-client-merged".to_string(),
+    }
     }
 }
 
@@ -953,5 +1103,26 @@ mod tests {
         let links_cat = parse_gdk_links_catalog_json(gdk_links).unwrap();
         assert_eq!(links_cat.release, vec!["1.21.132"]);
         assert_eq!(links_cat.preview, vec!["26.70.26"]);
+    }
+
+    #[test]
+    fn parses_android_versiondb_catalog_and_version_codes() {
+        let json = r#"[
+            [943160002, "1.16.0.2", 0],
+            [972108001, "1.21.80.3", 0],
+            [972606601, "1.26.66.1", 0],
+            [972607026, "1.26.70.26", 1]
+        ]"#;
+        let cat = parse_android_versiondb_catalog_json(json).unwrap();
+        assert_eq!(cat.release, vec!["1.26.66.1", "1.21.80.3"]);
+        assert_eq!(cat.preview, vec!["1.26.70.26"]);
+        assert_eq!(
+            find_android_version_code_in_versiondb_json(json, "1.26.66.1", false),
+            Some(972606601)
+        );
+        assert_eq!(
+            find_android_version_code_in_versiondb_json(json, "1.26.70.26", true),
+            Some(972607026)
+        );
     }
 }

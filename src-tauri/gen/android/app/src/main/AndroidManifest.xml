@@ -55,6 +55,12 @@
         </activity>
 
         <activity
+            android:name=".GoogleLoginActivity"
+            android:exported="false"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".MinecraftActivity"
             android:process=":game"
             android:alwaysRetainTaskState="true"

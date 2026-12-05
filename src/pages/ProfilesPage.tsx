@@ -152,6 +152,23 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function isPreviewVersionString(version: string): boolean {
+  const parts = version.split('.').map((p) => Number.parseInt(p, 10));
+  if (parts.length >= 4 && parts[0] === 1) {
+    return Number.isFinite(parts[3]) && parts[3] >= 20;
+  }
+  if (parts.length >= 3 && Number.isFinite(parts[0]) && parts[0] >= 26) {
+    return true;
+  }
+  return false;
+}
+
+function isPreviewInstallation(v: { runtime_kind: BedrockRuntimeKind | string; version: string }): boolean {
+  if (v.runtime_kind === 'preview') return true;
+  if (v.runtime_kind === 'android') return isPreviewVersionString(v.version);
+  return false;
+}
+
 function runtimeBadgeLabel(kind: BedrockRuntimeKind | string): string {
   switch (kind) {
     case 'gdk':
@@ -238,22 +255,23 @@ export function ProfilesPage({
   } | null>(null);
 
   const openCreateModal = useCallback(() => {
-    const firstRelease = versions.find((v) => v.runtime_kind !== 'preview') ?? versions[0];
+    const firstRelease = versions.find((v) => !isPreviewInstallation(v)) ?? versions[0];
     setNewName('');
-    setNewChannel(firstRelease?.runtime_kind === 'preview' ? 'preview' : 'release');
-    setNewBedrockVersion(firstRelease?.version ?? '26.65');
+    setNewChannel(firstRelease && isPreviewInstallation(firstRelease) ? 'preview' : 'release');
+    setNewBedrockVersion(
+      firstRelease?.version ??
+        (capabilities.platform === 'android' ? '1.26.66.1' : '26.65'),
+    );
     setNewBlockIcon('grass');
     setShowCustomFolder(false);
     setCustomFolderDir('');
     setCreateOpen(true);
-  }, [versions]);
+  }, [capabilities.platform, versions]);
 
   const handleChannelChange = (nextChannel: 'release' | 'preview') => {
     setNewChannel(nextChannel);
     const installedForChannel = versions.find((v) =>
-      nextChannel === 'preview'
-        ? v.runtime_kind === 'preview'
-        : v.runtime_kind !== 'preview',
+      nextChannel === 'preview' ? isPreviewInstallation(v) : !isPreviewInstallation(v),
     );
     if (installedForChannel) {
       setNewBedrockVersion(installedForChannel.version);
@@ -352,9 +370,7 @@ export function ProfilesPage({
     return (
       versions.find((v) => {
         if (v.version !== newBedrockVersion) return false;
-        return newChannel === 'preview'
-          ? v.runtime_kind === 'preview'
-          : v.runtime_kind !== 'preview';
+        return newChannel === 'preview' ? isPreviewInstallation(v) : !isPreviewInstallation(v);
       }) ?? null
     );
   }, [newBedrockVersion, newChannel, versions]);
@@ -365,9 +381,7 @@ export function ProfilesPage({
 
     for (const v of versions) {
       const matchesChannel =
-        newChannel === 'preview'
-          ? v.runtime_kind === 'preview'
-          : v.runtime_kind !== 'preview';
+        newChannel === 'preview' ? isPreviewInstallation(v) : !isPreviewInstallation(v);
       if (!matchesChannel || seen.has(v.version)) continue;
       seen.add(v.version);
       opts.push({
@@ -375,10 +389,6 @@ export function ProfilesPage({
         label: newChannel === 'preview' ? `${v.version} Preview` : v.version,
         description: `Installed locally (${runtimeBadgeLabel(v.runtime_kind)})`,
       });
-    }
-
-    if (capabilities.platform === 'android') {
-      return opts;
     }
 
     if (newChannel === 'preview') {
@@ -414,7 +424,7 @@ export function ProfilesPage({
     }
 
     return opts;
-  }, [capabilities.platform, catalogVersions, nativeCatalog, newChannel, versions]);
+  }, [catalogVersions, nativeCatalog, newChannel, versions]);
 
   if (!capabilities.isNative || !launcher) {
     return (
@@ -1484,11 +1494,69 @@ export function ProfilesPage({
               </div>
 
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <label className="font-mono text-[11px] font-bold text-muted uppercase">
                     Game Version
                   </label>
-                  {capabilities.platform === 'android' && launcher.pickAndImportAndroidApk ? (
+                  <div
+                    role="group"
+                    aria-label="Release channel"
+                    className="mc-slot inline-flex gap-1 p-0.5"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={newChannel === 'release'}
+                      onClick={() => handleChannelChange('release')}
+                      className={`cursor-pointer rounded-xs border px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase transition ${
+                        newChannel === 'release'
+                          ? 'border-accent bg-accent/20 text-accent'
+                          : 'border-transparent text-muted hover:text-main'
+                      }`}
+                    >
+                      Release
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={newChannel === 'preview'}
+                      onClick={() => handleChannelChange('preview')}
+                      className={`cursor-pointer rounded-xs border px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase transition ${
+                        newChannel === 'preview'
+                          ? 'border-accent bg-accent/20 text-accent'
+                          : 'border-transparent text-muted hover:text-main'
+                      }`}
+                    >
+                      Preview
+                    </button>
+                  </div>
+                </div>
+
+                <SelectInput
+                  ariaLabel="Target Bedrock version"
+                  searchable
+                  searchPlaceholder="Search Bedrock version..."
+                  value={newBedrockVersion}
+                  options={versionOptions}
+                  onChange={(val) => setNewBedrockVersion(val)}
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-muted">
+                  <div>
+                    {showCustomFolder && customFolderDir.trim() ? (
+                      <span className="text-accent">
+                        Uses custom folder ({newChannel === 'preview' ? 'Preview' : 'Release'})
+                      </span>
+                    ) : matchedLocalVersionForModal ? (
+                      <span className="text-status-ok">
+                        Ready locally — {matchedLocalVersionForModal.label}
+                      </span>
+                    ) : (
+                      <span className="text-logo-secondary">
+                        Will download Minecraft {newChannel === 'preview' ? 'Preview ' : ''}
+                        {newBedrockVersion} automatically
+                      </span>
+                    )}
+                  </div>
+                  {capabilities.platform === 'android' && launcher.pickAndImportAndroidApk && (
                     <button
                       type="button"
                       disabled={busyAction !== null}
@@ -1516,74 +1584,10 @@ export function ProfilesPage({
                           })
                           .finally(() => setBusyAction(null));
                       }}
-                      className="mc-btn cursor-pointer px-2.5 py-1 font-mono text-[10px] font-bold text-accent uppercase"
+                      className="cursor-pointer font-mono text-[11px] font-bold text-accent underline hover:text-main"
                     >
-                      <Upload className="h-3 w-3" />
-                      <span>
-                        {busyAction === 'import_android_apk' ? 'Importing...' : 'Import .apk / .apks'}
-                      </span>
+                      {busyAction === 'import_android_apk' ? 'Importing...' : 'Or import .apk / .apks'}
                     </button>
-                  ) : (
-                    <div
-                      role="group"
-                      aria-label="Release channel"
-                      className="mc-slot inline-flex gap-1 p-0.5"
-                    >
-                      <button
-                        type="button"
-                        aria-pressed={newChannel === 'release'}
-                        onClick={() => handleChannelChange('release')}
-                        className={`cursor-pointer rounded-xs border px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase transition ${
-                          newChannel === 'release'
-                            ? 'border-accent bg-accent/20 text-accent'
-                            : 'border-transparent text-muted hover:text-main'
-                        }`}
-                      >
-                        Release
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={newChannel === 'preview'}
-                        onClick={() => handleChannelChange('preview')}
-                        className={`cursor-pointer rounded-xs border px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase transition ${
-                          newChannel === 'preview'
-                            ? 'border-accent bg-accent/20 text-accent'
-                            : 'border-transparent text-muted hover:text-main'
-                        }`}
-                      >
-                        Preview
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <SelectInput
-                  ariaLabel="Target Bedrock version"
-                  searchable
-                  searchPlaceholder="Search Bedrock version..."
-                  value={newBedrockVersion}
-                  options={versionOptions}
-                  onChange={(val) => setNewBedrockVersion(val)}
-                />
-
-                <div className="font-mono text-[11px] text-muted">
-                  {showCustomFolder && customFolderDir.trim() ? (
-                    <span className="text-accent">
-                      Uses custom folder ({newChannel === 'preview' ? 'Preview' : 'Release'})
-                    </span>
-                  ) : matchedLocalVersionForModal ? (
-                    <span className="text-status-ok">
-                      Ready locally — {matchedLocalVersionForModal.label}
-                    </span>
-                  ) : capabilities.platform === 'android' ? (
-                    <span className="text-logo-secondary">
-                      Install Minecraft from Google Play or import a .apk / .apks package above.
-                    </span>
-                  ) : (
-                    <span className="text-logo-secondary">
-                      Will download Minecraft {newChannel === 'preview' ? 'Preview ' : ''}
-                      {newBedrockVersion} automatically
-                    </span>
                   )}
                 </div>
               </div>

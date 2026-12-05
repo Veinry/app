@@ -183,6 +183,9 @@ pub fn run() {
             commands::get_android_minecraft_info,
             commands::import_pack_to_android,
             commands::pick_and_import_android_apk,
+            commands::get_android_play_account_status,
+            commands::sign_in_android_play_account,
+            commands::sign_out_android_play_account,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Veinry Tauri application");
