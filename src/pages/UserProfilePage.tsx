@@ -140,13 +140,13 @@ export function UserProfilePage({
           <div className="mc-slot px-4 py-3">
             <dt className="font-mono text-xs font-bold text-muted uppercase">Total Projects</dt>
             <dd className="mt-1 font-mono text-2xl font-black text-main">
-              {profile.total_projects.toLocaleString()}
+              {profile.total_projects.toLocaleString('en-US')}
             </dd>
           </div>
           <div className="mc-slot px-4 py-3">
             <dt className="font-mono text-xs font-bold text-muted uppercase">Total Downloads</dt>
             <dd className="mt-1 font-mono text-2xl font-black text-accent">
-              {profile.total_downloads.toLocaleString()}
+              {profile.total_downloads.toLocaleString('en-US')}
             </dd>
           </div>
           <div className="mc-slot px-4 py-3">
@@ -192,7 +192,7 @@ export function UserProfilePage({
                     {proj.category}
                   </span>
                   <span className="font-mono text-xs text-muted">
-                    {proj.downloads.toLocaleString()} downloads
+                    {proj.downloads.toLocaleString('en-US')} downloads
                   </span>
                 </div>
                 <h3 className="mt-3 text-base font-extrabold text-main">{proj.title}</h3>
