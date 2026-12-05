@@ -1,0 +1,25 @@
+use veinry_launcher_lib::{bedrock, db::LauncherDb, xbox_auth};
+
+#[test]
+fn detects_local_bedrock_runtime_and_xbox_folders_cleanly() {
+    let db = LauncherDb::open_in_memory().expect("in-memory SQLite should open");
+    let versions = bedrock::scan_and_sync_bedrock_versions(&db).expect("scan should succeed");
+
+    #[cfg(target_os = "windows")]
+    {
+        // On Windows environments with Bedrock installed, verify parsed metadata is valid
+        for v in &versions {
+            assert!(!v.version.is_empty());
+            assert!(!v.install_dir.is_empty());
+            println!(
+                "DETECTED_BEDROCK: id={} version={} raw={} kind={:?} dir={} com_mojang={:?}",
+                v.id, v.version, v.raw_version, v.runtime_kind, v.install_dir, v.com_mojang_dir
+            );
+        }
+    }
+
+    let accounts = xbox_auth::scan_local_windows_xbox_accounts(&db).expect("xbox scan should succeed");
+    for a in &accounts {
+        println!("DETECTED_XBOX: xuid={} gamertag={}", a.xuid, a.gamertag);
+    }
+}

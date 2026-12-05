@@ -185,7 +185,7 @@ describe('Veinry Hub UI, Brand Assets, Header Dropdown & Real Footer', () => {
 
     expect(screen.getByText('2 ms')).toBeInTheDocument();
     expect(screen.getByText('1 ms')).toBeInTheDocument();
-    expect(screen.getAllByText('Bedrock Profiles').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Instances').length).toBeGreaterThan(0);
     expect(screen.getByText('Rust Native')).toBeInTheDocument();
   });
 
