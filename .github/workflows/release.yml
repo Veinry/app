@@ -376,7 +376,7 @@ jobs:
       - name: Setup Rust with Android targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+          targets: aarch64-linux-android
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
@@ -443,25 +443,6 @@ jobs:
           APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*release*.apk" | head -n 1)
           cp "$APK" "release-artifacts/veinry-${REL_VERSION}-android-arm64-v8a.apk"
           sha256sum "release-artifacts/veinry-${REL_VERSION}-android-arm64-v8a.apk" | awk '{print $1}' > "release-artifacts/veinry-${REL_VERSION}-android-arm64-v8a.apk.sha256"
-          rm -rf src-tauri/gen/android/app/build/outputs/apk
-
-      - name: Build Android universal release APK
-        env:
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://api.veinry.com' }}
-          VITE_APP_PUBLIC_URL: ${{ vars.VITE_APP_PUBLIC_URL || 'https://veinry.com' }}
-          VEINRY_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          VEINRY_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          VEINRY_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: bunx tauri android build --apk
-
-      - name: Collect universal APK
-        env:
-          REL_VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*release*.apk" | head -n 1)
-          cp "$APK" "release-artifacts/veinry-${REL_VERSION}-android-universal.apk"
-          sha256sum "release-artifacts/veinry-${REL_VERSION}-android-universal.apk" | awk '{print $1}' > "release-artifacts/veinry-${REL_VERSION}-android-universal.apk.sha256"
           ls -la release-artifacts
 
       - name: Upload Android release artifacts
@@ -475,10 +456,12 @@ jobs:
     needs: [prepare, build-linux, build-arch, build-windows, build-android]
     runs-on: ubuntu-latest
     steps:
-      - name: Download all release artifacts
+      - name: Download release artifacts
         uses: actions/download-artifact@v4
         with:
-          path: all-artifacts
+          pattern: release-*
+          path: dist-release
+          merge-multiple: true
 
       - name: Assemble release directory & latest.json
         env:
@@ -486,9 +469,6 @@ jobs:
           REL_VERSION: ${{ needs.prepare.outputs.version }}
           REPO: ${{ github.repository }}
         run: |
-          mkdir -p dist-release
-          find all-artifacts -type f -exec cp {} dist-release/ \;
-
           BASE_URL="https://github.com/${REPO}/releases/download/${REL_TAG}"
           PUB_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
@@ -503,17 +483,15 @@ jobs:
           ARM64_SHA=""
           if [ -f "dist-release/veinry-${REL_VERSION}-android-arm64-v8a.apk.sha256" ]; then
             ARM64_SHA=$(cat "dist-release/veinry-${REL_VERSION}-android-arm64-v8a.apk.sha256")
-          fi
-          UNIV_SHA=""
-          if [ -f "dist-release/veinry-${REL_VERSION}-android-universal.apk.sha256" ]; then
-            UNIV_SHA=$(cat "dist-release/veinry-${REL_VERSION}-android-universal.apk.sha256")
+            rm -f "dist-release/veinry-${REL_VERSION}-android-arm64-v8a.apk.sha256"
           fi
 
-          export BASE_URL PUB_DATE LINUX_SIG WIN_SIG ARM64_SHA UNIV_SHA
+          export BASE_URL PUB_DATE LINUX_SIG WIN_SIG ARM64_SHA
           node -e '
             const fs = require("fs");
             const ver = process.env.REL_VERSION;
             const base = process.env.BASE_URL;
+            const apkUrl = `${base}/veinry-${ver}-android-arm64-v8a.apk`;
             const manifest = {
               version: ver,
               notes: `Veinry Launcher ${ver}`,
@@ -521,10 +499,10 @@ jobs:
               platforms: {},
               android: {
                 version: ver,
-                arm64_url: `${base}/veinry-${ver}-android-arm64-v8a.apk`,
+                arm64_url: apkUrl,
                 arm64_sha256: process.env.ARM64_SHA || undefined,
-                url: `${base}/veinry-${ver}-android-universal.apk`,
-                sha256: process.env.UNIV_SHA || undefined
+                url: apkUrl,
+                sha256: process.env.ARM64_SHA || undefined
               }
             };
             if (process.env.LINUX_SIG) {
@@ -551,5 +529,5 @@ jobs:
           name: Veinry ${{ needs.prepare.outputs.tag }}
           generate_release_notes: true
           files: |
-            dist-release/veinry-*
+            dist-release/veinry-${{ needs.prepare.outputs.version }}-*
             dist-release/latest.json
