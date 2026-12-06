@@ -35,6 +35,8 @@ class GoogleLoginActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var progressBar: ProgressBar
     private lateinit var workingOverlay: LinearLayout
+    private lateinit var workingStatusText: TextView
+    private lateinit var urlSubtitle: TextView
     @Volatile
     private var exchanging = false
     @Volatile
@@ -89,11 +91,12 @@ class GoogleLoginActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#ECEFF4"))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
-        titleCol.addView(TextView(this).apply {
-            text = "Sign in with the Google account that owns Minecraft on Play Store"
-            textSize = 12f
-            setTextColor(Color.parseColor("#9BA8BC"))
-        })
+        urlSubtitle = TextView(this).apply {
+            text = "https://accounts.google.com • Direct to Google (encrypted token stored locally)"
+            textSize = 11f
+            setTextColor(Color.parseColor("#88C0D0"))
+        }
+        titleCol.addView(urlSubtitle)
         header.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(header)
 
@@ -119,11 +122,12 @@ class GoogleLoginActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#11161F"))
             visibility = View.GONE
             addView(ProgressBar(this@GoogleLoginActivity))
-            addView(TextView(this@GoogleLoginActivity).apply {
+            workingStatusText = TextView(this@GoogleLoginActivity).apply {
                 text = "Connecting Google Play session..."
                 setTextColor(Color.parseColor("#ECEFF4"))
                 setPadding(0, dp(12), 0, 0)
-            })
+            }
+            addView(workingStatusText)
         }
         frame.addView(
             workingOverlay,
@@ -157,6 +161,14 @@ class GoogleLoginActivity : AppCompatActivity() {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (disposed || exchanging || isFinishing || isDestroyed || url == null) return
+                val parsedHost = try {
+                    android.net.Uri.parse(url).host
+                } catch (_: Exception) {
+                    null
+                }
+                if (!parsedHost.isNullOrBlank()) {
+                    urlSubtitle.text = "https://$parsedHost • Direct to Google (encrypted token stored locally)"
+                }
                 val oauthToken = cookieValue(CookieManager.getInstance().getCookie(url), OAUTH_COOKIE)
                 if (oauthToken == null || exchanging) return
                 view?.evaluateJavascript(READ_EMAIL_JS) { result ->
@@ -184,7 +196,17 @@ class GoogleLoginActivity : AppCompatActivity() {
 
         executor.execute {
             try {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        workingStatusText.text = "Exchanging Google Play token..."
+                    }
+                }
                 PlayClient.signIn(this, email, oauthToken, generation)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        workingStatusText.text = "Verifying Minecraft ownership on Google Play..."
+                    }
+                }
                 try {
                     PlayClient(this).use { it.verifyMinecraftOwnership(true) }
                 } catch (e: PlayException) {
