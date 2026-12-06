@@ -9,6 +9,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.os.Process
 import android.util.Log
+import com.google.android.gms.games.PlayGamesSdk
 import com.mojang.minecraftpe.MainActivity
 import java.io.File
 import java.security.Security
@@ -58,9 +59,20 @@ class MinecraftActivity : MainActivity() {
             val assets = createGameAssetManager(baseApk, splitApks)
             gameAssetManager = assets
             gameResources = Resources(assets, resources.displayMetrics, resources.configuration)
-            VeinryApplication.activeGameAssets = assets
+            VeinryApplication.setGameRuntimeContext(
+                assets = assets,
+                filesDir = filesDir,
+                externalFilesDir = getExternalFilesDir(null),
+                dataDir = dataDir,
+                cacheDir = cacheDir
+            )
 
             setupSecurityProvider()
+            try {
+                PlayGamesSdk.initialize(this)
+            } catch (t: Throwable) {
+                Log.w(TAG, "PlayGamesSdk init warning: ${t.message}")
+            }
             configureFirebaseExtras()
             loadMinecraftNativeLibraries(nativeLibDir)
 
@@ -68,6 +80,7 @@ class MinecraftActivity : MainActivity() {
             super.onCreate(null)
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to start Minecraft runtime: ${t.message}", t)
+            VeinryApplication.clearGameRuntimeContext()
             gameRuntimeStarted = false
             finish()
         }
@@ -92,7 +105,8 @@ class MinecraftActivity : MainActivity() {
         paths.add(applicationContext.packageResourcePath)
 
         for (path in paths) {
-            addAssetPath.invoke(assets, path)
+            val cookie = addAssetPath.invoke(assets, path) as? Int ?: 0
+            Log.i(TAG, "addAssetPath($path) -> $cookie")
         }
         return assets
     }
@@ -210,6 +224,11 @@ class MinecraftActivity : MainActivity() {
         }
     }
 
+    override fun getExternalFilesDirs(type: String?): Array<File> {
+        val dir = getExternalFilesDir(type)
+        return if (dir != null) arrayOf(dir) else super.getExternalFilesDirs(type)
+    }
+
     override fun getInternalStoragePath(): String {
         return getFilesDir().absolutePath
     }
@@ -232,7 +251,7 @@ class MinecraftActivity : MainActivity() {
 
     override fun onDestroy() {
         val profileId = intent?.getStringExtra(EXTRA_PROFILE_ID).orEmpty()
-        VeinryApplication.activeGameAssets = null
+        VeinryApplication.clearGameRuntimeContext()
         try {
             sendBroadcast(
                 Intent(ACTION_GAME_EXITED).apply {

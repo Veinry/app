@@ -18,6 +18,6 @@ import java.nio.charset.StandardCharsets;
 public class Storage {
     @NotNull
     public static String getStoragePath(@NotNull Context context) {
-        return context.getApplicationContext().getFilesDir().getPath();
+        return context.getFilesDir().getPath();
     }
 }

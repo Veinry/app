@@ -50,6 +50,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.androidgamesdk.GameActivity;
 import com.mojang.android.StringValue;
+import com.mojang.minecraftpe.input.InputDeviceManager;
 import com.mojang.minecraftpe.platforms.Platform;
 import com.microsoft.xbox.idp.interop.Interop;
 
@@ -123,6 +124,7 @@ public class MainActivity extends GameActivity implements View.OnKeyListener, Fi
     private WifiManager.MulticastLock mMulticastLock = null;
     private AppExitInfoHelper mAppExitInfoHelper = null;
     private BrazeManager mBrazeManager = null;
+    private InputDeviceManager deviceManager = null;
     Platform platform;
 
     Messenger mService = null;
@@ -230,6 +232,8 @@ public class MainActivity extends GameActivity implements View.OnKeyListener, Fi
     }
 
     public native boolean isEduMode();
+
+    public native boolean isPreview();
 
     public native boolean isPublishBuild();
 
@@ -479,6 +483,7 @@ public class MainActivity extends GameActivity implements View.OnKeyListener, Fi
         platform = Platform.createPlatform(true);
         setVolumeControlStream(3);
         FMOD.init(this);
+        deviceManager = InputDeviceManager.create(this);
         headsetConnectionReceiver = new HeadsetConnectionReceiver();
         mNetworkMonitor = new NetworkMonitor(getApplicationContext());
         platform.onAppStart(getWindow().getDecorView());
@@ -1620,6 +1625,9 @@ public class MainActivity extends GameActivity implements View.OnKeyListener, Fi
     @Override
     protected void onStart() {
         super.onStart();
+        if (deviceManager != null) {
+            deviceManager.register();
+        }
         if (_fromOnCreate) {
             _fromOnCreate = false;
             processIntent(getIntent());
@@ -1741,6 +1749,9 @@ public class MainActivity extends GameActivity implements View.OnKeyListener, Fi
     protected void onStop() {
         if (!mLeviKeepRunningInBackground || isFinishing()) {
             nativeStopThis();
+        }
+        if (deviceManager != null) {
+            deviceManager.unregister();
         }
         super.onStop();
 

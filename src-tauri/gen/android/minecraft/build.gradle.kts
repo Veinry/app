@@ -75,7 +75,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-extensions:2.2.0")
     implementation("com.android.billingclient:billing:8.3.0")
     implementation("org.conscrypt:conscrypt-android:2.5.3")
-    implementation("androidx.games:games-activity:4.0.0")
+    implementation("androidx.games:games-activity:4.4.2")
     implementation("androidx.core:core-splashscreen:1.2.0")
     implementation("androidx.preference:preference-ktx:1.2.1")
     implementation("androidx.appcompat:appcompat:1.7.1")

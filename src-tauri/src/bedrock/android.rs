@@ -20,7 +20,7 @@ use crate::{
     },
 };
 
-const LIB_EXTRACTOR_VERSION: u32 = 2;
+const LIB_EXTRACTOR_VERSION: u32 = 4;
 const MINECRAFT_PACKAGE: &str = "com.mojang.minecraftpe";
 
 const DT_NULL: i64 = 0;

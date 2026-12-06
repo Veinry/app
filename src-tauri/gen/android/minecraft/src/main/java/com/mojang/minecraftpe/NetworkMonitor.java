@@ -8,97 +8,102 @@ import android.net.NetworkRequest;
 import android.os.Build;
 
 import androidx.annotation.NonNull;
-import androidx.annotation.RequiresApi;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
+@SuppressWarnings("JavaJniMissingFunction")
 public class NetworkMonitor {
-    private enum NetworkType {
-        Cable, Wifi, Other
-    }
+    public static final int NETWORK_CATEGORY_ETHERNET = 0;
+    public static final int NETWORK_CATEGORY_WIFI = 1;
+    public static final int NETWORK_CATEGORY_OTHER = 2;
 
-    private static int[] TRANSPORT_TYPE_CABLE = new int[] { NetworkCapabilities.TRANSPORT_ETHERNET };
-    private static int[] TRANSPORT_TYPE_WIFI = new int[] { NetworkCapabilities.TRANSPORT_WIFI };
-    private static int[] TRANSPORT_TYPE_OTHER = new int[] { NetworkCapabilities.TRANSPORT_CELLULAR, NetworkCapabilities.TRANSPORT_BLUETOOTH }; // TODO: transport usb
-
-    private Context context;
-    private List<ConnectivityManager.NetworkCallback> callbacks = new ArrayList<>();
-    private int cableAvailable, wifiAvailable, otherAvailable;
+    public final HashMap<Integer, HashSet<Network>> mAvailableNetworksPerCategory = new HashMap<>();
+    public final Context mContext;
+    private final List<ConnectivityManager.NetworkCallback> mCallbacks = new ArrayList<>();
 
     public NetworkMonitor(Context context) {
-        this.context = context;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            registerCallbacks();
-        } else {
-            nativeUpdateNetworkStatus(false, true, false);
+        this.mContext = context;
+        mAvailableNetworksPerCategory.put(NETWORK_CATEGORY_ETHERNET, new HashSet<>());
+        mAvailableNetworksPerCategory.put(NETWORK_CATEGORY_WIFI, new HashSet<>());
+        mAvailableNetworksPerCategory.put(NETWORK_CATEGORY_OTHER, new HashSet<>());
+
+        _addNetworkCallbacksForTransport(NetworkCapabilities.TRANSPORT_ETHERNET, NETWORK_CATEGORY_ETHERNET);
+        _addNetworkCallbacksForTransport(NetworkCapabilities.TRANSPORT_WIFI, NETWORK_CATEGORY_WIFI);
+        _addNetworkCallbacksForTransport(NetworkCapabilities.TRANSPORT_CELLULAR, NETWORK_CATEGORY_OTHER);
+        _addNetworkCallbacksForTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH, NETWORK_CATEGORY_OTHER);
+        if (Build.VERSION.SDK_INT >= 31) {
+            _addNetworkCallbacksForTransport(NetworkCapabilities.TRANSPORT_USB, NETWORK_CATEGORY_OTHER);
         }
     }
 
-    public void finish() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP)
-            this.unregisterCallbacks();
-    }
-
-    @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
-    private void registerCallbacks() {
-        registerCallback(NetworkType.Cable, TRANSPORT_TYPE_CABLE);
-        registerCallback(NetworkType.Wifi, TRANSPORT_TYPE_WIFI);
-        registerCallback(NetworkType.Other, TRANSPORT_TYPE_OTHER);
-    }
-
-    @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
-    private void registerCallback(NetworkType type, int[] transportTypes) {
-        ConnectivityManager connMan = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+    private void _addNetworkCallbacksForTransport(int transportType, int networkCategory) {
+        ConnectivityManager connMan = (ConnectivityManager) mContext.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (connMan == null) {
+            return;
+        }
+        NetworkRequest request = _createNetworkRequestForTransport(transportType);
         ConnectivityManager.NetworkCallback callback = new ConnectivityManager.NetworkCallback() {
-            private final Set<Network> knownNetworks = new HashSet<>();
-
             @Override
             public void onAvailable(@NonNull Network network) {
-                if (knownNetworks.add(network)) {
-                    setHasNetworkType(type, true);
+                synchronized (mAvailableNetworksPerCategory) {
+                    HashSet<Network> set = mAvailableNetworksPerCategory.get(networkCategory);
+                    if (set != null) {
+                        set.add(network);
+                    }
+                    _updateStatus();
                 }
             }
 
             @Override
             public void onLost(@NonNull Network network) {
-                if (knownNetworks.remove(network)) {
-                    setHasNetworkType(type, false);
+                synchronized (mAvailableNetworksPerCategory) {
+                    HashSet<Network> set = mAvailableNetworksPerCategory.get(networkCategory);
+                    if (set != null) {
+                        set.remove(network);
+                    }
+                    _updateStatus();
                 }
             }
         };
+        connMan.registerNetworkCallback(request, callback);
+        mCallbacks.add(callback);
+    }
+
+    private NetworkRequest _createNetworkRequestForTransport(int transportType) {
         NetworkRequest.Builder builder = new NetworkRequest.Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
         if (Build.VERSION.SDK_INT >= 23) {
             builder.addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
         }
-        for (int transportType : transportTypes) {
-            builder.addTransportType(transportType);
+        builder.addTransportType(transportType);
+        return builder.build();
+    }
+
+    private void _updateStatus() {
+        HashSet<Network> eth = mAvailableNetworksPerCategory.get(NETWORK_CATEGORY_ETHERNET);
+        HashSet<Network> wifi = mAvailableNetworksPerCategory.get(NETWORK_CATEGORY_WIFI);
+        HashSet<Network> other = mAvailableNetworksPerCategory.get(NETWORK_CATEGORY_OTHER);
+        boolean hasEth = eth != null && !eth.isEmpty();
+        boolean hasWifi = wifi != null && !wifi.isEmpty();
+        boolean hasOther = other != null && !other.isEmpty();
+        nativeUpdateNetworkStatus(hasEth, hasWifi, hasOther);
+    }
+
+    public void finish() {
+        ConnectivityManager connMan = (ConnectivityManager) mContext.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (connMan != null) {
+            for (ConnectivityManager.NetworkCallback callback : mCallbacks) {
+                try {
+                    connMan.unregisterNetworkCallback(callback);
+                } catch (Exception ignored) {
+                }
+            }
         }
-        connMan.registerNetworkCallback(builder.build(), callback);
-        callbacks.add(callback);
+        mCallbacks.clear();
     }
 
-    @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
-    private void unregisterCallbacks() {
-        ConnectivityManager connMan = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
-        for (ConnectivityManager.NetworkCallback callback : callbacks)
-            connMan.unregisterNetworkCallback(callback);
-        callbacks.clear();
-    }
-
-    private void setHasNetworkType(NetworkType type, boolean available) {
-        if (type == NetworkType.Cable)
-            cableAvailable += available ? 1 : -1;
-        if (type == NetworkType.Wifi)
-            wifiAvailable += available ? 1 : -1;
-        if (type == NetworkType.Other)
-            otherAvailable += available ? 1 : -1;
-        nativeUpdateNetworkStatus(cableAvailable > 0, wifiAvailable > 0, otherAvailable > 0);
-    }
-
-
-    private native void nativeUpdateNetworkStatus(boolean cable, boolean wifi, boolean misc);
+    private native void nativeUpdateNetworkStatus(boolean ethernet, boolean wifi, boolean other);
 }

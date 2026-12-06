@@ -24,7 +24,11 @@
         <package android:name="com.mojang.minecraftpe" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>
     </queries>
 
@@ -39,6 +43,29 @@
         android:usesCleartextTraffic="${usesCleartextTraffic}"
         android:appCategory="game"
         android:isGame="true">
+
+        <meta-data
+            android:name="com.google.android.gms.games.APP_ID"
+            android:value="486187589451" />
+
+        <provider
+            android:name="com.google.android.gms.games.provider.PlayGamesInitProvider"
+            android:authorities="${applicationId}.playgamesinitprovider"
+            android:exported="false"
+            android:process=":game"
+            tools:node="merge" />
+
+        <activity
+            android:name="com.google.android.gms.games.internal.v2.resolution.GamesResolutionActivity"
+            android:exported="false"
+            android:process=":game"
+            tools:node="merge" />
+
+        <activity
+            android:name="com.google.android.gms.games.internal.v2.appshortcuts.PlayGamesAppShortcutsActivity"
+            android:exported="true"
+            android:process=":game"
+            tools:node="merge" />
 
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
