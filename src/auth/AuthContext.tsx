@@ -891,10 +891,12 @@ export function AuthProvider({
   const startOAuth = useCallback(
     async (provider: OAuthProvider, redirectUri?: string, clientRedirect?: string) => {
       const resolvedRedirect =
-        redirectUri ??
-        (typeof window !== 'undefined'
-          ? `${window.location.origin}/auth/callback/${provider}`
-          : undefined);
+        redirectUri === ''
+          ? undefined
+          : (redirectUri ??
+            (typeof window !== 'undefined'
+              ? `${window.location.origin}/auth/callback/${provider}`
+              : undefined));
       return svc.startOAuth(provider, resolvedRedirect, clientRedirect);
     },
     [svc],
@@ -903,10 +905,12 @@ export function AuthProvider({
   const completeOAuth = useCallback(
     async (provider: OAuthProvider, code: string, state: string, redirectUri?: string) => {
       const resolvedRedirect =
-        redirectUri ??
-        (typeof window !== 'undefined'
-          ? `${window.location.origin}/auth/callback/${provider}`
-          : undefined);
+        redirectUri === ''
+          ? undefined
+          : (redirectUri ??
+            (typeof window !== 'undefined'
+              ? `${window.location.origin}/auth/callback/${provider}`
+              : undefined));
       const res = await svc.exchangeOAuth(provider, code, state, resolvedRedirect);
       return resolveAuthStep(res);
     },

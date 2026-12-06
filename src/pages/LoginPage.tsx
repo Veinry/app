@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { KeyRound, ShieldCheck } from 'lucide-react';
 import {
   fetchOAuthProviders,
-  getWebPublicUrl,
   type OAuthProvider,
   type OAuthProviderInfo,
 } from '../api/client';
@@ -221,7 +220,22 @@ export function LoginPage({
       if (capabilities.isNative && !onOAuthNavigate) {
         const { invoke } = await import('@tauri-apps/api/core');
         const clientRedirect = await invoke<string>('begin_native_oauth', { provider });
-        const webRedirect = `${getWebPublicUrl()}/auth/callback/${provider}`;
+        const explicitWebBase = (
+          typeof import.meta !== 'undefined' && import.meta.env
+            ? (import.meta.env.VITE_APP_PUBLIC_URL as string | undefined)
+            : undefined
+        )
+          ?.trim()
+          .replace(/\/+$/, '');
+        const isLocalDevWebview =
+          typeof window !== 'undefined' &&
+          (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+          Boolean(window.location.port);
+        const webRedirect = explicitWebBase
+          ? `${explicitWebBase}/auth/callback/${provider}`
+          : isLocalDevWebview
+            ? `${window.location.origin}/auth/callback/${provider}`
+            : '';
         const res = await startOAuth(provider, webRedirect, clientRedirect);
 
         if (res.mode === 'dev_mock') {
