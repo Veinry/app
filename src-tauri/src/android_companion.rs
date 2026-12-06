@@ -133,6 +133,13 @@ struct OpenUrlArgs {
 }
 
 #[cfg(target_os = "android")]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OpenFolderArgs {
+    path: String,
+}
+
+#[cfg(target_os = "android")]
 pub struct AndroidCompanionState<R: Runtime>(pub PluginHandle<R>);
 
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
@@ -456,6 +463,30 @@ pub fn open_url<R: Runtime>(app: &AppHandle<R>, url: &str) -> Result<(), Launche
     #[cfg(not(target_os = "android"))]
     {
         let _ = (app, url);
+        Ok(())
+    }
+}
+
+pub fn open_folder<R: Runtime>(app: &AppHandle<R>, path: &Path) -> Result<(), LauncherError> {
+    #[cfg(target_os = "android")]
+    {
+        let state = app.try_state::<AndroidCompanionState<R>>().ok_or_else(|| {
+            LauncherError::Runtime("Android companion plugin is not initialized.".to_string())
+        })?;
+        state
+            .0
+            .run_mobile_plugin::<serde_json::Value>(
+                "openFolder",
+                OpenFolderArgs {
+                    path: path.to_string_lossy().to_string(),
+                },
+            )
+            .map_err(|e| LauncherError::Runtime(format!("Failed to open folder: {e}")))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, path);
         Ok(())
     }
 }

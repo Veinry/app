@@ -237,7 +237,6 @@ export function ProfilesPage({
   const [libraryModalOpen, setLibraryModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importFiles, setImportFiles] = useState<File[]>([]);
-  const [importPathInput, setImportPathInput] = useState('');
   const [importSkinModel, setImportSkinModel] = useState<'classic' | 'slim'>('classic');
   const [dragOverInstance, setDragOverInstance] = useState(false);
   const importFileInputRef = useRef<HTMLInputElement>(null);
@@ -569,7 +568,6 @@ export function ProfilesPage({
 
   const openImportModal = () => {
     setImportFiles([]);
-    setImportPathInput('');
     setImportSkinModel('classic');
     setImportModalOpen(true);
   };
@@ -579,8 +577,7 @@ export function ProfilesPage({
     if (!launcher || !profileDetail) return;
     const targetId = profileDetail.profile.id;
     const targetName = profileDetail.profile.name;
-    const trimmedPath = importPathInput.trim();
-    if (importFiles.length === 0 && !trimmedPath) return;
+    if (importFiles.length === 0) return;
 
     setBusyAction('import_pack');
     try {
@@ -599,14 +596,9 @@ export function ProfilesPage({
           importedNames.push(pack.project_name || pack.file_name);
         }
       }
-      if (trimmedPath) {
-        const pack = await launcher.importLocalPackFile(trimmedPath, undefined, targetId);
-        importedNames.push(pack.project_name || pack.file_name);
-      }
 
       setImportModalOpen(false);
       setImportFiles([]);
-      setImportPathInput('');
       await Promise.all([refreshLauncher(), loadSelectedDetail(targetId)]);
       setNotice({
         tone: 'ok',
@@ -877,10 +869,9 @@ export function ProfilesPage({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    {capabilities.platform !== 'android' &&
-                      (selectedSummary.instance_dir ||
-                        (detailMatchesSelected && profileDetail?.target_com_mojang) ||
-                        status?.active_com_mojang) && (
+                    {(selectedSummary.instance_dir ||
+                      (detailMatchesSelected && profileDetail?.target_com_mojang) ||
+                      status?.active_com_mojang) && (
                       <button
                         type="button"
                         aria-label="Open instance folder"
@@ -891,7 +882,15 @@ export function ProfilesPage({
                             (detailMatchesSelected ? profileDetail?.target_com_mojang : null) ||
                             status?.active_com_mojang;
                           if (targetDir) {
-                            void launcher.openPathInExplorer(targetDir);
+                            void launcher.openPathInExplorer(targetDir).catch((err) => {
+                              setNotice({
+                                tone: 'err',
+                                text:
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Failed to open instance folder.',
+                              });
+                            });
                           }
                         }}
                         className="mc-btn cursor-pointer p-2 text-muted hover:text-main"
@@ -1379,22 +1378,7 @@ export function ProfilesPage({
                 </p>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="block font-mono text-[11px] font-bold text-muted uppercase">
-                  Or Enter File Path
-                </label>
-                <input
-                  type="text"
-                  aria-label="External pack file path"
-                  value={importPathInput}
-                  onChange={(e) => setImportPathInput(e.target.value)}
-                  placeholder="C:\Users\You\Downloads\custom-addon.mcaddon"
-                  className="mc-input w-full px-3 py-2 font-mono text-xs"
-                />
-              </div>
-
-              {(importFiles.some((f) => f.name.toLowerCase().endsWith('.png')) ||
-                importPathInput.trim().toLowerCase().endsWith('.png')) && (
+              {importFiles.some((f) => f.name.toLowerCase().endsWith('.png')) && (
                 <div className="space-y-1.5">
                   <span className="block font-mono text-[11px] font-bold text-muted uppercase">
                     PNG Skin Model
@@ -1436,10 +1420,7 @@ export function ProfilesPage({
                 </button>
                 <button
                   type="submit"
-                  disabled={
-                    busyAction === 'import_pack' ||
-                    (importFiles.length === 0 && !importPathInput.trim())
-                  }
+                  disabled={busyAction === 'import_pack' || importFiles.length === 0}
                   className="mc-btn-accent cursor-pointer px-4 py-2 text-xs font-extrabold uppercase disabled:opacity-50"
                 >
                   {busyAction === 'import_pack' ? 'Importing...' : 'Import & Sync'}

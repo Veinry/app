@@ -741,33 +741,32 @@ pub fn inspect_profile_conflicts(
 }
 
 #[tauri::command]
-pub fn open_path_in_explorer(path: String) -> Result<(), LauncherError> {
+pub fn open_path_in_explorer(app: tauri::AppHandle, path: String) -> Result<(), LauncherError> {
     let target = PathBuf::from(&path);
     if !target.exists() {
         std::fs::create_dir_all(&target)?;
     }
     #[cfg(target_os = "windows")]
     {
+        let _ = app;
         std::process::Command::new("explorer.exe")
             .arg(&target)
             .spawn()?;
     }
     #[cfg(target_os = "linux")]
     {
+        let _ = app;
         std::process::Command::new("xdg-open").arg(&target).spawn()?;
     }
     #[cfg(target_os = "macos")]
     {
+        let _ = app;
         std::process::Command::new("open").arg(&target).spawn()?;
     }
     #[cfg(target_os = "android")]
     {
-        return Err(LauncherError::Validation(format!(
-            "App files are stored in Android sandbox: {}",
-            target.display()
-        )));
+        crate::android_companion::open_folder(&app, &target)?;
     }
-    #[allow(unreachable_code)]
     Ok(())
 }
 

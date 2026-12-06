@@ -1035,7 +1035,7 @@ export function LauncherSettingsPage() {
               About &amp; Diagnostics
             </h2>
           </div>
-          {status?.data_dir && launcher && capabilities.platform !== 'android' && (
+          {status?.data_dir && launcher && (
             <button
               type="button"
               onClick={() => void launcher.openPathInExplorer(status.data_dir)}

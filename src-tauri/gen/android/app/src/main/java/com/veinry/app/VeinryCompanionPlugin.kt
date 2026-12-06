@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
@@ -43,6 +44,11 @@ class ImportPackArgs {
 @InvokeArg
 class OpenUrlArgs {
     var url: String = ""
+}
+
+@InvokeArg
+class OpenFolderArgs {
+    var path: String = ""
 }
 
 @InvokeArg
@@ -625,6 +631,72 @@ class VeinryCompanionPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.resolve(ret)
         } catch (e: Exception) {
             invoke.reject("Failed to open URL: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    @Command
+    fun openFolder(invoke: Invoke) {
+        val args = invoke.parseArgs(OpenFolderArgs::class.java)
+        val rawPath = args.path.trim()
+        if (rawPath.isEmpty()) {
+            invoke.reject("Target folder path is empty.")
+            return
+        }
+        try {
+            val target = File(rawPath)
+            if (!target.exists()) {
+                target.mkdirs()
+            }
+            val authority = "${activity.packageName}.documents"
+            val docId = VeinryDocumentsProvider.documentIdForPath(activity, target)
+            val docUri = DocumentsContract.buildDocumentUri(authority, docId)
+            val rootUri = DocumentsContract.buildRootUri(authority, VeinryDocumentsProvider.ROOT_ID)
+
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+
+            val launched = if (viewIntent.resolveActivity(activity.packageManager) != null) {
+                activity.startActivity(viewIntent)
+                true
+            } else {
+                var started = false
+                for (pkg in listOf("com.google.android.documentsui", "com.android.documentsui")) {
+                    val pkgIntent = Intent(viewIntent).setPackage(pkg)
+                    if (pkgIntent.resolveActivity(activity.packageManager) != null) {
+                        activity.startActivity(pkgIntent)
+                        started = true
+                        break
+                    }
+                }
+                if (!started) {
+                    val rootIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(rootUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (rootIntent.resolveActivity(activity.packageManager) != null) {
+                        activity.startActivity(rootIntent)
+                        started = true
+                    }
+                }
+                started
+            }
+
+            if (!launched) {
+                invoke.reject("No compatible Android Files app is available to open: ${target.absolutePath}")
+                return
+            }
+
+            val ret = JSObject()
+            ret.put("opened", true)
+            invoke.resolve(ret)
+        } catch (e: Exception) {
+            invoke.reject("Failed to open folder: ${e.message ?: e.javaClass.simpleName}")
         }
     }
 }
