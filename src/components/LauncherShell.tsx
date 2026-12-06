@@ -16,6 +16,11 @@ import {
 import { useAuth } from '../auth/AuthContext';
 import { useLauncher } from '../launcher/LauncherContext';
 import { usePlatform } from '../platform/context';
+import {
+  checkForLauncherUpdate,
+  installLauncherUpdate,
+  type LauncherUpdateCheckResult,
+} from '../platform/updater';
 import { Link, useRouter } from '../router/Router';
 import { VeinryLogo } from './VeinryLogo';
 import { XboxAccountModal } from './XboxAccountModal';
@@ -36,6 +41,26 @@ export function LauncherShell({ children }: { children: ReactNode }) {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const startupAppliedRef = useRef(false);
+  const updateCheckedRef = useRef(false);
+  const [availableUpdate, setAvailableUpdate] = useState<LauncherUpdateCheckResult | null>(null);
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const [updatePercent, setUpdatePercent] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (updateCheckedRef.current || !capabilities.isNative) return;
+    updateCheckedRef.current = true;
+    let active = true;
+    void checkForLauncherUpdate(capabilities.platform)
+      .then((res) => {
+        if (active && res) {
+          setAvailableUpdate(res);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [capabilities.isNative, capabilities.platform]);
 
   useEffect(() => {
     if (startupAppliedRef.current) return;
@@ -330,6 +355,69 @@ export function LauncherShell({ children }: { children: ReactNode }) {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {availableUpdate && (
+          <div className="px-4 pt-3 sm:px-6">
+            <div
+              role="status"
+              className="mc-panel flex flex-wrap items-center justify-between gap-3 border-accent/70 bg-accent/10 px-4 py-2.5 text-sm text-main"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <Download className="h-4 w-4 shrink-0 text-accent" />
+                <span className="truncate font-bold">
+                  Veinry v{availableUpdate.version} is available (current v{availableUpdate.currentVersion}).
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  disabled={updateBusy}
+                  onClick={() => {
+                    setUpdateBusy(true);
+                    setUpdatePercent(null);
+                    void installLauncherUpdate(
+                      availableUpdate,
+                      (u) => bridge.openExternalUrl(u),
+                      (done, total) => {
+                        if (total && total > 0) {
+                          setUpdatePercent(Math.min(100, Math.round((done / total) * 100)));
+                        }
+                      },
+                    )
+                      .catch((err) => {
+                        setNotice({
+                          tone: 'err',
+                          text:
+                            err instanceof Error
+                              ? err.message
+                              : 'Failed to install launcher update.',
+                        });
+                      })
+                      .finally(() => setUpdateBusy(false));
+                  }}
+                  className="mc-btn-accent cursor-pointer px-3 py-1 text-xs font-extrabold uppercase disabled:opacity-60"
+                >
+                  {updateBusy
+                    ? updatePercent !== null
+                      ? `Updating ${updatePercent}%`
+                      : 'Updating...'
+                    : availableUpdate.canSelfUpdate
+                      ? 'Update Now'
+                      : 'Download Update'}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Dismiss update banner"
+                  disabled={updateBusy}
+                  onClick={() => setAvailableUpdate(null)}
+                  className="cursor-pointer p-1 text-muted hover:text-main"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

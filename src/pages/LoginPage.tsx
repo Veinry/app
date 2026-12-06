@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { KeyRound, ShieldCheck } from 'lucide-react';
 import {
   fetchOAuthProviders,
+  getWebPublicUrl,
   type OAuthProvider,
   type OAuthProviderInfo,
 } from '../api/client';
@@ -13,6 +14,7 @@ import {
   validatePasswordField,
   validateUsernameField,
 } from '../components/FormFieldError';
+import { usePlatform } from '../platform/context';
 import { useRouter } from '../router/Router';
 
 const PROVIDER_META: Record<
@@ -40,9 +42,19 @@ export function LoginPage({
   providersLoader?: () => Promise<OAuthProviderInfo[]>;
   onOAuthNavigate?: (authorizeUrl: string) => void;
 }) {
-  const { status, user, login, register, verifyTwoFactor, cancelTwoFactor, startOAuth } =
-    useAuth();
+  const {
+    status,
+    user,
+    login,
+    register,
+    verifyTwoFactor,
+    cancelTwoFactor,
+    startOAuth,
+    completeOAuth,
+  } = useAuth();
+  const { bridge, capabilities } = usePlatform();
   const { searchParams, navigate } = useRouter();
+  const nativeOAuthCancelRef = useRef<(() => void) | null>(null);
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [identifier, setIdentifier] = useState('');
@@ -189,13 +201,133 @@ export function LoginPage({
     navigate('/login', { replace: true });
   };
 
+  useEffect(() => {
+    return () => {
+      nativeOAuthCancelRef.current?.();
+    };
+  }, []);
+
   const handleOAuth = async (provider: OAuthProvider) => {
     setError(null);
     setOauthBusy(provider);
+    nativeOAuthCancelRef.current?.();
+    nativeOAuthCancelRef.current = null;
+
     try {
       if (typeof window !== 'undefined' && nextParam) {
         window.sessionStorage.setItem('veinry.oauth_next', nextParam);
       }
+
+      if (capabilities.isNative && !onOAuthNavigate) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        const clientRedirect = await invoke<string>('begin_native_oauth', { provider });
+        const webRedirect = `${getWebPublicUrl()}/auth/callback/${provider}`;
+        const res = await startOAuth(provider, webRedirect, clientRedirect);
+
+        if (res.mode === 'dev_mock') {
+          const parsed = new URL(res.authorize_url);
+          const code = parsed.searchParams.get('code');
+          const state = parsed.searchParams.get('state');
+          if (code && state) {
+            const step = await completeOAuth(provider, code, state, webRedirect);
+            setOauthBusy(null);
+            if (step.step === 'two_factor_required') {
+              setChallengeToken(step.challengeToken);
+              return;
+            }
+            navigate(nextParam || `/user/${step.user.username}`, { replace: true });
+            return;
+          }
+        }
+
+        let disposed = false;
+        let unlistenDesktop: (() => void) | null = null;
+        let androidTimer: number | null = null;
+
+        const cleanup = () => {
+          disposed = true;
+          unlistenDesktop?.();
+          unlistenDesktop = null;
+          if (androidTimer !== null) {
+            window.clearInterval(androidTimer);
+            androidTimer = null;
+          }
+        };
+        nativeOAuthCancelRef.current = cleanup;
+
+        const finishNativeCallback = async (payload: {
+          provider?: string;
+          code?: string | null;
+          state?: string | null;
+          error?: string | null;
+        }) => {
+          if (disposed) return;
+          cleanup();
+          nativeOAuthCancelRef.current = null;
+          if (payload.error) {
+            setError(`Provider returned error: ${payload.error}`);
+            setOauthBusy(null);
+            return;
+          }
+          if (!payload.code || !payload.state) {
+            setError('Missing authorization code or state from browser sign-in.');
+            setOauthBusy(null);
+            return;
+          }
+          try {
+            const step = await completeOAuth(
+              (payload.provider as OAuthProvider) || provider,
+              payload.code,
+              payload.state,
+              webRedirect,
+            );
+            setOauthBusy(null);
+            if (step.step === 'two_factor_required') {
+              setChallengeToken(step.challengeToken);
+              return;
+            }
+            navigate(nextParam || `/user/${step.user.username}`, { replace: true });
+          } catch (err) {
+            setError(err instanceof Error ? err.message : `Failed to complete ${provider} sign in`);
+            setOauthBusy(null);
+          }
+        };
+
+        if (capabilities.platform === 'android') {
+          androidTimer = window.setInterval(() => {
+            if (disposed) return;
+            void invoke<{
+              hasCallback: boolean;
+              provider?: string;
+              code?: string | null;
+              state?: string | null;
+              error?: string | null;
+            } | null>('poll_android_oauth_callback')
+              .then((cb) => {
+                if (cb && cb.hasCallback) {
+                  void finishNativeCallback(cb);
+                }
+              })
+              .catch(() => {
+                // Ignore transient poll errors
+              });
+          }, 500);
+        } else {
+          const { listen } = await import('@tauri-apps/api/event');
+          unlistenDesktop = await listen<{
+            provider: string;
+            code?: string | null;
+            state?: string | null;
+            error?: string | null;
+          }>('veinry://oauth-callback', (event) => {
+            void finishNativeCallback(event.payload);
+          });
+        }
+
+        await bridge.openExternalUrl(res.authorize_url);
+        return;
+      }
+
       const res = await startOAuth(provider);
       if (onOAuthNavigate) {
         onOAuthNavigate(res.authorize_url);
@@ -208,6 +340,8 @@ export function LoginPage({
         }
       }
     } catch (err) {
+      nativeOAuthCancelRef.current?.();
+      nativeOAuthCancelRef.current = null;
       setError(err instanceof Error ? err.message : `Failed to start ${provider} sign in`);
       setOauthBusy(null);
     }
@@ -490,6 +624,19 @@ export function LoginPage({
               </button>
             );
           })}
+          {oauthBusy && capabilities.isNative && (
+            <button
+              type="button"
+              onClick={() => {
+                nativeOAuthCancelRef.current?.();
+                nativeOAuthCancelRef.current = null;
+                setOauthBusy(null);
+              }}
+              className="w-full cursor-pointer text-center text-xs font-bold text-muted hover:text-main"
+            >
+              Cancel browser sign-in
+            </button>
+          )}
         </div>
       </div>
     </div>

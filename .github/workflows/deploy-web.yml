@@ -1,0 +1,43 @@
+name: Deploy Web (Cloudflare Pages SSR)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: write
+
+jobs:
+  deploy:
+    name: Build & Deploy Cloudflare Pages SSR
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck & Test
+        run: bun run typecheck && bun run test
+
+      - name: Build Client & SSR Bundles
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://api.veinry.com' }}
+          VITE_APP_PUBLIC_URL: ${{ vars.VITE_APP_PUBLIC_URL || 'https://veinry.com' }}
+        run: bun run build:all
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist/client --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT || 'veinry-web' }} --branch=${{ github.ref_name }}

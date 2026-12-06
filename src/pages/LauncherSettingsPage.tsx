@@ -21,6 +21,11 @@ import { SelectInput } from '../components/CustomInputs';
 import { XboxAccountModal } from '../components/XboxAccountModal';
 import { useLauncher } from '../launcher/LauncherContext';
 import { usePlatform } from '../platform/context';
+import {
+  checkForLauncherUpdate,
+  installLauncherUpdate,
+  type LauncherUpdateCheckResult,
+} from '../platform/updater';
 import type {
   AndroidPlayAccountStatus,
   AppInfo,
@@ -109,6 +114,11 @@ export function LauncherSettingsPage() {
   // Android Google Play Version Downloader
   const [androidPlayAccount, setAndroidPlayAccount] = useState<AndroidPlayAccountStatus | null>(null);
   const [androidPlayBusy, setAndroidPlayBusy] = useState(false);
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateInstalling, setUpdateInstalling] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null);
+  const [pendingUpdate, setPendingUpdate] = useState<LauncherUpdateCheckResult | null>(null);
+  const [updateStatusText, setUpdateStatusText] = useState<string | null>(null);
 
   const linuxEngine = linuxEngineOverride ?? linuxEngineStatus;
   const isXboxLoggedIn = Boolean(activeXboxAccount && activeXboxAccount.has_oauth_session);
@@ -1039,16 +1049,47 @@ export function LauncherSettingsPage() {
               About &amp; Diagnostics
             </h2>
           </div>
-          {status?.data_dir && launcher && (
-            <button
-              type="button"
-              onClick={() => void launcher.openPathInExplorer(status.data_dir)}
-              className="mc-btn cursor-pointer px-3 py-1.5 text-xs font-bold"
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-              <span>Open Data &amp; DB Folder</span>
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {capabilities.isNative && (
+              <button
+                type="button"
+                disabled={updateChecking || updateInstalling}
+                onClick={() => {
+                  setUpdateChecking(true);
+                  setUpdateStatusText(null);
+                  void checkForLauncherUpdate(capabilities.platform)
+                    .then((res) => {
+                      setPendingUpdate(res);
+                      setUpdateStatusText(
+                        res
+                          ? `Update available: v${res.version}`
+                          : `You are up to date (v${appInfo?.version ?? '0.1.0'}).`,
+                      );
+                    })
+                    .catch((err) => {
+                      setUpdateStatusText(
+                        err instanceof Error ? err.message : 'Unable to check for updates.',
+                      );
+                    })
+                    .finally(() => setUpdateChecking(false));
+                }}
+                className="mc-btn cursor-pointer px-3 py-1.5 text-xs font-bold disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${updateChecking ? 'animate-spin' : ''}`} />
+                <span>{updateChecking ? 'Checking...' : 'Check for Updates'}</span>
+              </button>
+            )}
+            {status?.data_dir && launcher && (
+              <button
+                type="button"
+                onClick={() => void launcher.openPathInExplorer(status.data_dir)}
+                className="mc-btn cursor-pointer px-3 py-1.5 text-xs font-bold"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                <span>Open Data &amp; DB Folder</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid gap-3 p-5 sm:grid-cols-2">
@@ -1071,6 +1112,49 @@ export function LauncherSettingsPage() {
             </div>
           </div>
         </div>
+        {(updateStatusText || pendingUpdate) && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-border px-5 py-3">
+            <span className="text-xs font-bold text-muted">
+              {updateStatusText ?? `Update v${pendingUpdate?.version} is ready to install.`}
+            </span>
+            {pendingUpdate && (
+              <button
+                type="button"
+                disabled={updateInstalling}
+                onClick={() => {
+                  setUpdateInstalling(true);
+                  setUpdateProgress(null);
+                  void installLauncherUpdate(
+                    pendingUpdate,
+                    (u) => bridge.openExternalUrl(u),
+                    (done, total) => {
+                      if (total && total > 0) {
+                        setUpdateProgress(Math.min(100, Math.round((done / total) * 100)));
+                      }
+                    },
+                  )
+                    .catch((err) => {
+                      setNotice({
+                        tone: 'err',
+                        text:
+                          err instanceof Error ? err.message : 'Failed to install update.',
+                      });
+                    })
+                    .finally(() => setUpdateInstalling(false));
+                }}
+                className="mc-btn-accent cursor-pointer px-3 py-1.5 text-xs font-extrabold uppercase disabled:opacity-60"
+              >
+                {updateInstalling
+                  ? updateProgress !== null
+                    ? `Installing ${updateProgress}%`
+                    : 'Downloading...'
+                  : pendingUpdate.canSelfUpdate
+                    ? `Install v${pendingUpdate.version}`
+                    : `Download v${pendingUpdate.version}`}
+              </button>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Change Storage Folder Modal */}

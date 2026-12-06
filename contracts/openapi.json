@@ -328,6 +328,47 @@
         }
       }
     },
+    "/api/v1/auth/oauth/handoff": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "oauth_handoff",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "description": "OAuth CSRF state parameter",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Optional native launcher handoff redirect URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthHandoffResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing state parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/oauth/{provider}/exchange": {
       "post": {
         "tags": [
@@ -409,6 +450,15 @@
             "name": "redirect_uri",
             "in": "query",
             "description": "Frontend callback URL",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client_redirect",
+            "in": "query",
+            "description": "Optional native launcher handoff URL (loopback or veinry://)",
             "required": false,
             "schema": {
               "type": "string"
@@ -6152,6 +6202,17 @@
           },
           "state": {
             "type": "string"
+          }
+        }
+      },
+      "OAuthHandoffResponse": {
+        "type": "object",
+        "properties": {
+          "client_redirect": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

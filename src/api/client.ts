@@ -119,6 +119,14 @@ export function getApiBaseUrl(): string {
   return (envUrl && envUrl.trim().length > 0 ? envUrl : 'http://127.0.0.1:8080').replace(/\/+$/, '');
 }
 
+export function getWebPublicUrl(): string {
+  const envUrl =
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? (import.meta.env.VITE_APP_PUBLIC_URL as string | undefined)
+      : undefined;
+  return (envUrl && envUrl.trim().length > 0 ? envUrl : 'https://veinry.com').replace(/\/+$/, '');
+}
+
 export function createVeinryClient(baseUrl = getApiBaseUrl()) {
   return createClient<paths>({ baseUrl });
 }
@@ -230,12 +238,16 @@ export async function logoutSession(
 export async function startOAuthFlow(
   provider: OAuthProvider,
   redirectUri?: string,
+  clientRedirect?: string,
   client = apiClient,
 ): Promise<OAuthStartResponse> {
+  const query: { redirect_uri?: string; client_redirect?: string } = {};
+  if (redirectUri) query.redirect_uri = redirectUri;
+  if (clientRedirect) query.client_redirect = clientRedirect;
   const result = await client.GET('/api/v1/auth/oauth/{provider}/start', {
     params: {
       path: { provider },
-      query: redirectUri ? { redirect_uri: redirectUri } : {},
+      query,
     },
   });
   if (result.data) {
@@ -243,6 +255,16 @@ export async function startOAuthFlow(
   }
   const status = (result.response as Response).status;
   throw toApiError(status, result.error, `Failed to start ${provider} OAuth`);
+}
+
+export async function fetchOAuthHandoff(
+  state: string,
+  client = apiClient,
+): Promise<string | null> {
+  const result = await client.GET('/api/v1/auth/oauth/handoff', {
+    params: { query: { state } },
+  });
+  return result.data?.client_redirect ?? null;
 }
 
 export async function exchangeOAuthCode(

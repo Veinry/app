@@ -1124,3 +1124,299 @@ pub fn sign_out_android_play_account(
 ) -> crate::android_companion::GooglePlayStatus {
     crate::android_companion::sign_out_google_play(&app)
 }
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeOAuthCallbackPayload {
+    pub provider: String,
+    pub code: Option<String>,
+    pub state: Option<String>,
+    pub error: Option<String>,
+}
+
+#[tauri::command]
+pub async fn begin_native_oauth(
+    app: tauri::AppHandle,
+    provider: String,
+) -> Result<String, LauncherError> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        Ok(format!("veinry://auth/callback/{provider}"))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        use tauri::{Emitter, Manager};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .map_err(|e| LauncherError::Runtime(format!("Failed to bind local OAuth listener: {e}")))?;
+        let port = listener
+            .local_addr()
+            .map_err(|e| LauncherError::Runtime(format!("Failed to read local OAuth port: {e}")))?
+            .port();
+        let callback_url = format!("http://127.0.0.1:{port}/auth/callback/{provider}");
+
+        tokio::spawn(async move {
+            let accept_res = tokio::time::timeout(
+                std::time::Duration::from_secs(300),
+                listener.accept(),
+            )
+            .await;
+
+            let Ok(Ok((mut socket, _))) = accept_res else {
+                return;
+            };
+
+            let mut buf = [0u8; 8192];
+            let n = match socket.read(&mut buf).await {
+                Ok(n) if n > 0 => n,
+                _ => return,
+            };
+            let req_str = String::from_utf8_lossy(&buf[..n]);
+            let first_line = req_str.lines().next().unwrap_or_default();
+            let target = first_line.split_whitespace().nth(1).unwrap_or("/");
+
+            let mut code: Option<String> = None;
+            let mut state: Option<String> = None;
+            let mut error: Option<String> = None;
+
+            if let Ok(parsed) = reqwest::Url::parse(&format!("http://127.0.0.1{target}")) {
+                for (k, v) in parsed.query_pairs() {
+                    match k.as_ref() {
+                        "code" => code = Some(v.into_owned()),
+                        "state" => state = Some(v.into_owned()),
+                        "error" => error = Some(v.into_owned()),
+                        _ => {}
+                    }
+                }
+            }
+
+            let html_body = if error.is_some() || code.is_none() || state.is_none() {
+                "<!doctype html><html><body style=\"background:#181C24;color:#ECEFF4;font-family:system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;\"><div style=\"background:#222834;border:2px solid #354052;padding:24px;max-width:420px;text-align:center;\"><h2 style=\"margin:0 0 8px;color:#F87171;\">Sign-in Not Completed</h2><p style=\"color:#A6B3C5;margin:0;\">You can close this tab and return to Veinry Launcher.</p></div></body></html>"
+            } else {
+                "<!doctype html><html><body style=\"background:#181C24;color:#ECEFF4;font-family:system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;\"><div style=\"background:#222834;border:2px solid #354052;padding:24px;max-width:420px;text-align:center;\"><h2 style=\"margin:0 0 8px;color:#5EB2E5;\">Signed in to Veinry</h2><p style=\"color:#A6B3C5;margin:0;\">You can close this tab and return to Veinry Launcher.</p></div></body></html>"
+            };
+            let http_resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                html_body.len(),
+                html_body
+            );
+            let _ = socket.write_all(http_resp.as_bytes()).await;
+            let _ = socket.shutdown().await;
+
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.unminimize();
+                let _ = win.set_focus();
+            }
+
+            let _ = app.emit(
+                "veinry://oauth-callback",
+                NativeOAuthCallbackPayload {
+                    provider,
+                    code,
+                    state,
+                    error,
+                },
+            );
+        });
+
+        Ok(callback_url)
+    }
+}
+
+#[tauri::command]
+pub fn poll_android_oauth_callback(
+    app: tauri::AppHandle,
+) -> Option<crate::android_companion::AndroidOAuthCallback> {
+    crate::android_companion::consume_pending_oauth_callback(&app)
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUpdateInfo {
+    pub version: String,
+    pub current_version: String,
+    pub notes: Option<String>,
+    pub pub_date: Option<String>,
+    pub download_url: String,
+    pub sha256: Option<String>,
+    pub is_android: bool,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+struct ReleaseManifestAndroid {
+    version: Option<String>,
+    url: Option<String>,
+    arm64_url: Option<String>,
+    sha256: Option<String>,
+    arm64_sha256: Option<String>,
+    notes: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+struct ReleaseManifestPlatform {
+    url: String,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+struct ReleaseManifest {
+    version: String,
+    notes: Option<String>,
+    pub_date: Option<String>,
+    #[serde(default)]
+    platforms: std::collections::HashMap<String, ReleaseManifestPlatform>,
+    android: Option<ReleaseManifestAndroid>,
+}
+
+fn parse_semver_tuple(raw: &str) -> Option<(u64, u64, u64)> {
+    let clean = raw.trim().trim_start_matches('v').split('-').next()?;
+    let mut parts = clean.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    let patch = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    Some((major, minor, patch))
+}
+
+fn is_newer_version(latest: &str, current: &str) -> bool {
+    match (parse_semver_tuple(latest), parse_semver_tuple(current)) {
+        (Some(l), Some(c)) => l > c,
+        _ => latest.trim() != current.trim(),
+    }
+}
+
+#[tauri::command]
+pub async fn check_app_update(
+    app: tauri::AppHandle,
+    state: State<'_, LauncherState>,
+) -> Result<Option<AppUpdateInfo>, LauncherError> {
+    let manifest_url = option_env!("VEINRY_UPDATE_MANIFEST_URL")
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("https://github.com/Veinry/app/releases/latest/download/latest.json");
+
+    let current_version = app.package_info().version.to_string();
+    let manifest: ReleaseManifest = state
+        .http
+        .get(manifest_url)
+        .header("User-Agent", format!("Veinry/{current_version}"))
+        .send()
+        .await
+        .map_err(|e| LauncherError::Runtime(format!("Failed to check for updates: {e}")))?
+        .error_for_status()
+        .map_err(|e| LauncherError::Runtime(format!("Update manifest unavailable: {e}")))?
+        .json()
+        .await
+        .map_err(|e| LauncherError::Runtime(format!("Invalid update manifest: {e}")))?;
+
+    if cfg!(target_os = "android") {
+        let Some(android) = manifest.android else {
+            return Ok(None);
+        };
+        let target_ver = android.version.unwrap_or(manifest.version);
+        if !is_newer_version(&target_ver, &current_version) {
+            return Ok(None);
+        }
+        let is_arm64 = cfg!(target_arch = "aarch64");
+        let (download_url, sha256) = if is_arm64 {
+            (
+                android.arm64_url.or(android.url),
+                android.arm64_sha256.or(android.sha256),
+            )
+        } else {
+            (android.url, android.sha256)
+        };
+        let Some(download_url) = download_url else {
+            return Ok(None);
+        };
+        return Ok(Some(AppUpdateInfo {
+            version: target_ver,
+            current_version,
+            notes: android.notes.or(manifest.notes),
+            pub_date: manifest.pub_date,
+            download_url,
+            sha256,
+            is_android: true,
+        }));
+    }
+
+    if !is_newer_version(&manifest.version, &current_version) {
+        return Ok(None);
+    }
+
+    let platform_key = if cfg!(target_os = "windows") {
+        "windows-x86_64"
+    } else {
+        "linux-x86_64"
+    };
+    let download_url = manifest
+        .platforms
+        .get(platform_key)
+        .map(|p| p.url.clone())
+        .unwrap_or_else(|| "https://github.com/Veinry/app/releases/latest".to_string());
+
+    Ok(Some(AppUpdateInfo {
+        version: manifest.version,
+        current_version,
+        notes: manifest.notes,
+        pub_date: manifest.pub_date,
+        download_url,
+        sha256: None,
+        is_android: false,
+    }))
+}
+
+#[tauri::command]
+pub async fn install_android_app_update(
+    app: tauri::AppHandle,
+    state: State<'_, LauncherState>,
+    url: String,
+    sha256: Option<String>,
+) -> Result<(), LauncherError> {
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, state, url, sha256);
+        Err(LauncherError::Runtime(
+            "Android APK installer is only supported on Android.".to_string(),
+        ))
+    }
+    #[cfg(target_os = "android")]
+    {
+        use sha2::{Digest, Sha256};
+        use tauri::Manager;
+
+        let cache_dir = app
+            .path()
+            .app_cache_dir()
+            .map_err(|e| LauncherError::Runtime(format!("Failed to resolve cache dir: {e}")))?;
+        tokio::fs::create_dir_all(&cache_dir).await?;
+        let apk_path = cache_dir.join("veinry-update.apk");
+
+        let resp = state
+            .http
+            .get(&url)
+            .header("User-Agent", "Veinry-Android-Updater")
+            .send()
+            .await
+            .map_err(|e| LauncherError::Runtime(format!("Failed to download update APK: {e}")))?
+            .error_for_status()
+            .map_err(|e| LauncherError::Runtime(format!("Update APK download failed: {e}")))?;
+
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| LauncherError::Runtime(format!("Failed reading update APK: {e}")))?;
+
+        if let Some(expected) = sha256.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let actual = hex::encode(Sha256::digest(&bytes));
+            if !actual.eq_ignore_ascii_case(expected) {
+                return Err(LauncherError::Validation(format!(
+                    "Update APK SHA-256 mismatch (expected {expected}, got {actual})"
+                )));
+            }
+        }
+
+        tokio::fs::write(&apk_path, &bytes).await?;
+        crate::android_companion::install_apk_update(&app, &apk_path)
+    }
+}

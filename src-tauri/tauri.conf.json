@@ -27,6 +27,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/64x64.png",
       "icons/128x128.png",
@@ -34,5 +35,13 @@
       "icons/icon.ico",
       "icons/icon.png"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE2REQ0NzBDNzlGNjIzNkEKUldScUkvWjVERWZkRmtSa3BKYUl4NUhjUUVxdElZZXFHSlNXRFIvVGkxaGxaVlRSUzZNdGF3Y08K",
+      "endpoints": [
+        "https://github.com/Veinry/app/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

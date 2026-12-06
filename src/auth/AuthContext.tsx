@@ -151,7 +151,11 @@ export interface AuthContextValue {
   register: (payload: RegisterRequest) => Promise<UserProfile>;
   verifyTwoFactor: (challengeToken: string, code: string) => Promise<UserProfile>;
   cancelTwoFactor: (challengeToken?: string | null) => Promise<void>;
-  startOAuth: (provider: OAuthProvider, redirectUri?: string) => Promise<OAuthStartResponse>;
+  startOAuth: (
+    provider: OAuthProvider,
+    redirectUri?: string,
+    clientRedirect?: string,
+  ) => Promise<OAuthStartResponse>;
   completeOAuth: (
     provider: OAuthProvider,
     code: string,
@@ -277,7 +281,11 @@ export interface AuthServiceOverrides {
     accessToken?: string | null;
     logoutAll?: boolean;
   }) => Promise<void>;
-  startOAuth?: (provider: OAuthProvider, redirectUri?: string) => Promise<OAuthStartResponse>;
+  startOAuth?: (
+    provider: OAuthProvider,
+    redirectUri?: string,
+    clientRedirect?: string,
+  ) => Promise<OAuthStartResponse>;
   exchangeOAuth?: (
     provider: OAuthProvider,
     code: string,
@@ -515,7 +523,8 @@ export function AuthProvider({
           logoutSession(opts)),
       startOAuth:
         services?.startOAuth ??
-        ((provider: OAuthProvider, redirectUri?: string) => startOAuthFlow(provider, redirectUri)),
+        ((provider: OAuthProvider, redirectUri?: string, clientRedirect?: string) =>
+          startOAuthFlow(provider, redirectUri, clientRedirect)),
       exchangeOAuth:
         services?.exchangeOAuth ??
         ((provider: OAuthProvider, code: string, state: string, redirectUri?: string) =>
@@ -880,13 +889,13 @@ export function AuthProvider({
   );
 
   const startOAuth = useCallback(
-    async (provider: OAuthProvider, redirectUri?: string) => {
+    async (provider: OAuthProvider, redirectUri?: string, clientRedirect?: string) => {
       const resolvedRedirect =
         redirectUri ??
         (typeof window !== 'undefined'
           ? `${window.location.origin}/auth/callback/${provider}`
           : undefined);
-      return svc.startOAuth(provider, resolvedRedirect);
+      return svc.startOAuth(provider, resolvedRedirect, clientRedirect);
     },
     [svc],
   );

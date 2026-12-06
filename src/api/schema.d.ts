@@ -132,6 +132,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/oauth/handoff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["oauth_handoff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/oauth/{provider}/exchange": {
         parameters: {
             query?: never;
@@ -1481,6 +1497,9 @@ export interface components {
             redirect_uri?: string | null;
             state: string;
         };
+        OAuthHandoffResponse: {
+            client_redirect?: string | null;
+        };
         /** @enum {string} */
         OAuthProvider: "google" | "github" | "discord";
         OAuthProviderInfo: {
@@ -2134,6 +2153,38 @@ export interface operations {
             };
         };
     };
+    oauth_handoff: {
+        parameters: {
+            query: {
+                /** @description OAuth CSRF state parameter */
+                state: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Optional native launcher handoff redirect URL */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthHandoffResponse"];
+                };
+            };
+            /** @description Missing state parameter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     oauth_exchange: {
         parameters: {
             query?: never;
@@ -2184,6 +2235,8 @@ export interface operations {
             query?: {
                 /** @description Frontend callback URL */
                 redirect_uri?: string;
+                /** @description Optional native launcher handoff URL (loopback or veinry://) */
+                client_redirect?: string;
             };
             header?: never;
             path: {

@@ -34,6 +34,8 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 [target.'cfg(not(target_os = "android"))'.dependencies]
 discord-rich-presence = "1.1"
 reqwest = { version = "0.12", default-features = false, features = ["default-tls", "json", "stream", "charset", "http2"] }
+tauri-plugin-process = "2"
+tauri-plugin-updater = "2"
 
 [target.'cfg(target_os = "android")'.dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "charset", "http2"] }

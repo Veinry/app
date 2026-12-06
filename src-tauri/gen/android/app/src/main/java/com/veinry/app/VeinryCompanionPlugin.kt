@@ -84,6 +84,24 @@ class VeinryCompanionPlugin(private val activity: Activity) : Plugin(activity) {
         private const val PLAY_STORE_INSTALLER = "com.android.vending"
         private const val MOJANG_CERT_SHA256 =
             "31be40096f931cd7f11d5e262d2b2c437c44385fb4ecbc1013d95a7435816f9c"
+
+        @Volatile
+        private var pendingOAuthCallback: JSObject? = null
+
+        fun handleDeepLinkIntent(intent: Intent?) {
+            val data = intent?.data ?: return
+            if (data.scheme != "veinry" || data.host != "auth") return
+            val segments = data.pathSegments ?: return
+            if (segments.size < 2 || segments[0] != "callback") return
+            val provider = segments[1]
+            val payload = JSObject().apply {
+                put("provider", provider)
+                put("code", data.getQueryParameter("code"))
+                put("state", data.getQueryParameter("state"))
+                put("error", data.getQueryParameter("error"))
+            }
+            pendingOAuthCallback = payload
+        }
     }
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -799,6 +817,55 @@ class VeinryCompanionPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.resolve(ret)
         } catch (e: Exception) {
             invoke.reject("Failed to open folder: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    @Command
+    fun consumePendingOAuthCallback(invoke: Invoke) {
+        val pending = pendingOAuthCallback
+        pendingOAuthCallback = null
+        if (pending != null) {
+            val ret = JSObject().apply {
+                put("hasCallback", true)
+                put("provider", pending.optString("provider", ""))
+                put("code", pending.optString("code", "").ifEmpty { null })
+                put("state", pending.optString("state", "").ifEmpty { null })
+                put("error", pending.optString("error", "").ifEmpty { null })
+            }
+            invoke.resolve(ret)
+        } else {
+            val ret = JSObject().apply {
+                put("hasCallback", false)
+            }
+            invoke.resolve(ret)
+        }
+    }
+
+    @Command
+    fun installApkUpdate(invoke: Invoke) {
+        val args = invoke.parseArgs(ImportPackArgs::class.java)
+        try {
+            val apkFile = File(args.filePath)
+            if (!apkFile.exists()) {
+                invoke.reject("Update APK not found: ${args.filePath}")
+                return
+            }
+            val uri = FileProvider.getUriForFile(
+                activity,
+                "${activity.packageName}.fileprovider",
+                apkFile
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            activity.startActivity(installIntent)
+            val ret = JSObject()
+            ret.put("started", true)
+            invoke.resolve(ret)
+        } catch (e: Exception) {
+            invoke.reject("Failed to launch APK installer: ${e.message ?: e.javaClass.simpleName}")
         }
     }
 }

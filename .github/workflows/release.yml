@@ -1,0 +1,537 @@
+name: Release Veinry Launcher
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    name: Prepare Release Metadata
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      android_version_code: ${{ steps.meta.outputs.android_version_code }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag comes from main & parse version
+        id: meta
+        run: |
+          if [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::Invalid semver tag '$TAG'. Expected format vX.Y.Z"
+            exit 1
+          fi
+
+          git fetch origin main --depth=1 || true
+          if git rev-parse --verify origin/main >/dev/null 2>&1; then
+            if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+              echo "::error::Release tag $TAG (${GITHUB_SHA}) must be created from branch main."
+              exit 1
+            fi
+          fi
+
+          BASE_VER="${VERSION%%-*}"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$BASE_VER"
+          ANDROID_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+          if [ "$ANDROID_CODE" -lt 1 ]; then
+            ANDROID_CODE=1
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "android_version_code=$ANDROID_CODE" >> "$GITHUB_OUTPUT"
+
+  build-linux:
+    name: Build Linux (AppImage, DEB, RPM)
+    needs: prepare
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Tauri & packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            file \
+            rpm \
+            squashfs-tools
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Sync version & updater pubkey
+        env:
+          REL_VERSION: ${{ needs.prepare.outputs.version }}
+          UPDATER_PUBKEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+        run: |
+          bun -e '
+            const fs = require("fs");
+            const ver = process.env.REL_VERSION;
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.version = ver;
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+
+            const tauriConf = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));
+            tauriConf.version = ver;
+            if (process.env.UPDATER_PUBKEY && process.env.UPDATER_PUBKEY.trim()) {
+              tauriConf.plugins = tauriConf.plugins || {};
+              tauriConf.plugins.updater = tauriConf.plugins.updater || {};
+              tauriConf.plugins.updater.pubkey = process.env.UPDATER_PUBKEY.trim();
+            }
+            fs.writeFileSync("src-tauri/tauri.conf.json", JSON.stringify(tauriConf, null, 2) + "\n");
+
+            const cargo = fs.readFileSync("src-tauri/Cargo.toml", "utf8");
+            fs.writeFileSync(
+              "src-tauri/Cargo.toml",
+              cargo.replace(/^version = ".*"$/m, `version = "${ver}"`)
+            );
+          '
+
+      - name: Build Tauri Linux bundles
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://api.veinry.com' }}
+          VITE_APP_PUBLIC_URL: ${{ vars.VITE_APP_PUBLIC_URL || 'https://veinry.com' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: bunx tauri build
+
+      - name: Collect & rename Linux release files
+        env:
+          REL_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          mkdir -p release-artifacts arch-payload
+          BUNDLE_DIR="src-tauri/target/release/bundle"
+
+          APPIMAGE=$(find "$BUNDLE_DIR/appimage" -maxdepth 1 -name "*.AppImage" | head -n 1)
+          cp "$APPIMAGE" "release-artifacts/veinry-${REL_VERSION}-linux-x86_64.AppImage"
+          if [ -f "${APPIMAGE}.sig" ]; then
+            cp "${APPIMAGE}.sig" "release-artifacts/veinry-${REL_VERSION}-linux-x86_64.AppImage.sig"
+          fi
+
+          DEB=$(find "$BUNDLE_DIR/deb" -maxdepth 1 -name "*.deb" | head -n 1)
+          [ -n "$DEB" ] && cp "$DEB" "release-artifacts/veinry-${REL_VERSION}-linux-x86_64.deb"
+
+          RPM=$(find "$BUNDLE_DIR/rpm" -maxdepth 1 -name "*.rpm" | head -n 1)
+          [ -n "$RPM" ] && cp "$RPM" "release-artifacts/veinry-${REL_VERSION}-linux-x86_64.rpm"
+
+          cp src-tauri/target/release/veinry-launcher arch-payload/veinry-launcher
+          cp src-tauri/icons/32x32.png arch-payload/veinry-32.png
+          cp src-tauri/icons/128x128.png arch-payload/veinry-128.png
+          cp src-tauri/icons/icon.png arch-payload/veinry-512.png
+          ls -la release-artifacts
+
+      - name: Upload Linux release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: release-artifacts/*
+
+      - name: Upload Arch payload
+        uses: actions/upload-artifact@v4
+        with:
+          name: arch-payload
+          path: arch-payload/*
+
+  build-arch:
+    name: Build Arch Linux (.pkg.tar.zst)
+    needs: [prepare, build-linux]
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install makepkg prerequisites
+        run: |
+          pacman -Syu --noconfirm base-devel zstd sudo
+
+      - name: Download Arch payload
+        uses: actions/download-artifact@v4
+        with:
+          name: arch-payload
+          path: arch-payload
+
+      - name: Build Arch package with makepkg
+        env:
+          REL_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          useradd -m builder
+          mkdir -p /build/pkg /build/out
+          cp -r arch-payload/* /build/pkg/
+          PKGVER="${REL_VERSION//-/_}"
+
+          cat <<EOF > /build/pkg/veinry.desktop
+          [Desktop Entry]
+          Name=Veinry
+          Comment=Minecraft: Bedrock Edition Launcher & Add-on Manager
+          Exec=veinry-launcher
+          Icon=veinry
+          Terminal=false
+          Type=Application
+          Categories=Game;Utility;
+          StartupWMClass=veinry-launcher
+          EOF
+
+          cat <<EOF > /build/pkg/PKGBUILD
+          pkgname=veinry
+          pkgver=${PKGVER}
+          pkgrel=1
+          pkgdesc="Veinry cross-platform Minecraft: Bedrock Edition launcher and add-on manager"
+          arch=('x86_64')
+          url="https://veinry.com"
+          license=('GPL-3.0-only')
+          depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'openssl' 'hicolor-icon-theme')
+          optdepends=('wine: Run Windows GDK Bedrock runtime via Veinry Linux Engine')
+          options=('!strip' '!debug')
+          source=('veinry-launcher' 'veinry.desktop' 'veinry-32.png' 'veinry-128.png' 'veinry-512.png')
+          sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+
+          package() {
+            install -Dm755 "\$srcdir/veinry-launcher" "\$pkgdir/usr/bin/veinry-launcher"
+            install -Dm644 "\$srcdir/veinry.desktop" "\$pkgdir/usr/share/applications/veinry.desktop"
+            install -Dm644 "\$srcdir/veinry-32.png" "\$pkgdir/usr/share/icons/hicolor/32x32/apps/veinry.png"
+            install -Dm644 "\$srcdir/veinry-128.png" "\$pkgdir/usr/share/icons/hicolor/128x128/apps/veinry.png"
+            install -Dm644 "\$srcdir/veinry-512.png" "\$pkgdir/usr/share/icons/hicolor/512x512/apps/veinry.png"
+          }
+          EOF
+
+          chown -R builder:builder /build
+          su - builder -c "cd /build/pkg && makepkg -f --noconfirm"
+          PKG_FILE=$(find /build/pkg -maxdepth 1 -name "*.pkg.tar.zst" | head -n 1)
+          cp "$PKG_FILE" "/build/out/veinry-${REL_VERSION}-linux-x86_64.pkg.tar.zst"
+          mkdir -p arch-out
+          cp "/build/out/veinry-${REL_VERSION}-linux-x86_64.pkg.tar.zst" arch-out/
+
+      - name: Upload Arch package
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-arch
+          path: arch-out/*
+
+  build-windows:
+    name: Build Windows (NSIS .exe & .msi)
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Sync version & updater pubkey
+        shell: pwsh
+        env:
+          REL_VERSION: ${{ needs.prepare.outputs.version }}
+          UPDATER_PUBKEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+        run: |
+          bun -e '
+            const fs = require("fs");
+            const ver = process.env.REL_VERSION;
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.version = ver;
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+
+            const tauriConf = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));
+            tauriConf.version = ver;
+            if (process.env.UPDATER_PUBKEY && process.env.UPDATER_PUBKEY.trim()) {
+              tauriConf.plugins = tauriConf.plugins || {};
+              tauriConf.plugins.updater = tauriConf.plugins.updater || {};
+              tauriConf.plugins.updater.pubkey = process.env.UPDATER_PUBKEY.trim();
+            }
+            fs.writeFileSync("src-tauri/tauri.conf.json", JSON.stringify(tauriConf, null, 2) + "\n");
+
+            const cargo = fs.readFileSync("src-tauri/Cargo.toml", "utf8");
+            fs.writeFileSync(
+              "src-tauri/Cargo.toml",
+              cargo.replace(/^version = ".*"$/m, `version = "${ver}"`)
+            );
+          '
+
+      - name: Build Tauri Windows bundles
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://api.veinry.com' }}
+          VITE_APP_PUBLIC_URL: ${{ vars.VITE_APP_PUBLIC_URL || 'https://veinry.com' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: bunx tauri build
+
+      - name: Collect & rename Windows release files
+        shell: pwsh
+        env:
+          REL_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force -Path release-artifacts | Out-Null
+          $bundleDir = "src-tauri/target/release/bundle"
+
+          $nsis = Get-ChildItem "$bundleDir/nsis" -Filter "*.exe" | Select-Object -First 1
+          if ($nsis) {
+            Copy-Item $nsis.FullName "release-artifacts/veinry-$($env:REL_VERSION)-windows-x86_64-setup.exe"
+            if (Test-Path "$($nsis.FullName).sig") {
+              Copy-Item "$($nsis.FullName).sig" "release-artifacts/veinry-$($env:REL_VERSION)-windows-x86_64-setup.exe.sig"
+            }
+          }
+
+          $msi = Get-ChildItem "$bundleDir/msi" -Filter "*.msi" | Select-Object -First 1
+          if ($msi) {
+            Copy-Item $msi.FullName "release-artifacts/veinry-$($env:REL_VERSION)-windows-x86_64.msi"
+          }
+          Get-ChildItem release-artifacts
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: release-artifacts/*
+
+  build-android:
+    name: Build Android (arm64-v8a & universal APK)
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-36" "build-tools;35.0.0" "ndk;27.2.12479018"
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Rust with Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-android,x86_64-linux-android,i686-linux-android
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Sync version & Android properties
+        env:
+          REL_VERSION: ${{ needs.prepare.outputs.version }}
+          ANDROID_CODE: ${{ needs.prepare.outputs.android_version_code }}
+        run: |
+          bun -e '
+            const fs = require("fs");
+            const ver = process.env.REL_VERSION;
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.version = ver;
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+
+            const tauriConf = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));
+            tauriConf.version = ver;
+            fs.writeFileSync("src-tauri/tauri.conf.json", JSON.stringify(tauriConf, null, 2) + "\n");
+
+            fs.writeFileSync(
+              "src-tauri/gen/android/app/tauri.properties",
+              `tauri.android.versionCode=${process.env.ANDROID_CODE}\ntauri.android.versionName=${ver}\n`
+            );
+          '
+
+      - name: Prepare Android release keystore (if configured)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > /tmp/veinry-release.jks
+            echo "VEINRY_ANDROID_KEYSTORE_PATH=/tmp/veinry-release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set; release APKs will be unsigned."
+          fi
+
+      - name: Build Android arm64-v8a release APK
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://api.veinry.com' }}
+          VITE_APP_PUBLIC_URL: ${{ vars.VITE_APP_PUBLIC_URL || 'https://veinry.com' }}
+          VEINRY_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VEINRY_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          VEINRY_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bunx tauri android build --target aarch64 --apk
+
+      - name: Collect arm64-v8a APK
+        env:
+          REL_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          mkdir -p release-artifacts
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*release*.apk" | head -n 1)
+          cp "$APK" "release-artifacts/veinry-${REL_VERSION}-android-arm64-v8a.apk"
+          sha256sum "release-artifacts/veinry-${REL_VERSION}-android-arm64-v8a.apk" | awk '{print $1}' > "release-artifacts/veinry-${REL_VERSION}-android-arm64-v8a.apk.sha256"
+          rm -rf src-tauri/gen/android/app/build/outputs/apk
+
+      - name: Build Android universal release APK
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://api.veinry.com' }}
+          VITE_APP_PUBLIC_URL: ${{ vars.VITE_APP_PUBLIC_URL || 'https://veinry.com' }}
+          VEINRY_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VEINRY_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          VEINRY_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bunx tauri android build --apk
+
+      - name: Collect universal APK
+        env:
+          REL_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*release*.apk" | head -n 1)
+          cp "$APK" "release-artifacts/veinry-${REL_VERSION}-android-universal.apk"
+          sha256sum "release-artifacts/veinry-${REL_VERSION}-android-universal.apk" | awk '{print $1}' > "release-artifacts/veinry-${REL_VERSION}-android-universal.apk.sha256"
+          ls -la release-artifacts
+
+      - name: Upload Android release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: release-artifacts/*
+
+  publish-release:
+    name: Publish GitHub Release & Updater Manifest
+    needs: [prepare, build-linux, build-arch, build-windows, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: all-artifacts
+
+      - name: Assemble release directory & latest.json
+        env:
+          REL_TAG: ${{ needs.prepare.outputs.tag }}
+          REL_VERSION: ${{ needs.prepare.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p dist-release
+          find all-artifacts -type f -exec cp {} dist-release/ \;
+
+          BASE_URL="https://github.com/${REPO}/releases/download/${REL_TAG}"
+          PUB_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+          LINUX_SIG=""
+          if [ -f "dist-release/veinry-${REL_VERSION}-linux-x86_64.AppImage.sig" ]; then
+            LINUX_SIG=$(cat "dist-release/veinry-${REL_VERSION}-linux-x86_64.AppImage.sig")
+          fi
+          WIN_SIG=""
+          if [ -f "dist-release/veinry-${REL_VERSION}-windows-x86_64-setup.exe.sig" ]; then
+            WIN_SIG=$(cat "dist-release/veinry-${REL_VERSION}-windows-x86_64-setup.exe.sig")
+          fi
+          ARM64_SHA=""
+          if [ -f "dist-release/veinry-${REL_VERSION}-android-arm64-v8a.apk.sha256" ]; then
+            ARM64_SHA=$(cat "dist-release/veinry-${REL_VERSION}-android-arm64-v8a.apk.sha256")
+          fi
+          UNIV_SHA=""
+          if [ -f "dist-release/veinry-${REL_VERSION}-android-universal.apk.sha256" ]; then
+            UNIV_SHA=$(cat "dist-release/veinry-${REL_VERSION}-android-universal.apk.sha256")
+          fi
+
+          export BASE_URL PUB_DATE LINUX_SIG WIN_SIG ARM64_SHA UNIV_SHA
+          node -e '
+            const fs = require("fs");
+            const ver = process.env.REL_VERSION;
+            const base = process.env.BASE_URL;
+            const manifest = {
+              version: ver,
+              notes: `Veinry Launcher ${ver}`,
+              pub_date: process.env.PUB_DATE,
+              platforms: {},
+              android: {
+                version: ver,
+                arm64_url: `${base}/veinry-${ver}-android-arm64-v8a.apk`,
+                arm64_sha256: process.env.ARM64_SHA || undefined,
+                url: `${base}/veinry-${ver}-android-universal.apk`,
+                sha256: process.env.UNIV_SHA || undefined
+              }
+            };
+            if (process.env.LINUX_SIG) {
+              manifest.platforms["linux-x86_64"] = {
+                signature: process.env.LINUX_SIG,
+                url: `${base}/veinry-${ver}-linux-x86_64.AppImage`
+              };
+            }
+            if (process.env.WIN_SIG) {
+              manifest.platforms["windows-x86_64"] = {
+                signature: process.env.WIN_SIG,
+                url: `${base}/veinry-${ver}-windows-x86_64-setup.exe`
+              };
+            }
+            fs.writeFileSync("dist-release/latest.json", JSON.stringify(manifest, null, 2) + "\n");
+          '
+
+          ls -la dist-release
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: Veinry ${{ needs.prepare.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            dist-release/veinry-*
+            dist-release/latest.json

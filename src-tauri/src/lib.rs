@@ -57,8 +57,15 @@ fn resolve_launcher_data_dir() -> PathBuf {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(android_companion::init())
+    let builder = tauri::Builder::default()
+        .plugin(android_companion::init());
+
+    #[cfg(not(target_os = "android"))]
+    let builder = builder
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build());
+
+    builder
         .setup(|app| {
             #[cfg(target_os = "android")]
             let data_dir = app
@@ -186,6 +193,10 @@ pub fn run() {
             commands::get_android_play_account_status,
             commands::sign_in_android_play_account,
             commands::sign_out_android_play_account,
+            commands::begin_native_oauth,
+            commands::poll_android_oauth_callback,
+            commands::check_app_update,
+            commands::install_android_app_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Veinry Tauri application");

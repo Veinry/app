@@ -59,6 +59,20 @@ pub struct AndroidGameRunningInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AndroidOAuthCallback {
+    pub has_callback: bool,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub code: Option<String>,
+    #[serde(default)]
+    pub state: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GooglePlayStatus {
     pub signed_in: bool,
     #[serde(default)]
@@ -529,5 +543,52 @@ pub fn open_folder<R: Runtime>(app: &AppHandle<R>, path: &Path) -> Result<(), La
     {
         let _ = (app, path);
         Ok(())
+    }
+}
+
+pub fn consume_pending_oauth_callback<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Option<AndroidOAuthCallback> {
+    #[cfg(target_os = "android")]
+    {
+        let state = app.try_state::<AndroidCompanionState<R>>()?;
+        state
+            .0
+            .run_mobile_plugin::<AndroidOAuthCallback>("consumePendingOAuthCallback", ())
+            .ok()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        None
+    }
+}
+
+pub fn install_apk_update<R: Runtime>(
+    app: &AppHandle<R>,
+    apk_path: &Path,
+) -> Result<(), LauncherError> {
+    #[cfg(target_os = "android")]
+    {
+        let state = app.try_state::<AndroidCompanionState<R>>().ok_or_else(|| {
+            LauncherError::Runtime("Android companion plugin is not initialized.".to_string())
+        })?;
+        state
+            .0
+            .run_mobile_plugin::<serde_json::Value>(
+                "installApkUpdate",
+                ImportPackArgs {
+                    file_path: apk_path.to_string_lossy().to_string(),
+                },
+            )
+            .map_err(|e| LauncherError::Runtime(format!("Failed to install APK update: {e}")))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, apk_path);
+        Err(LauncherError::Runtime(
+            "APK installation is only supported on Android.".to_string(),
+        ))
     }
 }

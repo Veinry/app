@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { KeyRound, ShieldCheck } from 'lucide-react';
-import type { OAuthProvider } from '../api/client';
+import { fetchOAuthHandoff, type OAuthProvider } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { FieldError, fieldInvalidClass } from '../components/FormFieldError';
+import { usePlatform } from '../platform/context';
 import { Link, useRouter } from '../router/Router';
 
 function isOAuthProvider(value: string): value is OAuthProvider {
@@ -10,9 +11,11 @@ function isOAuthProvider(value: string): value is OAuthProvider {
 }
 
 export function OAuthCallbackPage({ providerSlug }: { providerSlug: string }) {
+  const { capabilities } = usePlatform();
   const { completeOAuth, verifyTwoFactor, cancelTwoFactor } = useAuth();
   const { searchParams, navigate } = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [handoffUrl, setHandoffUrl] = useState<string | null>(null);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [twoFactorCode, setTwoFactorCode] = useState('');
@@ -54,17 +57,35 @@ export function OAuthCallbackPage({ providerSlug }: { providerSlug: string }) {
       return;
     }
 
-    completeOAuth(providerSlug, code, state)
-      .then((res) => {
-        if (res.step === 'two_factor_required') {
-          setChallengeToken(res.challengeToken);
-          return;
+    const run = async () => {
+      if (!capabilities.isNative && !code.startsWith('dev-mock-')) {
+        try {
+          const clientRedirect = await fetchOAuthHandoff(state);
+          if (clientRedirect) {
+            const sep = clientRedirect.includes('?') ? '&' : '?';
+            const target = `${clientRedirect}${sep}code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`;
+            setHandoffUrl(target);
+            if (typeof window !== 'undefined') {
+              window.location.assign(target);
+            }
+            return;
+          }
+        } catch {
+          // Proceed with normal web OAuth completion if handoff lookup is unavailable
         }
-        redirectAfterLogin(res.user.username);
-      })
-      .catch((err) => {
-        setError(err instanceof Error ? err.message : 'OAuth login failed.');
-      });
+      }
+
+      const res = await completeOAuth(providerSlug, code, state);
+      if (res.step === 'two_factor_required') {
+        setChallengeToken(res.challengeToken);
+        return;
+      }
+      redirectAfterLogin(res.user.username);
+    };
+
+    void run().catch((err) => {
+      setError(err instanceof Error ? err.message : 'OAuth login failed.');
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [completeOAuth, providerSlug, searchParams]);
 
@@ -108,6 +129,25 @@ export function OAuthCallbackPage({ providerSlug }: { providerSlug: string }) {
     }
     navigate('/login', { replace: true });
   };
+
+  if (handoffUrl) {
+    return (
+      <div className="mx-auto max-w-md py-4">
+        <div className="mc-panel p-6 space-y-4">
+          <h1 className="text-xl font-black text-main">Returning to Veinry Launcher</h1>
+          <p className="text-sm text-muted">
+            Your sign-in succeeded. If the Veinry Launcher does not open automatically, click below to finish signing in.
+          </p>
+          <a
+            href={handoffUrl}
+            className="mc-btn-accent inline-flex w-full justify-center px-4 py-2.5 text-sm font-extrabold uppercase"
+          >
+            Open Veinry Launcher
+          </a>
+        </div>
+      </div>
+    );
+  }
 
   if (challengeToken) {
     return (
