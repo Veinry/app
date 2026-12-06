@@ -235,7 +235,7 @@ jobs:
           EOF
 
           chown -R builder:builder /build
-          su - builder -c "cd /build/pkg && makepkg -f --noconfirm"
+          su - builder -c "cd /build/pkg && makepkg -f -d --noconfirm"
           PKG_FILE=$(find /build/pkg -maxdepth 1 -name "*.pkg.tar.zst" | head -n 1)
           cp "$PKG_FILE" "/build/out/veinry-${REL_VERSION}-linux-x86_64.pkg.tar.zst"
           mkdir -p arch-out
@@ -353,13 +353,16 @@ jobs:
       - name: Install Android SDK packages
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          CMDLINE_BIN="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 2 -name sdkmanager | head -n 1)"
+          CMDLINE_BIN="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager -type f | head -n 1)"
           if [ -z "$CMDLINE_BIN" ]; then
-            echo "::error::Android sdkmanager not found under $SDK_ROOT"
+            echo "::error::Android sdkmanager not found under $SDK_ROOT/cmdline-tools"
+            ls -la "$SDK_ROOT/cmdline-tools" || true
             exit 1
           fi
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          dirname "$CMDLINE_BIN" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           yes | "$CMDLINE_BIN" --licenses >/dev/null || true
           "$CMDLINE_BIN" "platforms;android-36" "build-tools;35.0.0" "ndk;27.2.12479018"
 
