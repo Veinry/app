@@ -100,6 +100,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/captcha": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_captcha_config"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -1246,6 +1262,10 @@ export interface components {
         CancelTwoFactorRequest: {
             challenge_token: string;
         };
+        CaptchaConfigResponse: {
+            enabled: boolean;
+            site_key?: string | null;
+        };
         CategoriesResponse: {
             categories: components["schemas"]["CategoryInfo"][];
         };
@@ -1284,6 +1304,7 @@ export interface components {
             bio?: string | null;
             name: string;
             slug: string;
+            turnstile_token?: string | null;
         };
         CreateProjectRequest: {
             categories?: string[];
@@ -1295,6 +1316,7 @@ export interface components {
             project_type: components["schemas"]["ProjectType"];
             slug: string;
             summary: string;
+            turnstile_token?: string | null;
             visibility: components["schemas"]["ProjectVisibility"];
         };
         DeleteAccountRequest: {
@@ -1369,6 +1391,7 @@ export interface components {
         LoginRequest: {
             identifier: string;
             password: string;
+            turnstile_token?: string | null;
         };
         LogoutRequest: {
             logout_all?: boolean;
@@ -1730,6 +1753,7 @@ export interface components {
         RegisterRequest: {
             email: string;
             password: string;
+            turnstile_token?: string | null;
             username: string;
         };
         /** @enum {string} */
@@ -2094,6 +2118,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    get_captcha_config: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Turnstile CAPTCHA public configuration */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptchaConfigResponse"];
                 };
             };
         };

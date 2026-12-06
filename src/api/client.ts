@@ -21,6 +21,7 @@ export type OAuthProviderInfo = components['schemas']['OAuthProviderInfo'];
 export type OAuthProviderMode = components['schemas']['OAuthProviderMode'];
 export type OAuthStartResponse = components['schemas']['OAuthStartResponse'];
 export type OAuthExchangeRequest = components['schemas']['OAuthExchangeRequest'];
+export type CaptchaConfigResponse = components['schemas']['CaptchaConfigResponse'];
 export type UpdateProfileRequest = components['schemas']['UpdateProfileRequest'];
 export type ChangeEmailRequest = components['schemas']['ChangeEmailRequest'];
 export type ChangePasswordRequest = components['schemas']['ChangePasswordRequest'];
@@ -152,6 +153,41 @@ export async function fetchSystemHealth(client = apiClient): Promise<HealthRespo
   }
   const status = (result.response as Response).status;
   throw toApiError(status, result.error, 'Failed to fetch core health');
+}
+
+export async function fetchCaptchaConfig(client = apiClient): Promise<CaptchaConfigResponse> {
+  const result = await client.GET('/api/v1/auth/captcha');
+  if (result.data) {
+    return result.data;
+  }
+  const status = (result.response as Response).status;
+  throw toApiError(status, result.error, 'Failed to fetch captcha configuration');
+}
+
+let cachedTurnstileSiteKey: string | null | undefined;
+
+export async function resolveTurnstileSiteKey(): Promise<string | null> {
+  const envKey =
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined)
+      : undefined;
+  if (envKey && envKey.trim().length > 0) {
+    return envKey.trim();
+  }
+  if (typeof import.meta !== 'undefined' && import.meta.env?.MODE === 'test') {
+    return null;
+  }
+  if (cachedTurnstileSiteKey !== undefined) {
+    return cachedTurnstileSiteKey;
+  }
+  try {
+    const cfg = await fetchCaptchaConfig();
+    const resolved = cfg.enabled && cfg.site_key ? cfg.site_key.trim() : null;
+    cachedTurnstileSiteKey = resolved || null;
+    return cachedTurnstileSiteKey;
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchOAuthProviders(client = apiClient): Promise<OAuthProviderInfo[]> {

@@ -33,6 +33,7 @@ jobs:
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://api.veinry.com' }}
           VITE_APP_PUBLIC_URL: ${{ vars.VITE_APP_PUBLIC_URL || 'https://veinry.com' }}
+          VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY || '' }}
         run: bun run build:all
 
       - name: Deploy to Cloudflare Pages

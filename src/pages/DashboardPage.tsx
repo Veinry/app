@@ -20,15 +20,16 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import type {
-  AnalyticsOverviewResponse,
-  CategoryInfo,
-  ProjectDetail,
-  ProjectOwnerType,
-  ProjectStatus,
-  ProjectType,
-  ProjectVisibility,
-  UserOrganizationSummary,
+import {
+  resolveTurnstileSiteKey,
+  type AnalyticsOverviewResponse,
+  type CategoryInfo,
+  type ProjectDetail,
+  type ProjectOwnerType,
+  type ProjectStatus,
+  type ProjectType,
+  type ProjectVisibility,
+  type UserOrganizationSummary,
 } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import {
@@ -49,6 +50,7 @@ import {
   validateSlugField,
 } from '../components/FormFieldError';
 import { StatusBadge } from '../components/StatusBadge';
+import { TurnstileWidget } from '../components/TurnstileWidget';
 import { DISCOVER_CATEGORIES, getDiscoverCategory } from '../constants/discover';
 import { Link, useRouter } from '../router/Router';
 
@@ -164,6 +166,20 @@ function ProjectsPanel() {
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [turnstileUnsupported, setTurnstileUnsupported] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void resolveTurnstileSiteKey().then((key) => {
+      if (active && key) setTurnstileSiteKey(key);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const loadData = async () => {
     setLoading(true);
@@ -228,6 +244,8 @@ function ProjectsPanel() {
     setCategories([]);
     setModalError(null);
     setFieldErrors({});
+    setTurnstileToken(null);
+    setTurnstileResetKey((prev) => prev + 1);
     setCreateOpen(true);
   };
 
@@ -277,6 +295,9 @@ function ProjectsPanel() {
     }
     const sumErr = validateRequiredLength(summary, 'Summary', 10, 280);
     if (sumErr) nextErrors.summary = sumErr;
+    if (turnstileSiteKey && !turnstileUnsupported && !turnstileToken) {
+      nextErrors.turnstile = 'Please complete the human verification check.';
+    }
 
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
@@ -299,11 +320,14 @@ function ProjectsPanel() {
         visibility,
         summary: summary.trim(),
         categories,
+        turnstile_token: turnstileToken,
       });
       setCreateOpen(false);
       navigate(`/${created.project_type}/${created.slug}/settings`);
     } catch (err) {
       setModalError(err instanceof Error ? err.message : 'Failed to create project');
+      setTurnstileToken(null);
+      setTurnstileResetKey((prev) => prev + 1);
     } finally {
       setSubmitting(false);
     }
@@ -706,6 +730,21 @@ function ProjectsPanel() {
                 </div>
               </div>
 
+              {turnstileSiteKey && (
+                <div>
+                  <TurnstileWidget
+                    siteKey={turnstileSiteKey}
+                    resetKey={turnstileResetKey}
+                    onToken={(tok) => {
+                      setTurnstileToken(tok);
+                      if (tok) clearFieldError('turnstile');
+                    }}
+                    onUnsupported={() => setTurnstileUnsupported(true)}
+                  />
+                  <FieldError message={fieldErrors.turnstile} />
+                </div>
+              )}
+
               <div className="flex flex-wrap justify-end gap-2.5 pt-2">
                 <button
                   type="button"
@@ -746,6 +785,20 @@ function OrganizationsPanel() {
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [turnstileUnsupported, setTurnstileUnsupported] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void resolveTurnstileSiteKey().then((key) => {
+      if (active && key) setTurnstileSiteKey(key);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -781,6 +834,8 @@ function OrganizationsPanel() {
     setBio('');
     setModalError(null);
     setFieldErrors({});
+    setTurnstileToken(null);
+    setTurnstileResetKey((prev) => prev + 1);
     setCreateOpen(true);
   };
 
@@ -796,6 +851,9 @@ function OrganizationsPanel() {
     if (bio.trim().length > 500) {
       nextErrors.bio = 'Bio cannot exceed 500 characters.';
     }
+    if (turnstileSiteKey && !turnstileUnsupported && !turnstileToken) {
+      nextErrors.turnstile = 'Please complete the human verification check.';
+    }
 
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
@@ -809,12 +867,15 @@ function OrganizationsPanel() {
         name: name.trim(),
         slug: slug.trim().toLowerCase(),
         bio: bio.trim(),
+        turnstile_token: turnstileToken,
       });
       setOrgs((prev) => [...prev, created]);
       setCreateOpen(false);
       navigate(`/org/${created.slug}/settings`);
     } catch (err) {
       setModalError(err instanceof Error ? err.message : 'Failed to create organization');
+      setTurnstileToken(null);
+      setTurnstileResetKey((prev) => prev + 1);
     } finally {
       setSubmitting(false);
     }
@@ -1020,6 +1081,21 @@ function OrganizationsPanel() {
                 />
                 <FieldError message={fieldErrors.bio} />
               </div>
+
+              {turnstileSiteKey && (
+                <div>
+                  <TurnstileWidget
+                    siteKey={turnstileSiteKey}
+                    resetKey={turnstileResetKey}
+                    onToken={(tok) => {
+                      setTurnstileToken(tok);
+                      if (tok) clearFieldError('turnstile');
+                    }}
+                    onUnsupported={() => setTurnstileUnsupported(true)}
+                  />
+                  <FieldError message={fieldErrors.turnstile} />
+                </div>
+              )}
 
               <div className="flex flex-wrap justify-end gap-2.5 pt-2">
                 <button

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { KeyRound, ShieldCheck } from 'lucide-react';
 import {
   fetchOAuthProviders,
+  resolveTurnstileSiteKey,
   type OAuthProvider,
   type OAuthProviderInfo,
 } from '../api/client';
@@ -13,6 +14,7 @@ import {
   validatePasswordField,
   validateUsernameField,
 } from '../components/FormFieldError';
+import { TurnstileWidget } from '../components/TurnstileWidget';
 import { usePlatform } from '../platform/context';
 import { useRouter } from '../router/Router';
 
@@ -74,6 +76,10 @@ export function LoginPage({
   const [oauthBusy, setOauthBusy] = useState<OAuthProvider | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [turnstileUnsupported, setTurnstileUnsupported] = useState(false);
 
   const nextParam = searchParams.get('next');
 
@@ -82,6 +88,18 @@ export function LoginPage({
       navigate(nextParam || `/user/${user.username}`, { replace: true });
     }
   }, [navigate, nextParam, status, user]);
+
+  useEffect(() => {
+    let active = true;
+    void resolveTurnstileSiteKey().then((key) => {
+      if (active && key) {
+        setTurnstileSiteKey(key);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -126,6 +144,10 @@ export function LoginPage({
       if (pErr) nextErrors.password = pErr;
     }
 
+    if (turnstileSiteKey && !turnstileUnsupported && !turnstileToken) {
+      nextErrors.turnstile = 'Please complete the human verification check.';
+    }
+
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
       return;
@@ -135,7 +157,11 @@ export function LoginPage({
     setSubmitting(true);
     try {
       if (mode === 'login') {
-        const result = await login({ identifier: identifier.trim(), password });
+        const result = await login({
+          identifier: identifier.trim(),
+          password,
+          turnstile_token: turnstileToken,
+        });
         if (result.step === 'two_factor_required') {
           setChallengeToken(result.challengeToken);
           setTwoFactorCode('');
@@ -148,11 +174,14 @@ export function LoginPage({
           username: username.trim(),
           email: email.trim(),
           password,
+          turnstile_token: turnstileToken,
         });
         navigate(nextParam || `/user/${authedUser.username}`, { replace: true });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed');
+      setTurnstileToken(null);
+      setTurnstileResetKey((prev) => prev + 1);
     } finally {
       setSubmitting(false);
     }
@@ -470,6 +499,8 @@ export function LoginPage({
               setMode('login');
               setError(null);
               setFieldErrors({});
+              setTurnstileToken(null);
+              setTurnstileResetKey((prev) => prev + 1);
             }}
             className={`cursor-pointer py-2 text-base transition ${
               mode === 'login' ? 'mc-btn text-main' : 'text-muted hover:text-main'
@@ -483,6 +514,8 @@ export function LoginPage({
               setMode('register');
               setError(null);
               setFieldErrors({});
+              setTurnstileToken(null);
+              setTurnstileResetKey((prev) => prev + 1);
             }}
             className={`cursor-pointer py-2 text-base transition ${
               mode === 'register' ? 'mc-btn text-main' : 'text-muted hover:text-main'
@@ -592,6 +625,21 @@ export function LoginPage({
             />
             <FieldError message={fieldErrors.password} />
           </div>
+
+          {turnstileSiteKey && (
+            <div>
+              <TurnstileWidget
+                siteKey={turnstileSiteKey}
+                resetKey={turnstileResetKey}
+                onToken={(tok) => {
+                  setTurnstileToken(tok);
+                  if (tok) clearFieldError('turnstile');
+                }}
+                onUnsupported={() => setTurnstileUnsupported(true)}
+              />
+              <FieldError message={fieldErrors.turnstile} />
+            </div>
+          )}
 
           <button
             type="submit"

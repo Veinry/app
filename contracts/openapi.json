@@ -265,6 +265,26 @@
         }
       }
     },
+    "/api/v1/auth/captcha": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "get_captcha_config",
+        "responses": {
+          "200": {
+            "description": "Turnstile CAPTCHA public configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptchaConfigResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
@@ -5275,6 +5295,23 @@
           }
         }
       },
+      "CaptchaConfigResponse": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "site_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "CategoriesResponse": {
         "type": "object",
         "required": [
@@ -5427,6 +5464,12 @@
           },
           "slug": {
             "type": "string"
+          },
+          "turnstile_token": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -5478,6 +5521,12 @@
           },
           "summary": {
             "type": "string"
+          },
+          "turnstile_token": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "visibility": {
             "$ref": "#/components/schemas/ProjectVisibility"
@@ -5755,6 +5804,12 @@
           },
           "password": {
             "type": "string"
+          },
+          "turnstile_token": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -7075,6 +7130,12 @@
           },
           "password": {
             "type": "string"
+          },
+          "turnstile_token": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "username": {
             "type": "string"
