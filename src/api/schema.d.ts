@@ -1482,7 +1482,7 @@ export interface components {
             state: string;
         };
         /** @enum {string} */
-        OAuthProvider: "github" | "discord" | "microsoft";
+        OAuthProvider: "google" | "github" | "discord";
         OAuthProviderInfo: {
             mode: components["schemas"]["OAuthProviderMode"];
             provider: components["schemas"]["OAuthProvider"];

@@ -6,7 +6,7 @@ import { FieldError, fieldInvalidClass } from '../components/FormFieldError';
 import { Link, useRouter } from '../router/Router';
 
 function isOAuthProvider(value: string): value is OAuthProvider {
-  return value === 'github' || value === 'discord' || value === 'microsoft';
+  return value === 'google' || value === 'github' || value === 'discord';
 }
 
 export function OAuthCallbackPage({ providerSlug }: { providerSlug: string }) {

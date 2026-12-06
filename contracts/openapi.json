@@ -6158,9 +6158,9 @@
       "OAuthProvider": {
         "type": "string",
         "enum": [
+          "google",
           "github",
-          "discord",
-          "microsoft"
+          "discord"
         ]
       },
       "OAuthProviderInfo": {

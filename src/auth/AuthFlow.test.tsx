@@ -500,4 +500,48 @@ describe('Public User Profile (/user/:username), Settings Sidebar, Security (Ema
     expect(window.localStorage.getItem('veinry.refresh_token')).toBeNull();
     expect(within(header).queryByRole('button', { name: /Account menu/i })).not.toBeInTheDocument();
   });
+
+  it('renders Google, GitHub, and Discord OAuth providers without hardcoded SANDBOX fallback', async () => {
+    window.history.replaceState(null, '', '/login');
+
+    const firstRender = render(
+      <App
+        bridge={new WebPlatformBridge()}
+        initialPath="/login"
+        providersLoader={async () => {
+          throw new Error('core offline');
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Continue with Google/i })).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: /Continue with Google/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Continue with GitHub/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Continue with Discord/i })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Continue with Microsoft/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('SANDBOX')).not.toBeInTheDocument();
+
+    firstRender.unmount();
+
+    render(
+      <App
+        bridge={new WebPlatformBridge()}
+        initialPath="/login"
+        providersLoader={async () => [
+          { provider: 'google', mode: 'live' },
+          { provider: 'github', mode: 'live' },
+          { provider: 'discord', mode: 'live' },
+        ]}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Continue with Google/i })).toBeEnabled();
+    });
+    expect(screen.getByRole('button', { name: /Continue with GitHub/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Continue with Discord/i })).toBeEnabled();
+    expect(screen.queryByText('SANDBOX')).not.toBeInTheDocument();
+  });
 });
