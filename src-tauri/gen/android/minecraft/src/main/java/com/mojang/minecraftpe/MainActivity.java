@@ -461,6 +461,10 @@ public class MainActivity extends GameActivity implements View.OnKeyListener, Fi
         mMainThread = Thread.currentThread();
         SplashScreen.installSplashScreen(this);
         super.onCreate(savedInstanceState);
+        if (getIntent() != null && getIntent().getBooleanExtra("veinry_abort_create", false)) {
+            finish();
+            return;
+        }
         if (getResources() == null) {
             finish();
             return;

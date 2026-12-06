@@ -629,6 +629,16 @@ class VeinryCompanionPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    private fun isGameProcessAlive(): Boolean {
+        return try {
+            val am = activity.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val procs = am?.runningAppProcesses.orEmpty()
+            procs.any { it.processName == "${activity.packageName}:game" }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     @Command
     fun launchMinecraftGame(invoke: Invoke) {
         val args = invoke.parseArgs(LaunchMinecraftGameArgs::class.java)
@@ -637,34 +647,47 @@ class VeinryCompanionPlugin(private val activity: Activity) : Plugin(activity) {
             return
         }
 
-        try {
-            activeGameProfileId = args.profileId
-            val intent = Intent(activity, MinecraftActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                putExtra(MinecraftActivity.EXTRA_PROFILE_ID, args.profileId)
-                putExtra(MinecraftActivity.EXTRA_VERSION_NAME, args.versionName)
-                putExtra(MinecraftActivity.EXTRA_BASE_APK, args.baseApkPath)
-                putStringArrayListExtra(
-                    MinecraftActivity.EXTRA_SPLIT_APKS,
-                    ArrayList(args.splitApkPaths)
-                )
-                putExtra(MinecraftActivity.EXTRA_NATIVE_LIB_DIR, args.nativeLibDir)
-                putExtra(MinecraftActivity.EXTRA_STORAGE_FILES_DIR, args.storageFilesDir)
-                putExtra(
-                    MinecraftActivity.EXTRA_STORAGE_EXTERNAL_FILES_DIR,
-                    args.storageExternalFilesDir
-                )
-                putExtra(MinecraftActivity.EXTRA_STORAGE_DATA_DIR, args.storageDataDir)
-                putExtra(MinecraftActivity.EXTRA_STORAGE_CACHE_DIR, args.storageCacheDir)
-            }
-            activity.startActivity(intent)
+        ioExecutor.execute {
+            try {
+                if (isGameProcessAlive()) {
+                    activity.sendBroadcast(
+                        Intent(MinecraftActivity.ACTION_STOP_GAME).setPackage(activity.packageName)
+                    )
+                    var attempts = 0
+                    while (isGameProcessAlive() && attempts < 12) {
+                        Thread.sleep(100)
+                        attempts++
+                    }
+                }
 
-            val ret = JSObject()
-            ret.put("launched", true)
-            invoke.resolve(ret)
-        } catch (e: Exception) {
-            activeGameProfileId = null
-            invoke.reject("Failed to start MinecraftActivity: ${e.message ?: e.javaClass.simpleName}")
+                activeGameProfileId = args.profileId
+                val intent = Intent(activity, MinecraftActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    putExtra(MinecraftActivity.EXTRA_PROFILE_ID, args.profileId)
+                    putExtra(MinecraftActivity.EXTRA_VERSION_NAME, args.versionName)
+                    putExtra(MinecraftActivity.EXTRA_BASE_APK, args.baseApkPath)
+                    putStringArrayListExtra(
+                        MinecraftActivity.EXTRA_SPLIT_APKS,
+                        ArrayList(args.splitApkPaths)
+                    )
+                    putExtra(MinecraftActivity.EXTRA_NATIVE_LIB_DIR, args.nativeLibDir)
+                    putExtra(MinecraftActivity.EXTRA_STORAGE_FILES_DIR, args.storageFilesDir)
+                    putExtra(
+                        MinecraftActivity.EXTRA_STORAGE_EXTERNAL_FILES_DIR,
+                        args.storageExternalFilesDir
+                    )
+                    putExtra(MinecraftActivity.EXTRA_STORAGE_DATA_DIR, args.storageDataDir)
+                    putExtra(MinecraftActivity.EXTRA_STORAGE_CACHE_DIR, args.storageCacheDir)
+                }
+                activity.startActivity(intent)
+
+                val ret = JSObject()
+                ret.put("launched", true)
+                invoke.resolve(ret)
+            } catch (e: Exception) {
+                activeGameProfileId = null
+                invoke.reject("Failed to start MinecraftActivity: ${e.message ?: e.javaClass.simpleName}")
+            }
         }
     }
 

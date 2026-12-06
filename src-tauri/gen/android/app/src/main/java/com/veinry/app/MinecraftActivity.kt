@@ -1,14 +1,19 @@
 package com.veinry.app
 
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.AssetManager
 import android.content.res.Resources
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.util.Log
+import android.widget.Toast
 import com.google.android.gms.games.PlayGamesSdk
 import com.mojang.minecraftpe.MainActivity
 import java.io.File
@@ -19,6 +24,7 @@ class MinecraftActivity : MainActivity() {
     companion object {
         private const val TAG = "VeinryMinecraft"
         const val ACTION_GAME_EXITED = "com.veinry.app.GAME_EXITED"
+        const val ACTION_STOP_GAME = "com.veinry.app.STOP_GAME"
 
         const val EXTRA_PROFILE_ID = "com.veinry.app.extra.PROFILE_ID"
         const val EXTRA_VERSION_NAME = "com.veinry.app.extra.VERSION_NAME"
@@ -35,11 +41,30 @@ class MinecraftActivity : MainActivity() {
     private var gameResources: Resources? = null
     private var gameRuntimeStarted = false
     private val storageDirectoryCache = ConcurrentHashMap<String, File>()
+    private var stopReceiverRegistered = false
+
+    private val stopGameReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == ACTION_STOP_GAME && !isFinishing) {
+                finishAndRemoveTask()
+            }
+        }
+    }
+
+    private fun abortCreateWithMessage(message: String) {
+        VeinryApplication.clearGameRuntimeContext()
+        gameRuntimeStarted = false
+        intent?.putExtra("veinry_abort_create", true)
+        super.onCreate(null)
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        finish()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
 
         if (savedInstanceState != null) {
+            intent?.putExtra("veinry_abort_create", true)
             super.onCreate(null)
             finish()
             return
@@ -51,7 +76,7 @@ class MinecraftActivity : MainActivity() {
 
         if (baseApk.isBlank() || nativeLibDir.isBlank()) {
             Log.e(TAG, "Missing baseApk ($baseApk) or nativeLibDir ($nativeLibDir)")
-            finish()
+            abortCreateWithMessage("Failed to start Minecraft: missing APK or native library path.")
             return
         }
 
@@ -76,13 +101,32 @@ class MinecraftActivity : MainActivity() {
             configureFirebaseExtras()
             loadMinecraftNativeLibraries(nativeLibDir)
 
+            val filter = IntentFilter(ACTION_STOP_GAME)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(stopGameReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(stopGameReceiver, filter)
+            }
+            stopReceiverRegistered = true
+
             gameRuntimeStarted = true
             super.onCreate(null)
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to start Minecraft runtime: ${t.message}", t)
-            VeinryApplication.clearGameRuntimeContext()
-            gameRuntimeStarted = false
-            finish()
+            abortCreateWithMessage("Failed to start Minecraft: ${t.message ?: t.javaClass.simpleName}")
+        }
+    }
+
+    override fun onNewIntent(newIntent: Intent) {
+        super.onNewIntent(newIntent)
+        val currentBase = intent?.getStringExtra(EXTRA_BASE_APK).orEmpty()
+        val nextBase = newIntent.getStringExtra(EXTRA_BASE_APK).orEmpty()
+        val currentProfile = intent?.getStringExtra(EXTRA_PROFILE_ID).orEmpty()
+        val nextProfile = newIntent.getStringExtra(EXTRA_PROFILE_ID).orEmpty()
+        if (nextBase.isNotBlank() && (nextBase != currentBase || nextProfile != currentProfile)) {
+            Log.i(TAG, "Switching game instance ($currentProfile -> $nextProfile); restarting :game process")
+            finishAndRemoveTask()
         }
     }
 
@@ -251,6 +295,13 @@ class MinecraftActivity : MainActivity() {
 
     override fun onDestroy() {
         val profileId = intent?.getStringExtra(EXTRA_PROFILE_ID).orEmpty()
+        if (stopReceiverRegistered) {
+            try {
+                unregisterReceiver(stopGameReceiver)
+            } catch (_: Throwable) {
+            }
+            stopReceiverRegistered = false
+        }
         VeinryApplication.clearGameRuntimeContext()
         try {
             sendBroadcast(
