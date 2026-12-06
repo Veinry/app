@@ -350,6 +350,8 @@ export function LegalPage({ section }: { section: LegalSection }) {
                   <li>
                     Adapted Apache-2.0 Android compatibility components from{' '}
                     <code className="font-mono text-sm text-main">LiteLDev/LeviLauncher-Android</code>{' '}
+                    and MIT-referenced Linux Wine GDK compatibility tooling from{' '}
+                    <code className="font-mono text-sm text-main">Wyze3306/BedrockOnLinux</code>{' '}
                     are credited in{' '}
                     <code className="font-mono text-sm text-main">THIRD_PARTY_NOTICES.md</code>.
                   </li>

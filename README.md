@@ -114,4 +114,4 @@ bun run api:sync
 
 Licensed under the **GNU General Public License v3.0 only** (`GPL-3.0-only`). See [LICENSE](./LICENSE).
 
-Third-party Apache-2.0 Android components adapted from `LiteLDev/LeviLauncher-Android` are documented in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+Third-party components and runtime references (including Apache-2.0 Android components adapted from `LiteLDev/LeviLauncher-Android` and MIT-licensed Linux Wine GDK references/runtime downloads from `Wyze3306/BedrockOnLinux`) are documented in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
