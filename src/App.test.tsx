@@ -95,7 +95,7 @@ describe('Veinry Hub UI, Brand Assets, Header Dropdown & Real Footer', () => {
     );
     expect(within(footer).getByRole('link', { name: 'Content Rules' })).toHaveAttribute(
       'href',
-      '/legal/content-rules',
+      '/legal/rules',
     );
     expect(within(footer).getByRole('link', { name: 'Terms of Use' })).toHaveAttribute(
       'href',

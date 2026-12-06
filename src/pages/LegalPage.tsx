@@ -9,7 +9,7 @@ const LEGAL_NAV: Array<{
   to: string;
   icon: typeof FileText;
 }> = [
-  { id: 'content-rules', label: 'Content Rules', to: '/legal/content-rules', icon: ShieldCheck },
+  { id: 'content-rules', label: 'Content Rules', to: '/legal/rules', icon: ShieldCheck },
   { id: 'terms', label: 'Terms of Use', to: '/legal/terms', icon: FileText },
   { id: 'privacy', label: 'Privacy Policy', to: '/legal/privacy', icon: Lock },
   { id: 'copyright', label: 'Copyright & DMCA', to: '/legal/copyright', icon: Copyright },
@@ -17,7 +17,7 @@ const LEGAL_NAV: Array<{
 
 export function resolveLegalSection(pathname: string): LegalSection | null {
   if (pathname === '/legal' || pathname === '/legal/') return 'content-rules';
-  if (pathname === '/legal/content-rules') return 'content-rules';
+  if (pathname === '/legal/rules' || pathname === '/legal/content-rules') return 'content-rules';
   if (pathname === '/legal/terms' || pathname === '/legal/terms-of-use') return 'terms';
   if (pathname === '/legal/privacy' || pathname === '/legal/privacy-policy') return 'privacy';
   if (pathname === '/legal/copyright' || pathname === '/legal/dmca') return 'copyright';
@@ -136,7 +136,7 @@ export function LegalPage({ section }: { section: LegalSection }) {
                 <h2 className="text-lg font-extrabold text-main">1. Acceptance of Terms</h2>
                 <p>
                   By accessing Veinry Web or using the Veinry Launcher, you agree to these Terms of
-                  Use and our <Link to="/legal/content-rules" className="text-accent hover:underline">Content Rules</Link>.
+                  Use and our <Link to="/legal/rules" className="text-accent hover:underline">Content Rules</Link>.
                   If you do not agree, do not use the service.
                 </p>
               </section>

@@ -58,7 +58,7 @@ export function ToolingPage() {
             <Layers className="h-4 w-4" />
             <span>Open Creator Studio</span>
           </Link>
-          <Link to="/legal/content-rules" className="mc-btn px-4 py-2 text-sm font-bold">
+          <Link to="/legal/rules" className="mc-btn px-4 py-2 text-sm font-bold">
             <span>Read Content Rules</span>
           </Link>
         </div>

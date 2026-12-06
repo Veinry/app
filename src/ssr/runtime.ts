@@ -155,7 +155,7 @@ export async function buildSitemapXml(
       { loc: `${origin}/`, changefreq: 'daily', priority: '1.0' },
       { loc: `${origin}/download`, changefreq: 'monthly', priority: '0.7' },
       { loc: `${origin}/tooling`, changefreq: 'monthly', priority: '0.6' },
-      { loc: `${origin}/legal/content-rules`, changefreq: 'monthly', priority: '0.5' },
+      { loc: `${origin}/legal/rules`, changefreq: 'monthly', priority: '0.5' },
       { loc: `${origin}/legal/terms`, changefreq: 'monthly', priority: '0.5' },
       { loc: `${origin}/legal/privacy`, changefreq: 'monthly', priority: '0.5' },
       { loc: `${origin}/legal/copyright`, changefreq: 'monthly', priority: '0.5' },

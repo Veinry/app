@@ -508,7 +508,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </h2>
               <ul className="mt-3 space-y-2 text-base text-muted">
                 <li>
-                  <Link to="/legal/content-rules" className="transition hover:text-accent">
+                  <Link to="/legal/rules" className="transition hover:text-accent">
                     Content Rules
                   </Link>
                 </li>

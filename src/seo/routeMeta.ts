@@ -144,13 +144,13 @@ export function resolveRouteSeo(
     };
   }
 
-  if (p === '/legal' || p === '/legal/' || p === '/legal/content-rules') {
+  if (p === '/legal' || p === '/legal/' || p === '/legal/rules' || p === '/legal/content-rules') {
     return {
       title: 'Content Rules - Veinry',
       description: 'Submission standards, allowed Bedrock packs, and moderation rules on Veinry.',
       status: 200,
       robots: 'index, follow',
-      canonicalPath: '/legal/content-rules',
+      canonicalPath: '/legal/rules',
     };
   }
 
