@@ -403,7 +403,7 @@ export function LauncherSettingsPage() {
               </h2>
             </div>
 
-            {androidPlayAccount?.signed_in ? (
+            {androidPlayAccount?.signedIn ? (
               <button
                 type="button"
                 disabled={androidPlayBusy}
@@ -430,7 +430,7 @@ export function LauncherSettingsPage() {
                     .signInAndroidPlayAccount()
                     .then((st) => {
                       setAndroidPlayAccount(st);
-                      if (st.signed_in) {
+                      if (st.signedIn) {
                         setNotice({
                           tone: 'ok',
                           text: `Connected Google Play account${st.email ? ` (${st.email})` : ''} for automatic version downloads.`,
@@ -458,20 +458,24 @@ export function LauncherSettingsPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 p-5">
             <div className="space-y-0.5">
               <div className="text-sm font-bold text-main">
-                {androidPlayAccount?.signed_in
+                {androidPlayAccount?.signedIn
                   ? androidPlayAccount.email || 'Google Play Connected'
-                  : 'Optional for downloading historical / specific Android versions'}
+                  : 'Sign in with the Google account that owns Minecraft on Play Store'}
               </div>
               <p className="text-xs text-muted">
-                Used only when creating an instance with a Minecraft version different from your installed Play Store app.
+                Used to download historical or specific Android Minecraft versions and verify Play ownership if Minecraft is not installed on the system.
               </p>
             </div>
             <span
               className={`mc-slot px-2.5 py-1 font-mono text-xs font-bold ${
-                androidPlayAccount?.signed_in ? 'text-status-ok' : 'text-muted'
+                androidPlayAccount?.signedIn ? 'text-status-ok' : 'text-muted'
               }`}
             >
-              {androidPlayAccount?.signed_in ? 'Connected' : 'Not Signed In'}
+              {androidPlayAccount?.signedIn
+                ? androidPlayAccount.minecraftOwned
+                  ? 'Connected · Owned'
+                  : 'Connected'
+                : 'Not Signed In'}
             </span>
           </div>
         </section>

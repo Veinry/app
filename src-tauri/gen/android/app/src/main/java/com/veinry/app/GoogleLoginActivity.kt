@@ -185,6 +185,14 @@ class GoogleLoginActivity : AppCompatActivity() {
         executor.execute {
             try {
                 PlayClient.signIn(this, email, oauthToken, generation)
+                try {
+                    PlayClient(this).use { it.verifyMinecraftOwnership(true) }
+                } catch (e: PlayException) {
+                    if (e.kind == PlayException.Kind.NOT_PURCHASED) {
+                        PlayClient.signOut(this)
+                        throw e
+                    }
+                }
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     completed = true

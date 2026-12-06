@@ -311,13 +311,15 @@ export interface LinuxEngineProgress {
 export interface AndroidMinecraftInfo {
   installed: boolean;
   isPlayStore?: boolean;
+  isOfficialSignature?: boolean;
   versionName: string | null;
   versionCode?: number | null;
   packageName: string;
 }
 
 export interface AndroidPlayAccountStatus {
-  signed_in: boolean;
+  signedIn: boolean;
+  minecraftOwned?: boolean;
   cancelled?: boolean;
   email: string | null;
 }

@@ -414,6 +414,8 @@ pub fn scan_android_bedrock_versions(
 ) -> Result<(), LauncherError> {
     if let Some(mc) = android_companion::get_minecraft_info(app)
         && mc.installed
+        && mc.is_play_store
+        && mc.is_official_signature
     {
         let ver = mc.version_name.unwrap_or_else(|| "latest".to_string());
         let id = "android-mcpe".to_string();
@@ -423,11 +425,7 @@ pub fn scan_android_bedrock_versions(
             .and_then(|s| Path::new(s).parent())
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_else(|| "android://com.mojang.minecraftpe".to_string());
-        let label = if mc.is_play_store {
-            format!("Minecraft Bedrock {ver} (Play Store)")
-        } else {
-            format!("Minecraft Bedrock {ver} (Android)")
-        };
+        let label = format!("Minecraft Bedrock {ver} (Play Store)");
 
         db.upsert_bedrock_version(
             &id,
@@ -577,6 +575,13 @@ pub fn import_android_apk_archive(
                 .to_string(),
         ));
     }
+    if !info.official_signature {
+        let _ = std::fs::remove_dir_all(&staging_dir);
+        return Err(LauncherError::Validation(
+            "Selected APK is not signed by Mojang AB (unofficial or modified APK cannot be imported)."
+                .to_string(),
+        ));
+    }
 
     let version_name = info
         .version_name
@@ -643,6 +648,17 @@ pub fn snapshot_android_installed_version(
     if !mc.installed {
         return Err(LauncherError::NotFound(
             "Minecraft: Bedrock Edition (com.mojang.minecraftpe) is not installed.".to_string(),
+        ));
+    }
+    if !mc.is_official_signature {
+        return Err(LauncherError::Validation(
+            "Installed Minecraft: Bedrock Edition is not signed by Mojang AB (unofficial or modified APK)."
+                .to_string(),
+        ));
+    }
+    if !mc.is_play_store {
+        return Err(LauncherError::Validation(
+            "Installed Minecraft: Bedrock Edition must come from Google Play Store.".to_string(),
         ));
     }
     let source_apk = mc.source_dir.as_deref().map(PathBuf::from).ok_or_else(|| {
@@ -879,22 +895,29 @@ pub fn launch_android_runtime(
     let mc = android_companion::get_minecraft_info(app).ok_or_else(|| {
         LauncherError::Runtime("Android companion plugin is unavailable.".to_string())
     })?;
-    if !mc.installed {
-        return Err(LauncherError::Runtime(
-            "Minecraft: Bedrock Edition (com.mojang.minecraftpe) must be installed from Google Play to launch."
+    if mc.installed && !mc.is_official_signature {
+        return Err(LauncherError::Validation(
+            "Installed Minecraft: Bedrock Edition (com.mojang.minecraftpe) is not signed by Mojang AB (unofficial or modified APK detected)."
                 .to_string(),
         ));
     }
-    if !mc.is_play_store {
-        return Err(LauncherError::Runtime(
-            "Minecraft: Bedrock Edition on this device was not installed from Google Play Store."
-                .to_string(),
-        ));
-    }
+    let has_official_play_install = mc.installed && mc.is_play_store && mc.is_official_signature;
 
     let abi = mc.device_abi.unwrap_or_else(|| "arm64-v8a".to_string());
 
     let (base_apk_path, split_apk_paths, lib_root) = if version.is_system_detected {
+        if !mc.installed {
+            return Err(LauncherError::Runtime(
+                "Minecraft: Bedrock Edition (com.mojang.minecraftpe) is not installed from Google Play on this device."
+                    .to_string(),
+            ));
+        }
+        if !mc.is_play_store {
+            return Err(LauncherError::Runtime(
+                "Minecraft: Bedrock Edition on this device was not installed from Google Play Store."
+                    .to_string(),
+            ));
+        }
         let source_dir = mc.source_dir.ok_or_else(|| {
             LauncherError::Runtime("Installed Minecraft APK path could not be resolved.".to_string())
         })?;
@@ -908,6 +931,36 @@ pub fn launch_android_runtime(
     } else {
         let install_dir = PathBuf::from(&version.install_dir);
         let (base_pb, splits_pb) = collect_version_apks(&install_dir)?;
+        let archive_info = android_companion::inspect_apk_archive(app, &base_pb)?;
+        if !archive_info.valid
+            || archive_info.package_name.as_deref() != Some(MINECRAFT_PACKAGE)
+            || !archive_info.official_signature
+        {
+            return Err(LauncherError::Validation(
+                "Cached Minecraft APK is not signed by Mojang AB (unofficial or modified APK detected)."
+                    .to_string(),
+            ));
+        }
+
+        if !has_official_play_install {
+            let play_status = android_companion::get_google_play_status(app);
+            if !play_status.signed_in {
+                let login_res = android_companion::start_google_play_login(app)?;
+                if !login_res.signed_in {
+                    return Err(LauncherError::Validation(
+                        "Minecraft is not installed from Google Play on this device. Sign in with a Google account that owns Minecraft on Google Play to launch."
+                            .to_string(),
+                    ));
+                }
+            }
+            let ownership = android_companion::verify_google_play_ownership(app)?;
+            if !ownership.owned {
+                return Err(LauncherError::Validation(ownership.reason.unwrap_or_else(|| {
+                    "This Google account has not purchased Minecraft on Google Play.".to_string()
+                })));
+            }
+        }
+
         (base_pb, splits_pb, install_dir.join("lib"))
     };
 

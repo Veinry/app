@@ -29,6 +29,8 @@ import okhttp3.ResponseBody;
 
 public final class PlayClient implements AutoCloseable {
     private static final String TAG = "VeinryPlayClient";
+    public static final String MINECRAFT_PACKAGE = "com.mojang.minecraftpe";
+    private static final long OWNERSHIP_CACHE_TTL_MS = TimeUnit.DAYS.toMillis(7);
     private static final String BASE = "https://android.clients.google.com";
     private static final String FDFE = BASE + "/fdfe";
     private static final String GOOGLE_CERT_SHA1 = "38918a453d07199354f8b19af05ec6562ced5788";
@@ -84,6 +86,41 @@ public final class PlayClient implements AutoCloseable {
 
     public static boolean isSignedIn(Context context) {
         return PlayAccountStore.load(context) != null;
+    }
+
+    public static boolean isMinecraftOwnedCached(Context context) {
+        PlayAccountStore.Account account = PlayAccountStore.load(context);
+        return account != null && account.minecraftOwned;
+    }
+
+    public boolean verifyMinecraftOwnership(boolean forceRefresh) throws PlayException {
+        requireCurrentAccount();
+        long now = System.currentTimeMillis();
+        if (!forceRefresh
+                && account.minecraftOwned
+                && account.ownershipVerifiedAt > 0
+                && (now - account.ownershipVerifiedAt) < OWNERSHIP_CACHE_TTL_MS) {
+            return true;
+        }
+        try {
+            AppDetails details = details(MINECRAFT_PACKAGE);
+            delivery(MINECRAFT_PACKAGE, details.versionCode, details.offerType);
+            return true;
+        } catch (PlayException e) {
+            if (e.kind == PlayException.Kind.NOT_PURCHASED) {
+                account.minecraftOwned = false;
+                account.ownershipVerifiedAt = 0L;
+                try {
+                    PlayAccountStore.save(context, account);
+                } catch (Exception ignored) {
+                }
+                throw e;
+            }
+            if (e.kind == PlayException.Kind.NETWORK && account.minecraftOwned) {
+                return true;
+            }
+            throw e;
+        }
     }
 
     public static String signedInEmail(Context context) {
@@ -219,6 +256,14 @@ public final class PlayClient implements AutoCloseable {
             }
             if (delivery.files.isEmpty()) {
                 throw new PlayException(PlayException.Kind.NOT_AVAILABLE, "Google Play returned no files for version " + versionCode);
+            }
+            if (packageName.equals(MINECRAFT_PACKAGE)) {
+                account.minecraftOwned = true;
+                account.ownershipVerifiedAt = System.currentTimeMillis();
+                try {
+                    PlayAccountStore.save(context, account);
+                } catch (Exception ignored) {
+                }
             }
             return delivery;
         } catch (RuntimeException e) {

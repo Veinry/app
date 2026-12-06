@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -81,6 +82,8 @@ class VeinryCompanionPlugin(private val activity: Activity) : Plugin(activity) {
     companion object {
         private const val MINECRAFT_PACKAGE = "com.mojang.minecraftpe"
         private const val PLAY_STORE_INSTALLER = "com.android.vending"
+        private const val MOJANG_CERT_SHA256 =
+            "31be40096f931cd7f11d5e262d2b2c437c44385fb4ecbc1013d95a7435816f9c"
     }
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -133,8 +136,54 @@ class VeinryCompanionPlugin(private val activity: Activity) : Plugin(activity) {
         val ret = JSObject()
         val signedIn = PlayClient.isSignedIn(activity)
         ret.put("signedIn", signedIn)
+        ret.put("minecraftOwned", signedIn && PlayClient.isMinecraftOwnedCached(activity))
         ret.put("email", if (signedIn) PlayClient.signedInEmail(activity) else null)
         invoke.resolve(ret)
+    }
+
+    @Command
+    fun verifyGooglePlayOwnership(invoke: Invoke) {
+        ioExecutor.execute {
+            val ret = JSObject()
+            if (!PlayClient.isSignedIn(activity)) {
+                ret.put("owned", false)
+                ret.put("signedIn", false)
+                ret.put("email", null)
+                ret.put("reason", "Not signed in to a Google Play account.")
+                invoke.resolve(ret)
+                return@execute
+            }
+            val email = PlayClient.signedInEmail(activity)
+            try {
+                val owned = PlayClient(activity).use { client ->
+                    client.verifyMinecraftOwnership(false)
+                }
+                ret.put("owned", owned)
+                ret.put("signedIn", true)
+                ret.put("email", email)
+                ret.put("reason", null)
+                invoke.resolve(ret)
+            } catch (e: PlayException) {
+                if (e.kind == PlayException.Kind.UNAUTHORIZED) {
+                    PlayClient.signOut(activity)
+                    ret.put("owned", false)
+                    ret.put("signedIn", false)
+                    ret.put("email", null)
+                    ret.put("reason", e.message ?: "Google Play session expired.")
+                    invoke.resolve(ret)
+                } else if (e.kind == PlayException.Kind.NOT_PURCHASED) {
+                    ret.put("owned", false)
+                    ret.put("signedIn", true)
+                    ret.put("email", email)
+                    ret.put("reason", e.message ?: "This Google account has not purchased Minecraft on Google Play.")
+                    invoke.resolve(ret)
+                } else {
+                    invoke.reject(e.message ?: "Google Play ownership check failed (${e.kind})")
+                }
+            } catch (e: Exception) {
+                invoke.reject("Google Play ownership check failed: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
     }
 
     @Command
@@ -152,6 +201,7 @@ class VeinryCompanionPlugin(private val activity: Activity) : Plugin(activity) {
         val signedIn = result.resultCode == Activity.RESULT_OK && PlayClient.isSignedIn(activity)
         val ret = JSObject()
         ret.put("signedIn", signedIn)
+        ret.put("minecraftOwned", signedIn && PlayClient.isMinecraftOwnedCached(activity))
         ret.put("cancelled", !signedIn)
         ret.put("email", if (signedIn) PlayClient.signedInEmail(activity) else null)
         invoke.resolve(ret)
@@ -162,6 +212,7 @@ class VeinryCompanionPlugin(private val activity: Activity) : Plugin(activity) {
         PlayClient.signOut(activity)
         val ret = JSObject()
         ret.put("signedIn", false)
+        ret.put("minecraftOwned", false)
         ret.put("email", null)
         invoke.resolve(ret)
     }
@@ -363,17 +414,67 @@ class VeinryCompanionPlugin(private val activity: Activity) : Plugin(activity) {
         return actual.equals(expectedHex, ignoreCase = true)
     }
 
+    private fun signingPackageFlags(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            PackageManager.GET_SIGNATURES
+        }
+    }
+
+    private fun verifyMojangApkCertificate(info: PackageInfo?): Boolean {
+        if (info == null) return false
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo
+            if (signingInfo != null) {
+                if (signingInfo.hasMultipleSigners()) {
+                    signingInfo.apkContentsSigners
+                } else {
+                    signingInfo.signingCertificateHistory
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                info.signatures
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures
+        }
+        if (signatures.isNullOrEmpty()) return false
+        val digest = MessageDigest.getInstance("SHA-256")
+        for (sig in signatures) {
+            digest.reset()
+            val sha256 = digest.digest(sig.toByteArray())
+                .joinToString("") { String.format(Locale.ROOT, "%02x", it) }
+            if (sha256.equals(MOJANG_CERT_SHA256, ignoreCase = true)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun currentDeviceAbi(): String {
+        return if (Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()) {
+            Build.SUPPORTED_64_BIT_ABIS[0]
+        } else {
+            Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a"
+        }
+    }
+
     @Command
     fun getMinecraftInfo(invoke: Invoke) {
         val ret = JSObject()
         ret.put("packageName", MINECRAFT_PACKAGE)
+        val abi = currentDeviceAbi()
         try {
             val pm = activity.packageManager
+            val flags = signingPackageFlags()
             val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageInfo(MINECRAFT_PACKAGE, PackageManager.PackageInfoFlags.of(0))
+                pm.getPackageInfo(MINECRAFT_PACKAGE, PackageManager.PackageInfoFlags.of(flags.toLong()))
             } else {
                 @Suppress("DEPRECATION")
-                pm.getPackageInfo(MINECRAFT_PACKAGE, 0)
+                pm.getPackageInfo(MINECRAFT_PACKAGE, flags)
             }
 
             val installer = try {
@@ -387,15 +488,10 @@ class VeinryCompanionPlugin(private val activity: Activity) : Plugin(activity) {
                 null
             }
 
+            val officialSig = verifyMojangApkCertificate(info)
             val appInfo = info.applicationInfo
             val splits = JSArray()
             appInfo?.splitPublicSourceDirs?.forEach { splits.put(it) }
-
-            val abi = if (Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()) {
-                Build.SUPPORTED_64_BIT_ABIS[0]
-            } else {
-                Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a"
-            }
 
             val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 info.longVersionCode
@@ -406,6 +502,7 @@ class VeinryCompanionPlugin(private val activity: Activity) : Plugin(activity) {
 
             ret.put("installed", true)
             ret.put("isPlayStore", PLAY_STORE_INSTALLER == installer)
+            ret.put("isOfficialSignature", officialSig)
             ret.put("versionName", info.versionName ?: "latest")
             ret.put("versionCode", versionCode)
             ret.put("sourceDir", appInfo?.sourceDir)
@@ -414,11 +511,12 @@ class VeinryCompanionPlugin(private val activity: Activity) : Plugin(activity) {
         } catch (_: Exception) {
             ret.put("installed", false)
             ret.put("isPlayStore", false)
+            ret.put("isOfficialSignature", false)
             ret.put("versionName", null)
             ret.put("versionCode", null)
             ret.put("sourceDir", null)
             ret.put("splitSourceDirs", JSArray())
-            ret.put("deviceAbi", Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a")
+            ret.put("deviceAbi", abi)
         }
         invoke.resolve(ret)
     }
@@ -429,11 +527,12 @@ class VeinryCompanionPlugin(private val activity: Activity) : Plugin(activity) {
         val ret = JSObject()
         try {
             val pm = activity.packageManager
+            val flags = signingPackageFlags()
             val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageArchiveInfo(args.apkPath, PackageManager.PackageInfoFlags.of(0))
+                pm.getPackageArchiveInfo(args.apkPath, PackageManager.PackageInfoFlags.of(flags.toLong()))
             } else {
                 @Suppress("DEPRECATION")
-                pm.getPackageArchiveInfo(args.apkPath, 0)
+                pm.getPackageArchiveInfo(args.apkPath, flags)
             }
             if (info != null) {
                 val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -446,11 +545,14 @@ class VeinryCompanionPlugin(private val activity: Activity) : Plugin(activity) {
                 ret.put("packageName", info.packageName)
                 ret.put("versionName", info.versionName)
                 ret.put("versionCode", versionCode)
+                ret.put("officialSignature", verifyMojangApkCertificate(info))
             } else {
                 ret.put("valid", false)
+                ret.put("officialSignature", false)
             }
         } catch (_: Exception) {
             ret.put("valid", false)
+            ret.put("officialSignature", false)
         }
         invoke.resolve(ret)
     }

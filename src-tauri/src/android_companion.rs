@@ -17,6 +17,8 @@ pub struct AndroidMinecraftInfo {
     pub installed: bool,
     #[serde(default)]
     pub is_play_store: bool,
+    #[serde(default)]
+    pub is_official_signature: bool,
     pub version_name: Option<String>,
     #[serde(default)]
     pub version_code: Option<i64>,
@@ -36,6 +38,8 @@ pub struct AndroidApkArchiveInfo {
     pub package_name: Option<String>,
     pub version_name: Option<String>,
     pub version_code: Option<i64>,
+    #[serde(default)]
+    pub official_signature: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,8 +62,19 @@ pub struct AndroidGameRunningInfo {
 pub struct GooglePlayStatus {
     pub signed_in: bool,
     #[serde(default)]
+    pub minecraft_owned: bool,
+    #[serde(default)]
     pub cancelled: bool,
     pub email: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GooglePlayOwnershipResult {
+    pub owned: bool,
+    pub signed_in: bool,
+    pub email: Option<String>,
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -275,8 +290,33 @@ pub fn get_google_play_status<R: Runtime>(app: &AppHandle<R>) -> GooglePlayStatu
     let _ = app;
     GooglePlayStatus {
         signed_in: false,
+        minecraft_owned: false,
         cancelled: false,
         email: None,
+    }
+}
+
+pub fn verify_google_play_ownership<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<GooglePlayOwnershipResult, LauncherError> {
+    #[cfg(target_os = "android")]
+    {
+        let state = app.try_state::<AndroidCompanionState<R>>().ok_or_else(|| {
+            LauncherError::Runtime("Android companion plugin is not initialized.".to_string())
+        })?;
+        state
+            .0
+            .run_mobile_plugin::<GooglePlayOwnershipResult>("verifyGooglePlayOwnership", ())
+            .map_err(|e| {
+                LauncherError::Runtime(format!("Google Play ownership verification failed: {e}"))
+            })
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err(LauncherError::Runtime(
+            "Google Play ownership verification is only supported on Android.".to_string(),
+        ))
     }
 }
 
@@ -317,6 +357,7 @@ pub fn sign_out_google_play<R: Runtime>(app: &AppHandle<R>) -> GooglePlayStatus 
     let _ = app;
     GooglePlayStatus {
         signed_in: false,
+        minecraft_owned: false,
         cancelled: false,
         email: None,
     }

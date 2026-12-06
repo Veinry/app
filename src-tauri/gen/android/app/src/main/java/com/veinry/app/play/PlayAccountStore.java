@@ -39,6 +39,8 @@ public final class PlayAccountStore {
         public String authToken;
         public long authTokenExpiry;
         public String deviceFingerprint;
+        public boolean minecraftOwned;
+        public long ownershipVerifiedAt;
     }
 
     private PlayAccountStore() {
