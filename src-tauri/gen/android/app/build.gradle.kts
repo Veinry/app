@@ -23,8 +23,8 @@ android {
         applicationId = "com.veinry.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt().coerceAtLeast(1)
+        versionName = tauriProperties.getProperty("tauri.android.versionName", "0.0.1-dev")
     }
     val releaseKeystorePath = System.getenv("VEINRY_ANDROID_KEYSTORE_PATH")
     if (!releaseKeystorePath.isNullOrBlank()) {

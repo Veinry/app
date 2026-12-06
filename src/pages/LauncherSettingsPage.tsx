@@ -1060,10 +1060,12 @@ export function LauncherSettingsPage() {
                   void checkForLauncherUpdate(capabilities.platform)
                     .then((res) => {
                       setPendingUpdate(res);
+                      const currentVer = appInfo?.version ?? 'dev';
+                      const formattedCurrent = currentVer === 'dev' ? 'dev' : `v${currentVer}`;
                       setUpdateStatusText(
                         res
                           ? `Update available: v${res.version}`
-                          : `You are up to date (v${appInfo?.version ?? '0.1.0'}).`,
+                          : `You are up to date (${formattedCurrent}).`,
                       );
                     })
                     .catch((err) => {
@@ -1100,7 +1102,10 @@ export function LauncherSettingsPage() {
                 : 'Veinry Desktop Version'}
             </div>
             <div className="mt-0.5 font-mono text-sm font-extrabold text-main">
-              v{appInfo?.version ?? '0.1.0'} ({appInfo?.platform ?? capabilities.platform})
+              {appInfo?.version === 'dev' || !appInfo?.version
+                ? 'dev'
+                : `v${appInfo.version}`}{' '}
+              ({appInfo?.platform ?? capabilities.platform})
             </div>
           </div>
           <div className="min-w-0">

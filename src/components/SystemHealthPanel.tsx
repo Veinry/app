@@ -54,7 +54,9 @@ export function SystemHealthPanel({ fetcher }: SystemHealthPanelProps) {
                 loading
                   ? 'Connecting...'
                   : health
-                    ? `Core v${health.version}`
+                    ? health.version === 'dev'
+                      ? 'Core dev'
+                      : `Core v${health.version}`
                     : 'Core Offline'
               }
             />

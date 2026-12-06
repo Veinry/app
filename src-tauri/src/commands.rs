@@ -1051,8 +1051,14 @@ pub fn set_custom_data_dir(
 
 #[tauri::command]
 pub fn get_app_info(app: tauri::AppHandle, state: State<'_, LauncherState>) -> AppInfo {
+    let raw_version = app.package_info().version.to_string();
+    let version = if raw_version.ends_with("-dev") {
+        "dev".to_string()
+    } else {
+        raw_version
+    };
     AppInfo {
-        version: app.package_info().version.to_string(),
+        version,
         platform: std::env::consts::OS.to_string(),
         db_path: state
             .data_dir

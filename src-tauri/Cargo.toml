@@ -1,6 +1,6 @@
 [package]
 name = "veinry-launcher"
-version = "0.1.0"
+version = "0.0.1-dev"
 description = "Veinry cross-platform Minecraft: Bedrock Edition launcher and add-on manager"
 authors = ["Veinry Contributors"]
 license = "GPL-3.0-only"

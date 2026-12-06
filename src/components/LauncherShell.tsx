@@ -52,9 +52,11 @@ export function LauncherShell({ children }: { children: ReactNode }) {
     let active = true;
     void checkForLauncherUpdate(capabilities.platform)
       .then((res) => {
-        if (active && res) {
-          setAvailableUpdate(res);
+        if (!active || !res) return;
+        if (res.currentVersion === 'dev' || res.currentVersion.endsWith('-dev')) {
+          return;
         }
+        setAvailableUpdate(res);
       })
       .catch(() => {});
     return () => {
