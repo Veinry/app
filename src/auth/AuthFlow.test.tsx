@@ -88,6 +88,14 @@ describe('Public User Profile (/user/:username), Settings Sidebar, Security (Ema
     expect(screen.getByText('Please enter a valid email address.')).toBeInTheDocument();
     expect(screen.getByText('Password is required.')).toBeInTheDocument();
     expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true');
+
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'veinry_admin' } });
+    fireEvent.submit(regForm);
+    expect(screen.getByText('This username is reserved and cannot be used.')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'system' } });
+    fireEvent.submit(regForm);
+    expect(screen.getByText('This username is reserved and cannot be used.')).toBeInTheDocument();
   });
 
   it('supports backup code toggle and cancelling 2FA back to Sign In without looping', async () => {

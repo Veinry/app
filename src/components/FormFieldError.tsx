@@ -17,6 +17,109 @@ export function fieldInvalidClass(hasError: boolean): string {
   return hasError ? 'mc-input-error' : '';
 }
 
+const RESERVED_USERNAME_EXACT = new Set([
+  'root',
+  'mod',
+  'mods',
+  'owner',
+  'founder',
+  'ceo',
+  'dev',
+  'developer',
+  'operator',
+  'op',
+  'bot',
+  'noreply',
+  'no_reply',
+  'anonymous',
+  'anon',
+  'guest',
+  'nobody',
+  'null',
+  'undefined',
+  'none',
+  'void',
+  'test',
+  'testing',
+  'api',
+  'www',
+  'web',
+  'app',
+  'cdn',
+  'mail',
+  'email',
+  'auth',
+  'oauth',
+  'login',
+  'logout',
+  'register',
+  'signup',
+  'signin',
+  'settings',
+  'account',
+  'profile',
+  'user',
+  'users',
+  'org',
+  'orgs',
+  'organization',
+  'creator',
+  'moderation',
+  'discover',
+  'status',
+  'health',
+  'download',
+  'tooling',
+  'legal',
+  'privacy',
+  'terms',
+  'dmca',
+  'abuse',
+  'billing',
+  'payment',
+  'payments',
+  'store',
+  'shop',
+  'marketplace',
+  'minecraft',
+  'bedrock',
+  'console',
+  'server',
+  'daemon',
+  'service',
+  'localhost',
+]);
+
+const RESERVED_USERNAME_SUBSTRINGS = [
+  'admin',
+  'administrator',
+  'sysadmin',
+  'system',
+  'moderator',
+  'sysop',
+  'superuser',
+  'webmaster',
+  'hostmaster',
+  'postmaster',
+  'veinry',
+  'official',
+  'mojang',
+  'microsoft',
+  'support',
+  'helpdesk',
+  'staff',
+  'security',
+];
+
+const RESERVED_USERNAME_TOKENS = new Set(['root', 'owner', 'founder', 'bot', 'noreply']);
+
+export function isReservedUsername(raw: string): boolean {
+  const lower = raw.trim().toLowerCase();
+  if (RESERVED_USERNAME_EXACT.has(lower)) return true;
+  if (RESERVED_USERNAME_SUBSTRINGS.some((frag) => lower.includes(frag))) return true;
+  return lower.split('_').some((tok) => RESERVED_USERNAME_TOKENS.has(tok));
+}
+
 export function validateUsernameField(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return 'Username is required.';
@@ -25,6 +128,9 @@ export function validateUsernameField(raw: string): string | null {
   }
   if (!/^[a-zA-Z0-9_]+$/.test(trimmed)) {
     return 'Username may only contain letters, numbers, and underscores.';
+  }
+  if (isReservedUsername(trimmed)) {
+    return 'This username is reserved and cannot be used.';
   }
   return null;
 }
