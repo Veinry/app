@@ -135,22 +135,52 @@ export function resolveRouteSeo(
 
   if (p === '/tooling') {
     return {
-      title: 'Bedrock Pack Tools - Veinry',
+      title: 'Development Tools - Veinry',
       description:
-        'Inspect .mcaddon, .mcpack, .mcworld, and PNG skin manifests, SHA-256 digests, and UUIDs locally.',
+        'Overview of upcoming Minecraft: Bedrock Edition creator and developer tools on Veinry.',
       status: 200,
       robots: 'index, follow',
       canonicalPath: '/tooling',
     };
   }
 
-  if (p === '/status') {
+  if (p === '/legal' || p === '/legal/' || p === '/legal/content-rules') {
     return {
-      title: 'System Status - Veinry',
-      description: 'Live health and latency diagnostics for Veinry API, database, and storage.',
+      title: 'Content Rules - Veinry',
+      description: 'Submission standards, allowed Bedrock packs, and moderation rules on Veinry.',
       status: 200,
       robots: 'index, follow',
-      canonicalPath: '/status',
+      canonicalPath: '/legal/content-rules',
+    };
+  }
+
+  if (p === '/legal/terms' || p === '/legal/terms-of-use') {
+    return {
+      title: 'Terms of Use - Veinry',
+      description: 'Terms governing use of Veinry Web and the Veinry Launcher.',
+      status: 200,
+      robots: 'index, follow',
+      canonicalPath: '/legal/terms',
+    };
+  }
+
+  if (p === '/legal/privacy' || p === '/legal/privacy-policy') {
+    return {
+      title: 'Privacy Policy - Veinry',
+      description: 'How Veinry handles account, session, and local launcher data.',
+      status: 200,
+      robots: 'index, follow',
+      canonicalPath: '/legal/privacy',
+    };
+  }
+
+  if (p === '/legal/copyright' || p === '/legal/dmca') {
+    return {
+      title: 'Copyright & DMCA Policy - Veinry',
+      description: 'Copyright, licensing, trademark notices, and DMCA reporting on Veinry.',
+      status: 200,
+      robots: 'index, follow',
+      canonicalPath: '/legal/copyright',
     };
   }
 

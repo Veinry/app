@@ -15,7 +15,6 @@ import { AppShell } from './components/AppShell';
 import { ErrorPage } from './components/ErrorPage';
 import { RequireAuth } from './components/RequireAuth';
 import { RequireModerator } from './components/RequireModerator';
-import { SystemHealthPanel } from './components/SystemHealthPanel';
 import { getDiscoverCategory, isValidDiscoverType } from './constants/discover';
 import { DashboardPage, type DashboardSection } from './pages/DashboardPage';
 import { DiscoverPage } from './pages/DiscoverPage';
@@ -23,6 +22,7 @@ import { DownloadPage } from './pages/DownloadPage';
 import { HomePage } from './pages/HomePage';
 import { LauncherHomePage } from './pages/LauncherHomePage';
 import { LauncherSettingsPage } from './pages/LauncherSettingsPage';
+import { LegalPage, resolveLegalSection } from './pages/LegalPage';
 import { LoginPage } from './pages/LoginPage';
 import { ModerationPage, type ModerationSection } from './pages/ModerationPage';
 import { OAuthCallbackPage } from './pages/OAuthCallbackPage';
@@ -340,8 +340,8 @@ function AppRoutes({
     if (capabilities.isNative) {
       return (
         <WebOnlyNotice
-          title="Web Pack Tools"
-          description="Local manifest UUID inspection and SHA-256 verification are built directly into your Profiles & Library tabs."
+          title="Development Tools"
+          description="Upcoming creator and developer tooling guides are hosted on Veinry Web."
           webPath="/tooling"
         />
       );
@@ -349,8 +349,12 @@ function AppRoutes({
     return <ToolingPage />;
   }
 
-  if (pathname === '/status') {
-    return <SystemHealthPanel fetcher={healthFetcher} />;
+  if (pathname === '/legal' || pathname.startsWith('/legal/')) {
+    const legalSection = resolveLegalSection(pathname);
+    if (!legalSection) {
+      return <ErrorPage status={404} pathname={fullPath} />;
+    }
+    return <LegalPage section={legalSection} />;
   }
 
   if (pathname.startsWith('/discover/')) {

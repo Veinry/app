@@ -457,11 +457,16 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </li>
                 <li>
                   <Link to="/tooling" className="transition hover:text-accent">
-                    Bedrock Tools
+                    Development Tools
                   </Link>
                 </li>
                 {status === 'authenticated' && user ? (
                   <>
+                    <li>
+                      <Link to="/creator" className="transition hover:text-accent">
+                        Creator Studio
+                      </Link>
+                    </li>
                     <li>
                       <Link
                         to={`/user/${user.username}`}
@@ -490,31 +495,36 @@ export function AppShell({ children }: { children: ReactNode }) {
                     rel="noopener noreferrer"
                     className="transition hover:text-accent"
                   >
-                    GitHub Repository ↗
+                    GitHub ↗
                   </a>
                 </li>
               </ul>
             </div>
 
-            {/* Project & Resources Column */}
+            {/* Legal & Resources Column */}
             <div>
               <h2 className="font-mono text-base font-extrabold tracking-wide text-main uppercase">
                 Resources
               </h2>
               <ul className="mt-3 space-y-2 text-base text-muted">
                 <li>
-                  <Link to="/" className="transition hover:text-accent">
-                    Home
+                  <Link to="/legal/content-rules" className="transition hover:text-accent">
+                    Content Rules
                   </Link>
                 </li>
                 <li>
-                  <Link to="/tooling" className="transition hover:text-accent">
-                    Manifest Verification
+                  <Link to="/legal/terms" className="transition hover:text-accent">
+                    Terms of Use
                   </Link>
                 </li>
                 <li>
-                  <Link to="/status" className="transition hover:text-accent">
-                    System Status
+                  <Link to="/legal/privacy" className="transition hover:text-accent">
+                    Privacy Policy
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/legal/copyright" className="transition hover:text-accent">
+                    Copyright &amp; DMCA
                   </Link>
                 </li>
               </ul>

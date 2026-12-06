@@ -89,6 +89,27 @@ describe('Veinry Hub UI, Brand Assets, Header Dropdown & Real Footer', () => {
     );
     expect(within(footer).getByRole('link', { name: 'Schematics' })).toBeInTheDocument();
     expect(within(footer).getByRole('link', { name: 'Skins' })).toBeInTheDocument();
+    expect(within(footer).getByRole('link', { name: 'Development Tools' })).toHaveAttribute(
+      'href',
+      '/tooling',
+    );
+    expect(within(footer).getByRole('link', { name: 'Content Rules' })).toHaveAttribute(
+      'href',
+      '/legal/content-rules',
+    );
+    expect(within(footer).getByRole('link', { name: 'Terms of Use' })).toHaveAttribute(
+      'href',
+      '/legal/terms',
+    );
+    expect(within(footer).getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute(
+      'href',
+      '/legal/privacy',
+    );
+    expect(within(footer).getByRole('link', { name: 'Copyright & DMCA' })).toHaveAttribute(
+      'href',
+      '/legal/copyright',
+    );
+    expect(within(footer).queryByRole('link', { name: /System Status/i })).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain('Web Hub');
 
     // Mobile bottom bar has Home + Discover popup without format badges
@@ -166,12 +187,29 @@ describe('Veinry Hub UI, Brand Assets, Header Dropdown & Real Footer', () => {
     expect(screen.getByText('Get the Veinry App')).toBeInTheDocument();
 
     fireEvent.click(within(primaryNav).getByRole('link', { name: 'Tooling' }));
-    expect(screen.getByText('Bedrock Pack Tools')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Development Tools' })).toBeInTheDocument();
+    expect(screen.getByText('Manifest & Dependency Validator')).toBeInTheDocument();
+
+    fireEvent.click(within(screen.getByRole('contentinfo')).getByRole('link', { name: 'Privacy Policy' }));
+    expect(screen.getByRole('heading', { name: 'Privacy Policy' })).toBeInTheDocument();
+    const legalNav = screen.getByRole('navigation', { name: 'Legal Navigation' });
+    fireEvent.click(within(legalNav).getByRole('link', { name: 'Copyright & DMCA' }));
+    expect(screen.getByRole('heading', { name: 'Copyright & DMCA Policy' })).toBeInTheDocument();
   });
 
-  it('renders full core diagnostics on /status and exposes desktop profiles on Tauri bridge', async () => {
+  it('returns 404 on removed /status route and exposes desktop profiles on Tauri bridge', async () => {
     window.history.replaceState(null, '', '/status');
 
+    const webRender = render(
+      <App
+        bridge={new WebPlatformBridge()}
+        healthFetcher={async () => MOCK_HEALTH}
+      />,
+    );
+    expect(screen.getByText('404 • Not Found')).toBeInTheDocument();
+    webRender.unmount();
+
+    window.history.replaceState(null, '', '/');
     render(
       <App
         bridge={new TauriPlatformBridge('linux')}
@@ -179,14 +217,8 @@ describe('Veinry Hub UI, Brand Assets, Header Dropdown & Real Footer', () => {
       />,
     );
 
-    await waitFor(() => {
-      expect(screen.getByText('Core v0.1.0')).toBeInTheDocument();
-    });
-
-    expect(screen.getByText('2 ms')).toBeInTheDocument();
-    expect(screen.getByText('1 ms')).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Launcher Navigation' })).toBeInTheDocument();
     expect(screen.getAllByText('Instances').length).toBeGreaterThan(0);
-    expect(screen.getByText('Rust Native')).toBeInTheDocument();
   });
 
   it('returns accurate SSR status codes (200 for / and /discover/addons, 404 for bare /discover)', () => {
