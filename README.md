@@ -1,10 +1,23 @@
-# Veinry App
+<p align="center">
+  <a href="https://veinry.com">
+    <img src="https://cdn.veinry.com/brand/app/desktop-128x128.png" width="128px" alt="Veinry" style="border-radius: 15px;">
+  </a>
+</p>
 
-Web hub and cross-platform Minecraft: Bedrock Edition launcher for **Veinry** (Windows, Linux, and Android), built with React, TypeScript, and Tauri v2.
+<h1 align="center">Veinry</h1>
+
+<p align="center">Web hub and cross-platform Minecraft: Bedrock Edition launcher for <strong>Veinry</strong> (Windows, Linux, and Android), built with React, TypeScript, and Tauri v2.</p>
+
+<p align="center">
+  <img src="https://img.shields.io/github/downloads/Veinry/app/total?style=flat-square&color=blue&label=Downloads">
+  <img src="https://img.shields.io/github/v/release/Veinry/app?style=flat-square&color=blue&label=Release">
+  <img src="https://img.shields.io/discord/1334815648534102076?style=flat-square&color=blue&label=Discord&logo=Discord&logoColor=white">
+</p>
 
 > **Disclaimer:** Veinry is an independent project. It is not an official Minecraft product and is not approved by or associated with Mojang AB or Microsoft.
 
 ## Overview
+![Instance Preview](https://cdn.veinry.com/brand/preview/view-instance.png)
 
 - **Web Hub (`src/`)**: Content discovery (`addons`, `resource-packs`, `behavior-packs`, `shaders`, `worlds`, `schematics`, `skins`), project pages, account and security settings (password, Google/GitHub/Discord OAuth, TOTP 2FA), creator/organization workspaces, moderation tools, legal policy pages (`/legal/*`), and SSR/edge rendering (`server.ts`, `functions/[[path]].ts`).
 - **Native Launcher (`src-tauri/`)**: Isolated Bedrock instance management backed by local SQLite, pack conflict checks and syncing, and platform runtime launching:
