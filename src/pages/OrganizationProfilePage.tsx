@@ -10,6 +10,8 @@ import {
   Eye,
   FolderKanban,
   Globe,
+  LayoutGrid,
+  LayoutList,
   Lock,
   LogOut,
   Save,
@@ -45,6 +47,7 @@ import {
   validateUsernameField,
 } from '../components/FormFieldError';
 import { StatusBadge } from '../components/StatusBadge';
+import { ProjectListingCard } from '../components/ProjectListingCard';
 import { getDiscoverCategory } from '../constants/discover';
 import { Link, useRouter } from '../router/Router';
 
@@ -82,6 +85,7 @@ export function OrganizationPublicPage({
   const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
 
   useEffect(() => {
     let active = true;
@@ -238,9 +242,45 @@ export function OrganizationPublicPage({
         <section className="mc-panel p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-border pb-4">
             <h2 className="text-xl font-black text-main">Projects</h2>
-            <span className="mc-slot px-3 py-1 font-mono text-xs font-bold text-logo-secondary">
-              {org.projects.length} PUBLISHED
-            </span>
+            <div className="flex items-center gap-2.5">
+              <span className="mc-slot px-3 py-1 font-mono text-xs font-bold text-logo-secondary">
+                {org.projects.length} PUBLISHED
+              </span>
+              {org.projects.length > 0 && (
+                <div
+                  role="group"
+                  aria-label="View mode"
+                  className="inline-flex rounded-xs border-2 border-border bg-icon-bg p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-label="List view"
+                    aria-pressed={viewMode === 'list'}
+                    onClick={() => setViewMode('list')}
+                    className={`cursor-pointer rounded-xs p-1.5 transition ${
+                      viewMode === 'list'
+                        ? 'bg-surface text-accent'
+                        : 'text-muted hover:text-main'
+                    }`}
+                  >
+                    <LayoutList className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Grid view"
+                    aria-pressed={viewMode === 'grid'}
+                    onClick={() => setViewMode('grid')}
+                    className={`cursor-pointer rounded-xs p-1.5 transition ${
+                      viewMode === 'grid'
+                        ? 'bg-surface text-accent'
+                        : 'text-muted hover:text-main'
+                    }`}
+                  >
+                    <LayoutGrid className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           {org.projects.length === 0 ? (
@@ -251,24 +291,20 @@ export function OrganizationPublicPage({
               </p>
             </div>
           ) : (
-            <div className="mt-5 grid gap-4 md:grid-cols-2">
+            <div
+              className={
+                viewMode === 'grid'
+                  ? 'mt-5 grid gap-4 grid-cols-1 md:grid-cols-2'
+                  : 'mt-5 space-y-3'
+              }
+            >
               {org.projects.map((proj) => (
-                <Link
+                <ProjectListingCard
                   key={proj.id}
-                  to={`/${proj.category}/${proj.slug}`}
-                  className="mc-panel-muted flex items-center justify-between gap-3 p-4 transition hover:border-accent/70"
-                >
-                  <div className="min-w-0 space-y-1.5">
-                    <span className="mc-slot inline-block px-2 py-0.5 font-mono text-xs font-bold text-accent uppercase">
-                      {proj.category}
-                    </span>
-                    <h3 className="truncate text-base font-extrabold text-main">{proj.title}</h3>
-                    <span className="block font-mono text-xs text-muted">
-                      {proj.downloads.toLocaleString()} downloads
-                    </span>
-                  </div>
-                  <ArrowRight className="h-5 w-5 shrink-0 text-accent" />
-                </Link>
+                  project={proj}
+                  viewMode={viewMode}
+                  showTypeBadge
+                />
               ))}
             </div>
           )}

@@ -1714,7 +1714,7 @@ export interface components {
             id: string;
             members: components["schemas"]["OrganizationMemberInfo"][];
             name: string;
-            projects: components["schemas"]["PublicProjectSummary"][];
+            projects: components["schemas"]["DiscoverProjectItem"][];
             slug: string;
             /** Format: int64 */
             total_downloads: number;
@@ -1739,7 +1739,7 @@ export interface components {
             id: string;
             /** Format: date-time */
             joined_at: string;
-            projects: components["schemas"]["PublicProjectSummary"][];
+            projects: components["schemas"]["DiscoverProjectItem"][];
             role: components["schemas"]["UserRole"];
             /** Format: int64 */
             total_downloads: number;

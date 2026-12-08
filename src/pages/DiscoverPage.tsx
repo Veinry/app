@@ -4,14 +4,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
-  Globe,
   Heart,
   History,
   LayoutGrid,
   LayoutList,
-  Monitor,
   Search,
-  Server,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
@@ -27,6 +24,12 @@ import {
 } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { CheckboxInput, SelectInput, type SelectOption } from '../components/CustomInputs';
+import {
+  formatCompactCount,
+  formatRelativeTime,
+  formatUpdatedDate,
+  ProjectListingCard,
+} from '../components/ProjectListingCard';
 import { Skin3DViewer } from '../components/Skin3DViewer';
 import { useLauncher } from '../launcher/LauncherContext';
 import { usePlatform } from '../platform/context';
@@ -55,50 +58,6 @@ const SORT_OPTIONS: readonly SelectOption<DiscoverSort>[] = [
 
 function formatEnvironmentLabel(env: ProjectEnvironment): string {
   return ENVIRONMENT_FILTER_OPTIONS.find((o) => o.value === env)?.label ?? 'Client & server';
-}
-
-function EnvironmentIcon({ env }: { env: ProjectEnvironment }) {
-  if (env === 'client_only') return <Monitor className="h-3.5 w-3.5 shrink-0" />;
-  if (env === 'server_only') return <Server className="h-3.5 w-3.5 shrink-0" />;
-  return <Globe className="h-3.5 w-3.5 shrink-0" />;
-}
-
-function formatCompactCount(count: number): string {
-  if (count >= 1_000_000) {
-    return `${(count / 1_000_000).toFixed(2).replace(/\.?0+$/, '')}M`;
-  }
-  if (count >= 1_000) {
-    return `${(count / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
-  }
-  return String(count);
-}
-
-function formatUpdatedDate(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
-}
-
-function formatRelativeTime(iso: string): string {
-  const date = new Date(iso);
-  const ts = date.getTime();
-  if (Number.isNaN(ts)) return iso;
-  const diffSeconds = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (diffSeconds < 60) return 'just now';
-  const mins = Math.floor(diffSeconds / 60);
-  if (mins < 60) return `${mins} ${mins === 1 ? 'minute' : 'minutes'} ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours} ${hours === 1 ? 'hour' : 'hours'} ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days} ${days === 1 ? 'day' : 'days'} ago`;
-  const months = Math.floor(days / 30);
-  if (months < 12) return `${months} ${months === 1 ? 'month' : 'months'} ago`;
-  const years = Math.floor(days / 365);
-  return `${years} ${years === 1 ? 'year' : 'years'} ago`;
 }
 
 function toggleListItem<T extends string>(list: T[], item: T): T[] {
@@ -774,11 +733,11 @@ export function DiscoverPage({
                     </div>
 
                     {proj.categories.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex max-h-[54px] flex-wrap items-start gap-1.5 overflow-hidden md:max-h-6">
                         {proj.categories.map((catSlug) => (
                           <span
                             key={catSlug}
-                            className="mc-slot inline-flex items-center px-2 py-0.5 text-[11px] font-semibold text-logo-secondary"
+                            className="mc-slot inline-flex h-6 shrink-0 items-center whitespace-nowrap px-2 text-xs font-semibold text-logo-secondary"
                           >
                             {categoryNameMap[catSlug] ?? catSlug}
                           </span>
@@ -822,175 +781,14 @@ export function DiscoverPage({
               viewMode === 'grid' ? 'grid gap-4 grid-cols-1 @lg:grid-cols-2' : 'space-y-3'
             }
           >
-            {projects.map((proj) =>
-              viewMode === 'list' ? (
-                <Link
-                  key={proj.id}
-                  to={`/${proj.project_type}/${proj.slug}`}
-                  className="mc-panel flex flex-col gap-3 p-3.5 @lg:p-4 transition hover:border-accent/70 @lg:flex-row @lg:items-stretch @lg:justify-between @lg:gap-5"
-                >
-                  <div className="flex min-w-0 flex-1 items-start gap-3 @lg:gap-4">
-                    {proj.project_type === 'skins' && proj.skin_url ? (
-                      <div className="mc-slot flex h-20 w-16 shrink-0 items-center justify-center p-1 @lg:h-24 @lg:w-[88px]">
-                        <Skin3DViewer
-                          skinUrl={proj.skin_url}
-                          alt={proj.name}
-                          width={72}
-                          height={86}
-                        />
-                      </div>
-                    ) : proj.icon_url ? (
-                      <img
-                        src={proj.icon_url}
-                        alt={proj.name}
-                        className="mc-slot h-16 w-16 shrink-0 object-cover @lg:h-[88px] @lg:w-[88px]"
-                      />
-                    ) : (
-                      <div className="mc-slot flex h-16 w-16 shrink-0 items-center justify-center font-mono text-lg font-black text-accent uppercase @lg:h-[88px] @lg:w-[88px]">
-                        {proj.name.slice(0, 2)}
-                      </div>
-                    )}
-
-                    <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                          <h2 className="truncate text-base @lg:text-lg font-extrabold text-main">{proj.name}</h2>
-                          <span className="text-xs @lg:text-sm text-muted">by {proj.owner_name}</span>
-                        </div>
-                        <p className="line-clamp-2 text-xs @lg:text-sm leading-relaxed text-muted">
-                          {proj.summary}
-                        </p>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                        {typeCaps.supportsEnvironment && (
-                          <span className="mc-slot inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-semibold text-muted">
-                            <EnvironmentIcon env={proj.environment} />
-                            <span>{formatEnvironmentLabel(proj.environment)}</span>
-                          </span>
-                        )}
-                        {proj.categories.map((catSlug) => (
-                          <span
-                            key={catSlug}
-                            className="mc-slot inline-flex items-center px-2 py-0.5 text-xs font-semibold text-logo-secondary"
-                          >
-                            {categoryNameMap[catSlug] ?? catSlug}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex shrink-0 flex-row items-center justify-between gap-4 border-t border-border pt-2 text-xs @lg:text-sm text-muted @lg:flex-col @lg:items-end @lg:justify-start @lg:gap-2 @lg:border-t-0 @lg:pt-0 @lg:text-right">
-                    <div className="flex items-center gap-4 font-mono text-sm font-bold text-main">
-                      <span
-                        className="inline-flex items-center gap-1.5"
-                        title={`${proj.total_downloads.toLocaleString()} downloads`}
-                      >
-                        <Download className="h-4 w-4 text-muted" />
-                        <span>{formatCompactCount(proj.total_downloads)}</span>
-                      </span>
-                      <span
-                        className="inline-flex items-center gap-1.5"
-                        title={`${proj.total_follows.toLocaleString()} followers`}
-                      >
-                        <Heart className="h-4 w-4 text-muted" />
-                        <span>{formatCompactCount(proj.total_follows)}</span>
-                      </span>
-                    </div>
-                    <span
-                      className="inline-flex items-center gap-1.5 text-xs text-muted"
-                      title={`Updated ${formatUpdatedDate(proj.updated_at)}`}
-                    >
-                      <History className="h-3.5 w-3.5 shrink-0" />
-                      <span>{formatRelativeTime(proj.updated_at)}</span>
-                    </span>
-                  </div>
-                </Link>
-              ) : (
-                <Link
-                  key={proj.id}
-                  to={`/${proj.project_type}/${proj.slug}`}
-                  className="mc-panel flex flex-col justify-between gap-3.5 p-4 transition hover:border-accent/70"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-start gap-3.5 min-w-0">
-                      {proj.project_type === 'skins' && proj.skin_url ? (
-                        <div className="mc-slot flex h-20 w-16 shrink-0 items-center justify-center p-1">
-                          <Skin3DViewer
-                            skinUrl={proj.skin_url}
-                            alt={proj.name}
-                            width={54}
-                            height={68}
-                          />
-                        </div>
-                      ) : proj.icon_url ? (
-                        <img
-                          src={proj.icon_url}
-                          alt={proj.name}
-                          className="mc-slot h-16 w-16 shrink-0 object-cover"
-                        />
-                      ) : (
-                        <div className="mc-slot flex h-16 w-16 shrink-0 items-center justify-center font-mono text-lg font-black text-accent uppercase">
-                          {proj.name.slice(0, 2)}
-                        </div>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <h2 className="truncate text-lg font-extrabold text-main">{proj.name}</h2>
-                        <p className="truncate text-sm text-muted">by {proj.owner_name}</p>
-                      </div>
-                    </div>
-
-                    <p className="line-clamp-2 text-sm leading-relaxed text-muted">
-                      {proj.summary}
-                    </p>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {typeCaps.supportsEnvironment && (
-                        <span className="mc-slot inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-semibold text-muted">
-                          <EnvironmentIcon env={proj.environment} />
-                          <span>{formatEnvironmentLabel(proj.environment)}</span>
-                        </span>
-                      )}
-                      {proj.categories.map((catSlug) => (
-                        <span
-                          key={catSlug}
-                          className="mc-slot inline-flex items-center px-2 py-0.5 text-xs font-semibold text-logo-secondary"
-                        >
-                          {categoryNameMap[catSlug] ?? catSlug}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-2.5 text-xs text-muted">
-                    <div className="flex items-center gap-3.5 font-mono font-bold text-main">
-                      <span
-                        className="inline-flex items-center gap-1"
-                        title={`${proj.total_downloads.toLocaleString()} downloads`}
-                      >
-                        <Download className="h-3.5 w-3.5 text-muted" />
-                        <span>{formatCompactCount(proj.total_downloads)}</span>
-                      </span>
-                      <span
-                        className="inline-flex items-center gap-1"
-                        title={`${proj.total_follows.toLocaleString()} followers`}
-                      >
-                        <Heart className="h-3.5 w-3.5 text-muted" />
-                        <span>{formatCompactCount(proj.total_follows)}</span>
-                      </span>
-                    </div>
-                    <span
-                      className="inline-flex items-center gap-1"
-                      title={`Updated ${formatUpdatedDate(proj.updated_at)}`}
-                    >
-                      <History className="h-3.5 w-3.5 shrink-0" />
-                      <span>{formatRelativeTime(proj.updated_at)}</span>
-                    </span>
-                  </div>
-                </Link>
-              ),
-            )}
+            {projects.map((proj) => (
+              <ProjectListingCard
+                key={proj.id}
+                project={proj}
+                viewMode={viewMode}
+                categoryNameMap={categoryNameMap}
+              />
+            ))}
           </div>
         )}
 

@@ -179,13 +179,38 @@ describe('Public User Profile (/user/:username), Settings Sidebar, Security (Ema
     });
   });
 
-  it('renders /user/:username with avatar, bio, stats, joined date, and project list', async () => {
+  it('renders /user/:username with Discover-style projects and omits moderator badge on public profile', async () => {
     window.history.replaceState(null, '', '/user/github_crafter');
 
     render(
       <App
         bridge={new WebPlatformBridge()}
-        publicUserFetcher={async () => makePublicUser()}
+        publicUserFetcher={async () =>
+          makePublicUser({
+            role: 'moderator',
+            projects: [
+              {
+                id: 'proj-1',
+                slug: 'frost-shaders',
+                name: 'Frost Shaders',
+                project_type: 'shaders',
+                summary: 'Vibrant Bedrock deferred lighting pack.',
+                categories: ['atmosphere', 'lighting', 'realistic'],
+                icon_url: null,
+                skin_url: null,
+                environment: 'client_only',
+                owner_type: 'user',
+                owner_slug: 'github_crafter',
+                owner_name: 'github_crafter',
+                owner_avatar_url: null,
+                total_downloads: 12500,
+                total_follows: 340,
+                updated_at: '2026-12-02T00:00:00Z',
+                created_at: '2026-12-01T00:00:00Z',
+              },
+            ],
+          })
+        }
       />,
     );
 
@@ -193,11 +218,19 @@ describe('Public User Profile (/user/:username), Settings Sidebar, Security (Ema
       expect(screen.getByRole('heading', { name: '@github_crafter' })).toBeInTheDocument();
     });
 
+    expect(screen.queryByText('MODERATOR')).not.toBeInTheDocument();
     expect(screen.getByText('Building Bedrock shaders')).toBeInTheDocument();
     expect(screen.getByText('4')).toBeInTheDocument();
     expect(screen.getByText('12,500')).toBeInTheDocument();
     expect(screen.getByText('Projects')).toBeInTheDocument();
-    expect(screen.getByText('No published projects yet')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Frost Shaders/i })).toHaveAttribute(
+      'href',
+      '/shaders/frost-shaders',
+    );
+    expect(screen.getByText('Vibrant Bedrock deferred lighting pack.')).toBeInTheDocument();
+    expect(screen.getByText('by github_crafter')).toBeInTheDocument();
+    expect(screen.getByText('12.5K')).toBeInTheDocument();
+    expect(screen.getByText('340')).toBeInTheDocument();
     const avatarImg = screen.getByAltText('github_crafter') as HTMLImageElement;
     expect(avatarImg.src).toBe('https://cdn.veinry.com/avatars/u1/abc.webp');
   });

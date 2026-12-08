@@ -7004,7 +7004,7 @@
           "projects": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PublicProjectSummary"
+              "$ref": "#/components/schemas/DiscoverProjectItem"
             }
           },
           "slug": {
@@ -7087,7 +7087,7 @@
           "projects": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PublicProjectSummary"
+              "$ref": "#/components/schemas/DiscoverProjectItem"
             }
           },
           "role": {

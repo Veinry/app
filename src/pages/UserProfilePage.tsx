@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { LayoutGrid, LayoutList } from 'lucide-react';
 import { fetchPublicUserProfile, type PublicUserProfile } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { ProjectListingCard } from '../components/ProjectListingCard';
 import { Link } from '../router/Router';
 
 function formatJoinedDate(iso: string): string {
@@ -24,6 +26,7 @@ export function UserProfilePage({
   const [profile, setProfile] = useState<PublicUserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
 
   useEffect(() => {
     let active = true;
@@ -108,11 +111,6 @@ export function UserProfilePage({
                 <h1 className="text-2xl font-black text-main sm:text-3xl">
                   @{profile.username}
                 </h1>
-                {profile.role === 'moderator' && (
-                  <span className="mc-slot border-accent/45 px-2.5 py-0.5 font-mono text-xs font-bold text-accent uppercase">
-                    MODERATOR
-                  </span>
-                )}
               </div>
 
               <p className="max-w-2xl text-base leading-relaxed text-muted">
@@ -167,9 +165,45 @@ export function UserProfilePage({
               Add-ons, resource packs, shaders, and worlds published by @{profile.username}.
             </p>
           </div>
-          <span className="mc-slot px-3 py-1 font-mono text-xs font-bold text-logo-secondary">
-            {profile.projects.length} PUBLISHED
-          </span>
+          <div className="flex items-center gap-2.5">
+            <span className="mc-slot px-3 py-1 font-mono text-xs font-bold text-logo-secondary">
+              {profile.projects.length} PUBLISHED
+            </span>
+            {profile.projects.length > 0 && (
+              <div
+                role="group"
+                aria-label="View mode"
+                className="inline-flex rounded-xs border-2 border-border bg-icon-bg p-0.5"
+              >
+                <button
+                  type="button"
+                  aria-label="List view"
+                  aria-pressed={viewMode === 'list'}
+                  onClick={() => setViewMode('list')}
+                  className={`cursor-pointer rounded-xs p-1.5 transition ${
+                    viewMode === 'list'
+                      ? 'bg-surface text-accent'
+                      : 'text-muted hover:text-main'
+                  }`}
+                >
+                  <LayoutList className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Grid view"
+                  aria-pressed={viewMode === 'grid'}
+                  onClick={() => setViewMode('grid')}
+                  className={`cursor-pointer rounded-xs p-1.5 transition ${
+                    viewMode === 'grid'
+                      ? 'bg-surface text-accent'
+                      : 'text-muted hover:text-main'
+                  }`}
+                >
+                  <LayoutGrid className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {profile.projects.length === 0 ? (
@@ -180,23 +214,20 @@ export function UserProfilePage({
             </p>
           </div>
         ) : (
-          <div className="mt-5 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <div
+            className={
+              viewMode === 'grid'
+                ? 'mt-5 grid gap-4 grid-cols-1 md:grid-cols-2'
+                : 'mt-5 space-y-3'
+            }
+          >
             {profile.projects.map((proj) => (
-              <Link
+              <ProjectListingCard
                 key={proj.id}
-                to={`/${proj.category}/${proj.slug}`}
-                className="mc-panel-muted block p-4 transition hover:border-accent/70"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="mc-slot px-2 py-0.5 font-mono text-xs font-bold text-accent uppercase">
-                    {proj.category}
-                  </span>
-                  <span className="font-mono text-xs text-muted">
-                    {proj.downloads.toLocaleString('en-US')} downloads
-                  </span>
-                </div>
-                <h3 className="mt-3 text-base font-extrabold text-main">{proj.title}</h3>
-              </Link>
+                project={proj}
+                viewMode={viewMode}
+                showTypeBadge
+              />
             ))}
           </div>
         )}
