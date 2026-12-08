@@ -126,10 +126,21 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
         {
           id: '22222222-2222-2222-2222-222222222222',
           slug: 'clean-hud',
-          title: 'Clean HUD',
-          category: 'addons',
-          downloads: 500,
+          name: 'Clean HUD',
+          project_type: 'addons',
+          summary: 'Clean Bedrock UI overlay and quick action slots.',
+          categories: ['ui-hud', 'utility'],
+          icon_url: null,
+          skin_url: null,
+          environment: 'client_and_server',
+          owner_type: 'organization',
+          owner_slug: 'frost-studio',
+          owner_name: 'Frost Studio',
+          owner_avatar_url: null,
+          total_downloads: 500,
+          total_follows: 42,
           updated_at: '2026-12-03T00:00:00Z',
+          created_at: '2026-12-01T00:00:00Z',
         },
       ],
       created_at: '2026-12-03T00:00:00Z',
@@ -146,7 +157,10 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Frost Studio' })).toBeInTheDocument();
     });
-    expect(screen.getByText('500')).toBeInTheDocument();
+    expect(screen.getAllByText('500').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('42')).toBeInTheDocument();
+    expect(screen.getByText('Clean Bedrock UI overlay and quick action slots.')).toBeInTheDocument();
+    expect(screen.getByText('by Frost Studio')).toBeInTheDocument();
     expect(screen.getByText('Bedrock pack collective')).toBeInTheDocument();
     expect(screen.queryByText('/frost-studio')).not.toBeInTheDocument();
     expect(screen.queryByRole('complementary', { name: 'Organization Navigation' })).not.toBeInTheDocument();
@@ -1005,6 +1019,17 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
       expect(screen.getByText('optional')).toBeInTheDocument();
     });
 
+    // Manage Projects Versions tab renders changelog as Markdown and collapses extra Bedrock versions into a 1-line tooltip
+    expect(screen.getByRole('heading', { level: 3, name: 'Changes' })).toBeInTheDocument();
+    expect(screen.getAllByText('release').some((el) => el.tagName === 'STRONG')).toBe(true);
+    const settingsGvTrigger = screen.getByRole('button', {
+      name: /2 compatible Bedrock versions:/i,
+    });
+    expect(settingsGvTrigger).toHaveTextContent('+1');
+    fireEvent.click(settingsGvTrigger);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('26.66');
+    fireEvent.click(settingsGvTrigger);
+
     // Edit uploaded version dependency -> required
     fireEvent.click(screen.getByRole('button', { name: 'Edit version 1.0.0' }));
     selectCustomOption(document.body, 'Dependency type 1', /Required/i);
@@ -1136,6 +1161,15 @@ describe('Unified Opsi A Routes: /org/:slug, /org/:slug/settings/*, /:type/:slug
     const versionsTable = screen.getByRole('table');
     expect(within(versionsTable).getByText('1.0.0')).toBeInTheDocument();
     expect(within(versionsTable).getByRole('button', { name: 'Copy SHA-256 for 1.0.0' })).toBeInTheDocument();
+    const tableGvTrigger = within(versionsTable).getByRole('button', {
+      name: /2 compatible Bedrock versions:/i,
+    });
+    expect(tableGvTrigger).toHaveTextContent('+1');
+    fireEvent.click(tableGvTrigger);
+    const gvTooltipId = tableGvTrigger.getAttribute('aria-describedby');
+    expect(gvTooltipId).toBeTruthy();
+    expect(document.getElementById(gvTooltipId!)).toHaveTextContent('26.66');
+    fireEvent.click(tableGvTrigger);
     const depsTrigger = within(versionsTable).getByRole('button', {
       name: '1 dependency for 1.0.0',
     });

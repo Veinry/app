@@ -45,6 +45,7 @@ import {
   SelectInput,
   type SelectOption,
 } from "../components/CustomInputs";
+import { GameVersionsStrip } from "../components/GameVersionsStrip";
 import { MarkdownView } from "../components/MarkdownView";
 import { Skin3DViewer } from "../components/Skin3DViewer";
 import { StatusBadge } from "../components/StatusBadge";
@@ -1449,16 +1450,7 @@ export function ProjectPage({
                                 </div>
                               </td>
                               <td className="py-3.5 px-3 align-middle">
-                                <div className="flex flex-wrap items-center gap-1">
-                                  {ver.game_versions.map((gv) => (
-                                    <span
-                                      key={gv}
-                                      className="mc-slot px-2 py-0.5 font-mono text-xs text-logo-secondary"
-                                    >
-                                      {gv}
-                                    </span>
-                                  ))}
-                                </div>
+                                <GameVersionsStrip versions={ver.game_versions} />
                               </td>
                               <td className="py-3.5 px-3 align-middle">
                                 <span className="mc-slot inline-flex items-center gap-1 px-2 py-0.5 font-mono text-xs font-semibold text-muted">

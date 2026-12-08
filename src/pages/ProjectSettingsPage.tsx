@@ -43,7 +43,9 @@ import {
   type SelectOption,
 } from '../components/CustomInputs';
 import { FieldError, fieldInvalidClass, validateRequiredLength } from '../components/FormFieldError';
+import { GameVersionsStrip } from '../components/GameVersionsStrip';
 import { MarkdownEditor } from '../components/MarkdownEditor';
+import { MarkdownView } from '../components/MarkdownView';
 import { Skin3DViewer } from '../components/Skin3DViewer';
 import { StatusBadge } from '../components/StatusBadge';
 import { getDiscoverCategory, getProjectTypeCapabilities } from '../constants/discover';
@@ -2507,16 +2509,7 @@ export function ProjectSettingsPage({
                                   )}
                                 </div>
                                 {typeCaps.supportsGameVersions && ver.game_versions.length > 0 && (
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {ver.game_versions.map((gv) => (
-                                      <span
-                                        key={gv}
-                                        className="mc-slot px-2 py-0.5 font-mono text-xs text-logo-secondary"
-                                      >
-                                        {gv}
-                                      </span>
-                                    ))}
-                                  </div>
+                                  <GameVersionsStrip versions={ver.game_versions} />
                                 )}
                               </>
                             ) : (
@@ -2534,16 +2527,7 @@ export function ProjectSettingsPage({
                                     {ver.file_name} ({formatBytes(ver.file_size)})
                                   </span>
                                 </div>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {ver.game_versions.map((gv) => (
-                                    <span
-                                      key={gv}
-                                      className="mc-slot px-2 py-0.5 font-mono text-xs text-logo-secondary"
-                                    >
-                                      {gv}
-                                    </span>
-                                  ))}
-                                </div>
+                                <GameVersionsStrip versions={ver.game_versions} />
                                 {typeCaps.supportsDependencies &&
                                   ver.dependencies &&
                                   ver.dependencies.length > 0 && (
@@ -2571,7 +2555,9 @@ export function ProjectSettingsPage({
                               SHA-256: {ver.sha256}
                             </div>
                             {!isEditing && !typeCaps.isSingleAsset && ver.changelog && (
-                              <p className="text-sm text-muted">{ver.changelog}</p>
+                              <div className="mt-2 border-t border-border/70 pt-2.5">
+                                <MarkdownView content={ver.changelog} />
+                              </div>
                             )}
                           </div>
                         </div>
