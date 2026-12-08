@@ -188,7 +188,10 @@ describe('Veinry Hub UI, Brand Assets, Header Dropdown & Real Footer', () => {
 
     fireEvent.click(within(primaryNav).getByRole('link', { name: 'Tooling' }));
     expect(screen.getByRole('heading', { name: 'Development Tools' })).toBeInTheDocument();
-    expect(screen.getByText('Manifest & Dependency Validator')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Available Now' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Planned' })).toBeInTheDocument();
+    expect(screen.getByText('Veinry CLI (vein)')).toBeInTheDocument();
+    expect(screen.getByText('CLI Hub Publishing (vein auth & vein publish)')).toBeInTheDocument();
 
     fireEvent.click(within(screen.getByRole('contentinfo')).getByRole('link', { name: 'Privacy Policy' }));
     expect(screen.getByRole('heading', { name: 'Privacy Policy' })).toBeInTheDocument();
