@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useId, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -21,16 +21,110 @@ function isSafeHttpUrl(raw: string): boolean {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Inline Markdown Renderer                                                   */
+/* Citation / Footnote Context                                                */
 /* -------------------------------------------------------------------------- */
 
-function renderInline(text: string, keyPrefix: string): ReactNode[] {
+interface FootnoteEntry {
+  id: string;
+  index: number;
+  text: string;
+}
+
+interface RenderContext {
+  footnotesById: Map<string, FootnoteEntry>;
+  orderedFootnotes: FootnoteEntry[];
+  scopeId: string;
+}
+
+function extractFootnotes(lines: string[]): {
+  bodyLines: string[];
+  footnotesById: Map<string, FootnoteEntry>;
+  orderedFootnotes: FootnoteEntry[];
+} {
+  const footnotesById = new Map<string, FootnoteEntry>();
+  const orderedFootnotes: FootnoteEntry[] = [];
+  const bodyLines: string[] = [];
+
+  let inFence: string | null = null;
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    const fenceMatch = line.match(/^\s*(```|~~~)/);
+    if (fenceMatch) {
+      if (!inFence) {
+        inFence = fenceMatch[1];
+      } else if (line.trim().startsWith(inFence)) {
+        inFence = null;
+      }
+      bodyLines.push(line);
+      i += 1;
+      continue;
+    }
+
+    if (!inFence) {
+      const defMatch = line.match(/^\[\^([A-Za-z0-9_-]+)\]:\s*(.*)$/);
+      if (defMatch) {
+        const id = defMatch[1];
+        const parts = [defMatch[2].trim()];
+        i += 1;
+        while (i < lines.length && /^(?: {2,}|\t)(.+)$/.test(lines[i])) {
+          parts.push(lines[i].trim());
+          i += 1;
+        }
+        const text = parts.filter(Boolean).join(' ');
+        if (!footnotesById.has(id)) {
+          const entry: FootnoteEntry = {
+            id,
+            index: orderedFootnotes.length + 1,
+            text,
+          };
+          footnotesById.set(id, entry);
+          orderedFootnotes.push(entry);
+        } else {
+          const existing = footnotesById.get(id)!;
+          existing.text = text;
+        }
+        continue;
+      }
+    }
+
+    bodyLines.push(line);
+    i += 1;
+  }
+
+  return { bodyLines, footnotesById, orderedFootnotes };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Inline Markdown & Safe Inline HTML Renderer                                */
+/* -------------------------------------------------------------------------- */
+
+function parseHtmlAttr(attrs: string, name: string): string | null {
+  const re = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i');
+  const m = attrs.match(re);
+  return m ? (m[1] ?? m[2] ?? m[3] ?? '') : null;
+}
+
+const INLINE_PATTERN =
+  /(!\[([^\]]*)\]\(([^)]+)\)|\[\^([A-Za-z0-9_-]+)\]|\[([^\]]+)\]\(([^)]+)\)|<(https?:\/\/[^>]+)>|<br\s*\/?>|<img\b([^>]*?)\/?>|<a\b([^>]*?)>([\s\S]*?)<\/a>|<(strong|b|em|i|code|del|s|u|mark|sup|sub|small|cite|kbd)\b[^>]*>([\s\S]*?)<\/\11>|``([^`]+)``|`([^`]+)`|\*\*\*([^*]+)\*\*\*|\*\*([^*]+)\*\*|__([^_]+)__|~~([^~]+)~~|\*([^*]+)\*|_([^_]+)_)/gi;
+
+function renderInline(
+  text: string,
+  keyPrefix: string,
+  ctx?: RenderContext,
+  inlineDepth = 0,
+): ReactNode[] {
+  if (inlineDepth > 6) return [text];
+
   const tokens: ReactNode[] = [];
-  const pattern =
-    /(!\[([^\]]*)\]\(([^)]+)\)|\[([^\]]+)\]\(([^)]+)\)|<(https?:\/\/[^>]+)>|<kbd>([^<]+)<\/kbd>|<br\s*\/?>|``([^`]+)``|`([^`]+)`|\*\*\*([^*]+)\*\*\*|\*\*([^*]+)\*\*|__([^_]+)__|~~([^~]+)~~|\*([^*]+)\*|_([^_]+)_)/gi;
+  const pattern = new RegExp(INLINE_PATTERN.source, 'gi');
   let lastIdx = 0;
   let match: RegExpExecArray | null;
   let idx = 0;
+
+  const recurse = (inner: string, suffix: string) =>
+    renderInline(inner, `${keyPrefix}-${suffix}`, ctx, inlineDepth + 1);
 
   while ((match = pattern.exec(text)) !== null) {
     if (match.index > lastIdx) {
@@ -38,7 +132,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     }
 
     if (match[2] !== undefined && match[3] !== undefined) {
-      // Inline image ![alt](url)
+      // Inline image ![alt](url) — rendered cleanly without a box
       const alt = match[2];
       const src = match[3].trim();
       if (isSafeHttpUrl(src)) {
@@ -48,16 +142,41 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
             src={src}
             alt={alt}
             loading="lazy"
-            className="my-2 inline-block max-h-96 max-w-full rounded-xs border-2 border-border bg-icon-bg object-contain"
+            className="my-1.5 inline-block max-h-96 max-w-full rounded-xs object-contain"
           />,
         );
       } else {
         tokens.push(alt);
       }
-    } else if (match[4] !== undefined && match[5] !== undefined) {
-      // Link [label](url)
-      const label = match[4];
-      const href = match[5].trim();
+    } else if (match[4] !== undefined) {
+      // Citation / footnote reference [^id]
+      const fnId = match[4];
+      const entry = ctx?.footnotesById.get(fnId);
+      if (entry && ctx) {
+        const fnTargetId = `${ctx.scopeId}-fn-${entry.id}`;
+        const refId = `${ctx.scopeId}-fnref-${entry.id}`;
+        tokens.push(
+          <sup key={`${keyPrefix}-fn-${idx++}`} id={refId} className="ml-0.5 font-mono text-[11px]">
+            <a
+              href={`#${fnTargetId}`}
+              title={entry.text}
+              className="font-bold text-accent no-underline hover:underline"
+            >
+              [{entry.index}]
+            </a>
+          </sup>,
+        );
+      } else {
+        tokens.push(
+          <sup key={`${keyPrefix}-fn-${idx++}`} className="ml-0.5 font-mono text-[11px] font-bold text-accent">
+            [{fnId}]
+          </sup>,
+        );
+      }
+    } else if (match[5] !== undefined && match[6] !== undefined) {
+      // Markdown Link [label](url)
+      const label = match[5];
+      const href = match[6].trim();
       if (isSafeHttpUrl(href)) {
         tokens.push(
           <a
@@ -67,15 +186,15 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
             rel="noopener noreferrer"
             className="font-semibold text-accent underline decoration-accent/50 underline-offset-2 transition hover:text-accent/80 hover:decoration-accent"
           >
-            {label}
+            {recurse(label, `a-${idx}`)}
           </a>,
         );
       } else {
-        tokens.push(label);
+        tokens.push(...recurse(label, `al-${idx++}`));
       }
-    } else if (match[6] !== undefined) {
+    } else if (match[7] !== undefined) {
       // Autolink <https://...>
-      const href = match[6].trim();
+      const href = match[7].trim();
       if (isSafeHttpUrl(href)) {
         tokens.push(
           <a
@@ -91,55 +210,165 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
       } else {
         tokens.push(href);
       }
-    } else if (match[7] !== undefined) {
-      // <kbd>key</kbd>
-      tokens.push(
-        <kbd
-          key={`${keyPrefix}-kbd-${idx++}`}
-          className="mc-slot mx-0.5 inline-flex items-center px-1.5 py-0.5 font-mono text-[11px] font-bold text-main"
-        >
-          {match[7]}
-        </kbd>,
-      );
-    } else if (match[0].toLowerCase().startsWith('<br')) {
+    } else if (/^<br/i.test(match[0])) {
       tokens.push(<br key={`${keyPrefix}-br-${idx++}`} />);
-    } else if (match[8] !== undefined || match[9] !== undefined) {
+    } else if (match[8] !== undefined) {
+      // Safe HTML <img src="..." alt="..." /> — rendered cleanly without a box
+      const attrs = match[8];
+      const src = parseHtmlAttr(attrs, 'src')?.trim() ?? '';
+      const alt = parseHtmlAttr(attrs, 'alt') ?? '';
+      if (isSafeHttpUrl(src)) {
+        tokens.push(
+          <img
+            key={`${keyPrefix}-himg-${idx++}`}
+            src={src}
+            alt={alt}
+            loading="lazy"
+            className="my-1.5 inline-block max-h-96 max-w-full rounded-xs object-contain"
+          />,
+        );
+      } else if (alt) {
+        tokens.push(alt);
+      }
+    } else if (match[9] !== undefined && match[10] !== undefined) {
+      // Safe HTML <a href="...">...</a>
+      const href = parseHtmlAttr(match[9], 'href')?.trim() ?? '';
+      const inner = match[10];
+      if (isSafeHttpUrl(href)) {
+        tokens.push(
+          <a
+            key={`${keyPrefix}-ha-${idx++}`}
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-accent underline decoration-accent/50 underline-offset-2 transition hover:text-accent/80 hover:decoration-accent"
+          >
+            {recurse(inner, `ha-${idx}`)}
+          </a>,
+        );
+      } else {
+        tokens.push(...recurse(inner, `hal-${idx++}`));
+      }
+    } else if (match[11] !== undefined && match[12] !== undefined) {
+      // Safe inline HTML tags: strong, b, em, i, code, del, s, u, mark, sup, sub, small, cite, kbd
+      const tag = match[11].toLowerCase();
+      const inner = match[12];
+      const k = `${keyPrefix}-${tag}-${idx++}`;
+      if (tag === 'strong' || tag === 'b') {
+        tokens.push(
+          <strong key={k} className="font-bold text-main">
+            {recurse(inner, k)}
+          </strong>,
+        );
+      } else if (tag === 'em' || tag === 'i') {
+        tokens.push(
+          <em key={k} className="italic text-main/90">
+            {recurse(inner, k)}
+          </em>,
+        );
+      } else if (tag === 'code') {
+        tokens.push(
+          <code
+            key={k}
+            className="rounded-xs border border-border bg-icon-bg px-1.5 py-0.5 font-mono text-[0.88em] font-semibold text-accent"
+          >
+            {inner}
+          </code>,
+        );
+      } else if (tag === 'del' || tag === 's') {
+        tokens.push(
+          <del key={k} className="text-muted/75 line-through">
+            {recurse(inner, k)}
+          </del>,
+        );
+      } else if (tag === 'u') {
+        tokens.push(
+          <u key={k} className="underline decoration-accent/60 underline-offset-2">
+            {recurse(inner, k)}
+          </u>,
+        );
+      } else if (tag === 'mark') {
+        tokens.push(
+          <mark
+            key={k}
+            className="rounded-xs bg-accent/20 px-1 py-0.5 font-medium text-main"
+          >
+            {recurse(inner, k)}
+          </mark>,
+        );
+      } else if (tag === 'sup') {
+        tokens.push(
+          <sup key={k} className="text-[0.75em]">
+            {recurse(inner, k)}
+          </sup>,
+        );
+      } else if (tag === 'sub') {
+        tokens.push(
+          <sub key={k} className="text-[0.75em]">
+            {recurse(inner, k)}
+          </sub>,
+        );
+      } else if (tag === 'small') {
+        tokens.push(
+          <small key={k} className="text-xs text-muted">
+            {recurse(inner, k)}
+          </small>,
+        );
+      } else if (tag === 'cite') {
+        tokens.push(
+          <cite key={k} className="italic text-main/90">
+            {recurse(inner, k)}
+          </cite>,
+        );
+      } else if (tag === 'kbd') {
+        tokens.push(
+          <kbd
+            key={k}
+            className="mc-slot mx-0.5 inline-flex items-center px-1.5 py-0.5 font-mono text-xs font-bold text-main"
+          >
+            {recurse(inner, k)}
+          </kbd>,
+        );
+      }
+    } else if (match[13] !== undefined || match[14] !== undefined) {
       // Inline code ``...`` or `...`
-      const codeText = match[8] ?? match[9];
+      const codeText = match[13] ?? match[14];
       tokens.push(
         <code
           key={`${keyPrefix}-c-${idx++}`}
-          className="rounded-xs border border-border bg-icon-bg px-1.5 py-0.5 font-mono text-[0.85em] font-semibold text-accent"
+          className="rounded-xs border border-border bg-icon-bg px-1.5 py-0.5 font-mono text-[0.88em] font-semibold text-accent"
         >
           {codeText}
         </code>,
       );
-    } else if (match[10] !== undefined) {
+    } else if (match[15] !== undefined) {
       // ***bold italic***
       tokens.push(
         <strong key={`${keyPrefix}-bi-${idx++}`} className="font-bold italic text-main">
-          {match[10]}
+          {recurse(match[15], `bi-${idx}`)}
         </strong>,
       );
-    } else if (match[11] !== undefined || match[12] !== undefined) {
+    } else if (match[16] !== undefined || match[17] !== undefined) {
       // **bold** or __bold__
+      const inner = match[16] ?? match[17];
       tokens.push(
         <strong key={`${keyPrefix}-b-${idx++}`} className="font-bold text-main">
-          {match[11] ?? match[12]}
+          {recurse(inner, `b-${idx}`)}
         </strong>,
       );
-    } else if (match[13] !== undefined) {
+    } else if (match[18] !== undefined) {
       // ~~strikethrough~~
       tokens.push(
         <del key={`${keyPrefix}-s-${idx++}`} className="text-muted/75 line-through">
-          {match[13]}
+          {recurse(match[18], `s-${idx}`)}
         </del>,
       );
-    } else if (match[14] !== undefined || match[15] !== undefined) {
+    } else if (match[19] !== undefined || match[20] !== undefined) {
       // *italic* or _italic_
+      const inner = match[19] ?? match[20];
       tokens.push(
         <em key={`${keyPrefix}-i-${idx++}`} className="italic text-main/90">
-          {match[14] ?? match[15]}
+          {recurse(inner, `i-${idx}`)}
         </em>,
       );
     }
@@ -269,8 +498,8 @@ function MarkdownCodeBlock({
 
   return (
     <div className="mc-slot overflow-hidden bg-[#090d13]">
-      <div className="flex items-center justify-between gap-2 border-b border-border/80 bg-sidebar/90 px-3.5 py-1.5">
-        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-extrabold uppercase tracking-wider text-logo-secondary">
+      <div className="flex items-center justify-between gap-2 border-b border-border/80 bg-sidebar/90 px-3.5 py-2">
+        <span className="inline-flex items-center gap-1.5 font-mono text-xs font-extrabold uppercase tracking-wider text-logo-secondary">
           <FileCode2 className="h-3.5 w-3.5 text-accent" />
           <span>{displayLang}</span>
         </span>
@@ -278,29 +507,29 @@ function MarkdownCodeBlock({
           type="button"
           onClick={handleCopy}
           aria-label="Copy code block"
-          className="inline-flex cursor-pointer items-center gap-1 rounded-xs border border-border/80 bg-surface/60 px-2 py-0.5 font-mono text-[11px] font-bold text-muted transition hover:border-accent/60 hover:text-accent"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-xs border border-border/80 bg-surface/60 px-2.5 py-0.5 font-mono text-xs font-bold text-muted transition hover:border-accent/60 hover:text-accent"
         >
           {copied ? (
             <>
-              <Check className="h-3 w-3 text-status-ok" />
+              <Check className="h-3.5 w-3.5 text-status-ok" />
               <span className="text-status-ok">Copied</span>
             </>
           ) : (
             <>
-              <Copy className="h-3 w-3" />
+              <Copy className="h-3.5 w-3.5" />
               <span>Copy</span>
             </>
           )}
         </button>
       </div>
-      <pre className="overflow-x-auto px-3.5 py-3 font-mono text-xs leading-6 text-main">
+      <pre className="overflow-x-auto px-4 py-3.5 font-mono text-sm leading-6 text-main">
         <code>
           {lines.map((line, idx) => (
             <div key={idx} className="table-row">
               {lines.length > 1 && (
                 <span
                   aria-hidden="true"
-                  className="table-cell select-none pr-4 text-right text-[11px] text-muted/45"
+                  className="table-cell select-none pr-4 text-right text-xs text-muted/45"
                 >
                   {idx + 1}
                 </span>
@@ -423,13 +652,17 @@ function isListLine(line: string): boolean {
 }
 
 function isHorizontalRule(line: string): boolean {
-  return /^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line);
+  return /^\s*(?:---+|\*\*\*+|___+|<hr\s*\/?>)\s*$/i.test(line);
 }
 
-function isDetailsOpenLine(line: string): { open: boolean } | null {
-  const m = line.match(/^\s*<details(\s+open(?:\s*=\s*(?:"[^"]*"|'[^']*'|true))?)?\s*>\s*$/i);
+function isDetailsOpenLine(
+  line: string,
+): { open: boolean; remainder: string } | null {
+  const m = line.match(
+    /^\s*<details(\s+open(?:\s*=\s*(?:"[^"]*"|'[^']*'|true))?)?\s*>(.*)$/i,
+  );
   if (!m) return null;
-  return { open: Boolean(m[1]) };
+  return { open: Boolean(m[1]), remainder: m[2] ?? '' };
 }
 
 function renderListBlock(
@@ -437,6 +670,7 @@ function renderListBlock(
   startIndex: number,
   keyPrefix: string,
   depth: number,
+  ctx?: RenderContext,
 ): { node: ReactNode; nextIndex: number } {
   const firstMatch = lines[startIndex].match(/^(\s*)([-*+] |\d+\. )(.*)$/);
   const baseIndent = firstMatch ? firstMatch[1].length : 0;
@@ -462,7 +696,7 @@ function renderListBlock(
     if (indent < baseIndent) break;
     if (indent > baseIndent) {
       if (items.length > 0 && depth < 4) {
-        const sub = renderListBlock(lines, i, `${keyPrefix}-sub-${i}`, depth + 1);
+        const sub = renderListBlock(lines, i, `${keyPrefix}-sub-${i}`, depth + 1, ctx);
         items[items.length - 1].subNodes.push(sub.node);
         i = sub.nextIndex;
         continue;
@@ -509,11 +743,11 @@ function renderListBlock(
                   {item.taskChecked && <Check className="h-3 w-3" />}
                 </span>
                 <span className={item.taskChecked ? 'text-muted/80 line-through' : 'text-main/90'}>
-                  {renderInline(item.text, `${keyPrefix}-t-${idx}`)}
+                  {renderInline(item.text, `${keyPrefix}-t-${idx}`, ctx)}
                 </span>
               </div>
             ) : (
-              <span>{renderInline(item.text, `${keyPrefix}-li-${idx}`)}</span>
+              <span>{renderInline(item.text, `${keyPrefix}-li-${idx}`, ctx)}</span>
             )}
             {item.subNodes.length > 0 && <div className="mt-1.5 space-y-1">{item.subNodes}</div>}
           </li>
@@ -531,6 +765,7 @@ function renderListBlock(
 function renderMarkdownBlocks(
   lines: string[],
   keyPrefix: string,
+  ctx?: RenderContext,
   depth = 0,
 ): ReactNode[] {
   const blocks: ReactNode[] = [];
@@ -568,25 +803,42 @@ function renderMarkdownBlocks(
       continue;
     }
 
-    // <details> collapsible blocks
+    // <details> collapsible blocks (supports inline <summary> on same line too)
     const detailsOpen = isDetailsOpenLine(line);
     if (detailsOpen && depth < 4) {
       const innerLines: string[] = [];
-      let nested = 1;
+      let closedOnSameLine = false;
+      if (detailsOpen.remainder.trim().length > 0) {
+        const inlineCloseMatch = detailsOpen.remainder.match(/^(.*?)<\/details>\s*$/i);
+        if (inlineCloseMatch) {
+          innerLines.push(inlineCloseMatch[1]);
+          closedOnSameLine = true;
+        } else {
+          innerLines.push(detailsOpen.remainder);
+        }
+      }
+
       i += 1;
-      while (i < lines.length) {
-        const cur = lines[i];
-        if (isDetailsOpenLine(cur)) {
-          nested += 1;
-        } else if (/^\s*<\/details>\s*$/i.test(cur)) {
-          nested -= 1;
-          if (nested === 0) {
+      if (!closedOnSameLine) {
+        let nested = 1;
+        while (i < lines.length) {
+          const cur = lines[i];
+          if (isDetailsOpenLine(cur) && !/<\/details>\s*$/i.test(cur)) {
+            nested += 1;
+          } else if (/^\s*<\/details>\s*$/i.test(cur)) {
+            nested -= 1;
+            if (nested === 0) {
+              i += 1;
+              break;
+            }
+          } else if (/<\/details>\s*$/i.test(cur) && nested === 1) {
+            innerLines.push(cur.replace(/<\/details>\s*$/i, ''));
             i += 1;
             break;
           }
+          innerLines.push(cur);
+          i += 1;
         }
-        innerLines.push(cur);
-        i += 1;
       }
 
       let summaryText = 'Details';
@@ -597,10 +849,13 @@ function renderMarkdownBlocks(
 
       for (const inner of innerLines) {
         if (!summaryCaptured) {
-          const singleLineSummary = inner.match(/^\s*<summary>(.*?)<\/summary>\s*$/i);
+          const singleLineSummary = inner.match(/^\s*<summary>(.*?)<\/summary>(.*)$/i);
           if (singleLineSummary) {
             summaryText = singleLineSummary[1].trim() || 'Details';
             summaryCaptured = true;
+            if (singleLineSummary[2] && singleLineSummary[2].trim().length > 0) {
+              bodyLines.push(singleLineSummary[2].trim());
+            }
             continue;
           }
           if (/^\s*<summary>\s*$/i.test(inner)) {
@@ -630,10 +885,10 @@ function renderMarkdownBlocks(
         >
           <summary className="flex cursor-pointer list-none items-center gap-2.5 px-4 py-2.5 text-sm font-extrabold text-main transition select-none hover:bg-surface/65 [&::-webkit-details-marker]:hidden">
             <ChevronRight className="h-4 w-4 shrink-0 text-accent transition-transform duration-150 group-open:rotate-90" />
-            <span>{renderInline(summaryText, `${dKey}-sum`)}</span>
+            <span>{renderInline(summaryText, `${dKey}-sum`, ctx)}</span>
           </summary>
           <div className="space-y-3 border-t border-border/80 bg-canvas/35 px-4 py-3">
-            {renderMarkdownBlocks(bodyLines, dKey, depth + 1)}
+            {renderMarkdownBlocks(bodyLines, dKey, ctx, depth + 1)}
           </div>
         </details>,
       );
@@ -649,28 +904,40 @@ function renderMarkdownBlocks(
       continue;
     }
 
-    // Standalone image block ![alt](url)
-    const standaloneImg = line.trim().match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
-    if (standaloneImg && isSafeHttpUrl(standaloneImg[2].trim())) {
-      const alt = standaloneImg[1].trim();
-      const src = standaloneImg[2].trim();
+    // Standalone image block ![alt](url) or <img src="..." alt="..." /> — NO box frame
+    const standaloneMdImg = line.trim().match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    const standaloneHtmlImg = line.trim().match(/^<img\b([^>]*?)\/?>$/i);
+    if (standaloneMdImg && isSafeHttpUrl(standaloneMdImg[2].trim())) {
+      const alt = standaloneMdImg[1].trim();
+      const src = standaloneMdImg[2].trim();
       blocks.push(
-        <figure key={`${keyPrefix}-fig-${blockKey++}`} className="mc-slot inline-block max-w-full p-2">
-          <img
-            src={src}
-            alt={alt}
-            loading="lazy"
-            className="max-h-[420px] max-w-full rounded-xs object-contain"
-          />
-          {alt && (
-            <figcaption className="mt-1.5 text-center font-mono text-xs text-muted">
-              {alt}
-            </figcaption>
-          )}
-        </figure>,
+        <img
+          key={`${keyPrefix}-imgblk-${blockKey++}`}
+          src={src}
+          alt={alt}
+          loading="lazy"
+          className="block max-h-[480px] max-w-full rounded-xs object-contain"
+        />,
       );
       i += 1;
       continue;
+    }
+    if (standaloneHtmlImg) {
+      const src = parseHtmlAttr(standaloneHtmlImg[1], 'src')?.trim() ?? '';
+      const alt = parseHtmlAttr(standaloneHtmlImg[1], 'alt')?.trim() ?? '';
+      if (isSafeHttpUrl(src)) {
+        blocks.push(
+          <img
+            key={`${keyPrefix}-himgblk-${blockKey++}`}
+            src={src}
+            alt={alt}
+            loading="lazy"
+            className="block max-h-[480px] max-w-full rounded-xs object-contain"
+          />,
+        );
+        i += 1;
+        continue;
+      }
     }
 
     // GFM Pipe Table
@@ -700,7 +967,7 @@ function renderMarkdownBlocks(
                       key={colIdx}
                       className={`px-3.5 py-2.5 font-mono text-xs font-extrabold uppercase tracking-wider text-main ${alignClass(align)}`}
                     >
-                      {renderInline(headers[colIdx] ?? '', `${tKey}-th-${colIdx}`)}
+                      {renderInline(headers[colIdx] ?? '', `${tKey}-th-${colIdx}`, ctx)}
                     </th>
                   ))}
                 </tr>
@@ -716,7 +983,7 @@ function renderMarkdownBlocks(
                         key={colIdx}
                         className={`px-3.5 py-2.5 text-muted ${alignClass(align)}`}
                       >
-                        {renderInline(row[colIdx] ?? '', `${tKey}-td-${rowIdx}-${colIdx}`)}
+                        {renderInline(row[colIdx] ?? '', `${tKey}-td-${rowIdx}-${colIdx}`, ctx)}
                       </td>
                     ))}
                   </tr>
@@ -738,31 +1005,31 @@ function renderMarkdownBlocks(
       if (level === 1) {
         blocks.push(
           <h1 key={hKey} className="border-b-2 border-border pb-2 pt-2 text-2xl font-black text-main">
-            {renderInline(text, hKey)}
+            {renderInline(text, hKey, ctx)}
           </h1>,
         );
       } else if (level === 2) {
         blocks.push(
           <h2 key={hKey} className="border-b border-border pb-1.5 pt-2.5 text-xl font-black text-main">
-            {renderInline(text, hKey)}
+            {renderInline(text, hKey, ctx)}
           </h2>,
         );
       } else if (level === 3) {
         blocks.push(
           <h3 key={hKey} className="pt-2 text-lg font-extrabold text-main">
-            {renderInline(text, hKey)}
+            {renderInline(text, hKey, ctx)}
           </h3>,
         );
       } else if (level === 4) {
         blocks.push(
           <h4 key={hKey} className="pt-1.5 text-base font-extrabold text-main">
-            {renderInline(text, hKey)}
+            {renderInline(text, hKey, ctx)}
           </h4>,
         );
       } else {
         blocks.push(
           <h5 key={hKey} className="pt-1 font-mono text-sm font-extrabold uppercase tracking-wide text-accent">
-            {renderInline(text, hKey)}
+            {renderInline(text, hKey, ctx)}
           </h5>,
         );
       }
@@ -770,7 +1037,7 @@ function renderMarkdownBlocks(
       continue;
     }
 
-    // Blockquotes & GitHub-style Callouts (> [!NOTE], > [!TIP], ...)
+    // Blockquotes, Citations, & GitHub-style Callouts (> [!NOTE], > — Author)
     if (/^\s*>\s?/.test(line)) {
       const quoteLines: string[] = [];
       while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
@@ -797,26 +1064,35 @@ function renderMarkdownBlocks(
             </div>
             {bodyLines.length > 0 && (
               <div className="mt-2 space-y-2 text-sm">
-                {renderMarkdownBlocks(bodyLines, qKey, depth + 1)}
+                {renderMarkdownBlocks(bodyLines, qKey, ctx, depth + 1)}
               </div>
             )}
           </aside>,
         );
       } else {
+        // Support attribution / citation footer line inside blockquote (e.g. `> — Author`)
+        const lastQuoteLine = quoteLines[quoteLines.length - 1]?.trim() ?? '';
+        const attrMatch = lastQuoteLine.match(/^(?:—|--)\s+(.+)$/);
+        const contentLines = attrMatch ? quoteLines.slice(0, -1) : quoteLines;
         blocks.push(
           <blockquote
             key={qKey}
             className="space-y-2 rounded-r-xs border-l-4 border-accent bg-icon-bg/55 px-4 py-2.5 text-base text-muted"
           >
             {depth < 4 ? (
-              renderMarkdownBlocks(quoteLines, qKey, depth + 1)
+              renderMarkdownBlocks(contentLines, qKey, ctx, depth + 1)
             ) : (
-              quoteLines.map((q, qi) => (
+              contentLines.map((q, qi) => (
                 <Fragment key={qi}>
                   {qi > 0 && <br />}
-                  {renderInline(q, `${qKey}-${qi}`)}
+                  {renderInline(q, `${qKey}-${qi}`, ctx)}
                 </Fragment>
               ))
+            )}
+            {attrMatch && (
+              <footer className="pt-0.5 font-mono text-xs font-semibold text-logo-secondary">
+                — <cite className="not-italic">{renderInline(attrMatch[1], `${qKey}-cite`, ctx)}</cite>
+              </footer>
             )}
           </blockquote>,
         );
@@ -826,7 +1102,7 @@ function renderMarkdownBlocks(
 
     // Ordered / Unordered / Task Lists
     if (isListLine(line)) {
-      const listRes = renderListBlock(lines, i, `${keyPrefix}-list-${blockKey++}`, depth);
+      const listRes = renderListBlock(lines, i, `${keyPrefix}-list-${blockKey++}`, depth, ctx);
       blocks.push(listRes.node);
       i = listRes.nextIndex;
       continue;
@@ -852,11 +1128,10 @@ function renderMarkdownBlocks(
     if (paraLines.length > 0) {
       blocks.push(
         <p key={`${keyPrefix}-p-${blockKey++}`} className="text-base leading-relaxed text-muted">
-          {renderInline(paraLines.join(' '), `${keyPrefix}-p-${blockKey}`)}
+          {renderInline(paraLines.join(' '), `${keyPrefix}-p-${blockKey}`, ctx)}
         </p>,
       );
     } else {
-      // Safety fallback to ensure forward progress
       i += 1;
     }
   }
@@ -865,6 +1140,41 @@ function renderMarkdownBlocks(
 }
 
 export function MarkdownView({ content }: { content: string }) {
-  const lines = content.replace(/\r\n/g, '\n').split('\n');
-  return <div className="space-y-3.5 break-words">{renderMarkdownBlocks(lines, 'md', 0)}</div>;
+  const scopeId = useId();
+  const rawLines = content.replace(/\r\n/g, '\n').split('\n');
+  const { bodyLines, footnotesById, orderedFootnotes } = extractFootnotes(rawLines);
+  const ctx: RenderContext = { footnotesById, orderedFootnotes, scopeId };
+
+  return (
+    <div className="space-y-3.5 break-words">
+      {renderMarkdownBlocks(bodyLines, 'md', ctx, 0)}
+
+      {orderedFootnotes.length > 0 && (
+        <section
+          aria-label="Citations"
+          className="mt-5 border-t-2 border-border pt-3.5 text-sm text-muted"
+        >
+          <h3 className="mb-2 font-mono text-xs font-extrabold uppercase tracking-wider text-logo-secondary">
+            Citations
+          </h3>
+          <ol className="space-y-1.5 pl-5 font-mono text-xs list-decimal marker:font-bold marker:text-accent">
+            {orderedFootnotes.map((fn) => (
+              <li key={fn.id} id={`${scopeId}-fn-${fn.id}`} className="leading-relaxed">
+                <span className="font-sans text-sm text-muted">
+                  {renderInline(fn.text, `fn-${fn.id}`, ctx)}
+                </span>
+                <a
+                  href={`#${scopeId}-fnref-${fn.id}`}
+                  aria-label={`Back to citation ${fn.index}`}
+                  className="ml-2 text-accent no-underline hover:underline"
+                >
+                  ↩
+                </a>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+    </div>
+  );
 }
