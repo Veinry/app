@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   Bold,
+  ChevronsUpDown,
   Code,
   FileCode,
   Heading2,
@@ -9,6 +10,7 @@ import {
   List,
   ListOrdered,
   Quote,
+  Table,
 } from 'lucide-react';
 import { FieldError, fieldInvalidClass } from './FormFieldError';
 import { MarkdownView } from './MarkdownView';
@@ -128,6 +130,26 @@ export function MarkdownEditor({
       label: 'Numbered list',
       icon: ListOrdered,
       action: () => applyLinePrefix('1. ', 'List item'),
+    },
+    {
+      label: 'Table',
+      icon: Table,
+      action: () =>
+        applyFormat(
+          '\n| Feature | Status |\n| --- | --- |\n| ',
+          ' | Supported |\n',
+          'Item',
+        ),
+    },
+    {
+      label: 'Details',
+      icon: ChevronsUpDown,
+      action: () =>
+        applyFormat(
+          '\n<details>\n<summary>More details</summary>\n\n',
+          '\n\n</details>\n',
+          'Hidden notes here',
+        ),
     },
   ];
 
