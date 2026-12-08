@@ -323,7 +323,7 @@ export function LauncherShell({ children }: { children: ReactNode }) {
       </aside>
 
       {/* Main Scrollable Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col md:h-screen md:overflow-y-auto">
+      <div className="launcher-mobile-top-gap flex min-w-0 flex-1 flex-col md:h-screen md:overflow-y-auto">
         {Object.entries(provisioningInstances).length > 0 && (
           <div className="space-y-2 px-4 pt-3 sm:px-6">
             {Object.entries(provisioningInstances).map(([id, item]) => (
@@ -448,14 +448,14 @@ export function LauncherShell({ children }: { children: ReactNode }) {
           </div>
         )}
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-4 pb-20 sm:px-6 sm:py-5 md:pb-6">
+        <main className="launcher-mobile-main-pad mx-auto w-full max-w-7xl flex-1 px-4 py-4 sm:px-6 sm:py-5">
           {children}
         </main>
 
         {/* Compact Narrow-Window Bottom Nav */}
         <nav
           aria-label="Mobile Navigation"
-          className="fixed inset-x-0 bottom-0 z-30 flex items-stretch gap-1 border-t border-border bg-sidebar/95 px-2 py-1.5 md:hidden"
+          className="launcher-mobile-bottom-nav fixed inset-x-0 bottom-0 z-30 flex items-stretch gap-1 border-t border-border bg-sidebar/95 px-2 pt-1.5 backdrop-blur-xs md:hidden"
         >
           {navItems.map((item) => {
             const Icon = item.icon;

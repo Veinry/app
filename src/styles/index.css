@@ -345,3 +345,34 @@
 .mc-drawer-panel-out {
   animation: mcDrawerOut 150ms ease-in forwards;
 }
+
+/* Native Mobile / Edge-to-Edge Launcher Safe-Area Gaps */
+.launcher-mobile-top-gap {
+  padding-top: calc(
+    max(env(safe-area-inset-top, 0px), var(--veinry-safe-top, 0px), 1.25rem) + 0.5rem
+  );
+}
+
+.launcher-mobile-bottom-nav {
+  padding-bottom: max(
+    env(safe-area-inset-bottom, 0px),
+    var(--veinry-safe-bottom, 0px),
+    0.75rem
+  );
+}
+
+.launcher-mobile-main-pad {
+  padding-bottom: calc(
+    5.25rem + max(env(safe-area-inset-bottom, 0px), var(--veinry-safe-bottom, 0px), 0.75rem)
+  );
+}
+
+@media (min-width: 768px) {
+  .launcher-mobile-top-gap {
+    padding-top: 0;
+  }
+
+  .launcher-mobile-main-pad {
+    padding-bottom: 1.5rem;
+  }
+}
