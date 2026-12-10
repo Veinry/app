@@ -20,7 +20,7 @@ use crate::{
     },
 };
 
-const LIB_EXTRACTOR_VERSION: u32 = 5;
+const LIB_EXTRACTOR_VERSION: u32 = 6;
 const MINECRAFT_PACKAGE: &str = "com.mojang.minecraftpe";
 
 const DT_NULL: i64 = 0;
@@ -360,7 +360,6 @@ pub fn ensure_android_libs_extracted(
             if lib_name.is_empty()
                 || lib_name.contains('/')
                 || !lib_name.ends_with(".so")
-                || lib_name == "libpairipcore.so"
                 || lib_name == "libPlayFabMultiplayer.so"
                 || lib_name == "libmaesdk.so"
             {
@@ -388,7 +387,9 @@ pub fn ensure_android_libs_extracted(
                 out.sync_all()?;
             }
 
-            let _ = sanitize_android_elf_in_place(&tmp_path)?;
+            if lib_name != "libminecraftpe.so" && lib_name != "libpairipcore.so" {
+                let _ = sanitize_android_elf_in_place(&tmp_path)?;
+            }
             mark_readonly(&tmp_path);
             std::fs::rename(&tmp_path, &out_path)?;
             if lib_name == "libminecraftpe.so" {

@@ -48,6 +48,7 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.veinry_launcher"
         android:usesCleartextTraffic="${usesCleartextTraffic}"
+        android:allowNativeHeapPointerTagging="false"
         android:appCategory="game"
         android:isGame="true">
 

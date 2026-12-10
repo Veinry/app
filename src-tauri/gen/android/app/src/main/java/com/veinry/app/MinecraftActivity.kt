@@ -55,7 +55,11 @@ class MinecraftActivity : MainActivity() {
         VeinryApplication.clearGameRuntimeContext()
         gameRuntimeStarted = false
         intent?.putExtra("veinry_abort_create", true)
-        super.onCreate(null)
+        try {
+            super.onCreate(null)
+        } catch (t: Throwable) {
+            Log.w(TAG, "abortCreateWithMessage super.onCreate suppressed: ${t.message}")
+        }
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         finish()
     }
@@ -99,7 +103,7 @@ class MinecraftActivity : MainActivity() {
                 Log.w(TAG, "PlayGamesSdk init warning: ${t.message}")
             }
             configureFirebaseExtras()
-            loadMinecraftNativeLibraries(nativeLibDir)
+            loadMinecraftNativeLibraries(baseApk, nativeLibDir)
 
             val filter = IntentFilter(ACTION_STOP_GAME)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -213,7 +217,8 @@ class MinecraftActivity : MainActivity() {
     private external fun nativeLoadMinecraftRuntime(
         mcpePath: String,
         nativeLibDir: String,
-        appLibDir: String?
+        appLibDir: String?,
+        extraClassLoader: ClassLoader?
     ): String?
 
     @SuppressLint("UnsafeDynamicallyLoadedCode")
@@ -274,6 +279,7 @@ class MinecraftActivity : MainActivity() {
                     it.name.endsWith(".so") &&
                     it.name != "libminecraftpe.so" &&
                     it.name != "libpairipcore.so" &&
+                    it.name != "libconscrypt_jni.so" &&
                     !loaded.contains(it.absolutePath)
             }
             ?.sortedBy { it.name }
@@ -298,8 +304,55 @@ class MinecraftActivity : MainActivity() {
         }
     }
 
+    private fun initializePairipRuntime(baseApk: String, dir: File): ClassLoader? {
+        if (!File(dir, "libpairipcore.so").isFile) {
+            return null
+        }
+
+        return try {
+            val mcContext = createPackageContext(
+                "com.mojang.minecraftpe",
+                Context.CONTEXT_IGNORE_SECURITY or Context.CONTEXT_INCLUDE_CODE
+            )
+            val useInstalledPkgContext = baseApk == mcContext.packageCodePath
+            val targetCl: ClassLoader = if (useInstalledPkgContext) {
+                mcContext.classLoader
+            } else {
+                dalvik.system.PathClassLoader(
+                    baseApk,
+                    dir.absolutePath,
+                    ClassLoader.getSystemClassLoader()
+                )
+            }
+
+            val vmRunnerClass = targetCl.loadClass("com.pairip.VMRunner")
+            if (!useInstalledPkgContext) {
+                try {
+                    val apkPathField = vmRunnerClass.getDeclaredField("apkPath")
+                    apkPathField.isAccessible = true
+                    apkPathField.set(null, baseApk)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "Unable to override VMRunner.apkPath: ${t.message}")
+                }
+            }
+            vmRunnerClass.getMethod("setContext", Context::class.java).invoke(null, mcContext)
+            val startupClass = targetCl.loadClass("com.pairip.StartupLauncher")
+            startupClass.getMethod("launch").invoke(null)
+            Log.i(
+                TAG,
+                "Initialized Pairip runtime (${if (useInstalledPkgContext) "installed" else "isolated"})"
+            )
+            targetCl
+        } catch (_: ClassNotFoundException) {
+            null
+        } catch (t: Throwable) {
+            Log.w(TAG, "Pairip runtime init skipped/failed: ${t.message}", t)
+            null
+        }
+    }
+
     @SuppressLint("UnsafeDynamicallyLoadedCode")
-    private fun loadMinecraftNativeLibraries(nativeLibDir: String) {
+    private fun loadMinecraftNativeLibraries(baseApk: String, nativeLibDir: String) {
         val dir = File(nativeLibDir)
         if (!dir.isDirectory) {
             throw IllegalStateException("Minecraft native library directory not found: $nativeLibDir")
@@ -313,26 +366,48 @@ class MinecraftActivity : MainActivity() {
         // Load veinry_game first (also satisfies GameActivity's android.app.lib_name metadata check)
         System.loadLibrary("veinry_game")
 
+        val pairipClassLoader = initializePairipRuntime(baseApk, dir)
+
         val appLibDir = applicationInfo.nativeLibraryDir
         val nsError = try {
-            nativeLoadMinecraftRuntime(mcpe.absolutePath, dir.absolutePath, appLibDir)
+            nativeLoadMinecraftRuntime(mcpe.absolutePath, dir.absolutePath, appLibDir, pairipClassLoader)
         } catch (t: Throwable) {
             Log.w(TAG, "nativeLoadMinecraftRuntime threw: ${t.message}")
             "NAMESPACE_UNAVAILABLE"
         }
 
         if (nsError == null) {
-            // Ensure Java ClassLoader bindings exist for bundled SDK libs and libminecraftpe.so
-            for (bundledName in listOf("PlayFabMultiplayer", "maesdk")) {
-                System.loadLibrary(bundledName)
-            }
+            Log.i(TAG, "ClassLoader linker namespace linked; binding runtime libraries")
             Log.i(TAG, "Binding libminecraftpe.so to ClassLoader")
             System.load(mcpe.absolutePath)
+            for (bundledName in listOf("PlayFabMultiplayer", "maesdk")) {
+                Log.i(TAG, "Binding bundled lib$bundledName.so")
+                System.loadLibrary(bundledName)
+            }
+            dir.listFiles()
+                ?.filter {
+                    it.isFile &&
+                        it.name.endsWith(".so") &&
+                        it.name != "libminecraftpe.so" &&
+                        it.name != "libpairipcore.so" &&
+                        it.name != "libconscrypt_jni.so" &&
+                        it.name != "libMallocRedirect.so" &&
+                        it.name != "libc++_shared.so"
+                }
+                ?.sortedBy { it.name }
+                ?.forEach { file ->
+                    try {
+                        Log.i(TAG, "Binding extracted ${file.name}")
+                        System.load(file.absolutePath)
+                    } catch (err: Throwable) {
+                        Log.w(TAG, "Optional JNI bind skipped for ${file.name}: ${err.message}")
+                    }
+                }
             return
         }
 
         if (nsError != "NAMESPACE_UNAVAILABLE") {
-            Log.w(TAG, "Linker namespace preload reported '$nsError'; falling back to ordered System.load")
+            Log.w(TAG, "Linker namespace setup reported '$nsError'; falling back to ordered System.load")
         }
 
         loadExtractedLibrariesInOrder(dir)
