@@ -252,11 +252,20 @@ pub struct CreateProfileInput {
     pub icon_color: Option<String>,
 }
 
+fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Deserialize::deserialize(deserializer).map(Some)
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct UpdateProfileInput {
     pub name: Option<String>,
     pub bedrock_version: Option<String>,
-    pub version_id: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub version_id: Option<Option<String>>,
     pub description: Option<String>,
     pub icon_color: Option<String>,
 }
@@ -368,4 +377,25 @@ pub struct LinuxEngineProgress {
     pub downloaded_bytes: u64,
     pub total_bytes: Option<u64>,
     pub percent: Option<u8>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::UpdateProfileInput;
+
+    #[test]
+    fn update_profile_input_distinguishes_omitted_vs_null_version_id() {
+        let omitted: UpdateProfileInput =
+            serde_json::from_str(r#"{"icon_color":"diamond"}"#).unwrap();
+        assert_eq!(omitted.version_id, None);
+
+        let cleared: UpdateProfileInput =
+            serde_json::from_str(r#"{"bedrock_version":"1.21.132","version_id":null}"#).unwrap();
+        assert_eq!(cleared.version_id, Some(None));
+
+        let set: UpdateProfileInput =
+            serde_json::from_str(r#"{"bedrock_version":"26.65","version_id":"sys-gdk-26.65"}"#)
+                .unwrap();
+        assert_eq!(set.version_id, Some(Some("sys-gdk-26.65".to_string())));
+    }
 }

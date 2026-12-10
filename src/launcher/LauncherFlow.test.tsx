@@ -252,7 +252,15 @@ function createMockLauncherBridge(): LauncherBridge {
       profiles.push(created);
       return created;
     }),
-    updateProfile: vi.fn(async (id) => profiles.find((p) => p.id === id)!),
+    updateProfile: vi.fn(async (id, input) => {
+      const target = profiles.find((p) => p.id === id)!;
+      if (input.name !== undefined) target.name = input.name;
+      if (input.bedrock_version !== undefined) target.bedrock_version = input.bedrock_version;
+      if ('version_id' in input) target.version_id = input.version_id ?? null;
+      if (input.description !== undefined) target.description = input.description;
+      if (input.icon_color !== undefined) target.icon_color = input.icon_color;
+      return { ...target };
+    }),
     deleteProfile: vi.fn(async (id) => {
       const idx = profiles.findIndex((p) => p.id === id);
       if (idx >= 0) profiles.splice(idx, 1);
@@ -268,8 +276,12 @@ function createMockLauncherBridge(): LauncherBridge {
               added_at: '2026-12-05T00:00:00Z',
             }))
           : [];
+      const resolvedVersion =
+        versions.find(
+          (v) => (prof.version_id && v.id === prof.version_id) || v.version === prof.bedrock_version,
+        ) ?? null;
       return {
-        profile: prof,
+        profile: { ...prof },
         packs: entries,
         conflicts: id === 'prof-1' ? buildConflicts() : {
           has_errors: false,
@@ -277,8 +289,8 @@ function createMockLauncherBridge(): LauncherBridge {
           missing_manifest_dependencies: [],
           missing_project_dependencies: [],
         },
-        target_version: versions[0],
-        target_com_mojang: versions[0].com_mojang_dir,
+        target_version: resolvedVersion,
+        target_com_mojang: resolvedVersion?.com_mojang_dir ?? versions[0].com_mojang_dir,
       };
     }),
     syncProfile: vi.fn(async (id) => ({
@@ -530,6 +542,7 @@ describe('Veinry Desktop Launcher (Profiles, Multi-Version, Xbox Auth, Install-t
       expect(launcher.launchProfile).toHaveBeenCalledWith('prof-1');
       expect(screen.getByText(/Launched Bedrock 26\.65/i)).toBeInTheDocument();
     });
+    expect(screen.getByRole('button', { name: 'Update instance' })).toBeDisabled();
 
     // Create a new multi-version instance: toggling Preview switches to genuine Preview builds (e.g. 26.65.24, 1.21.120.20)
     fireEvent.click(screen.getByRole('button', { name: /New Instance/i }));
@@ -638,6 +651,83 @@ describe('Veinry Desktop Launcher (Profiles, Multi-Version, Xbox Auth, Install-t
       expect(launcher.startXboxDeviceCode).toHaveBeenCalled();
       expect(within(xboxDialog).getByText('FROST-99')).toBeInTheDocument();
     });
+  });
+
+  it('updates an existing instance to a different Minecraft version (download when missing, reuse when local)', async () => {
+    const launcher = createMockLauncherBridge();
+    const bridge = new TauriPlatformBridge('windows', launcher);
+
+    render(
+      <App
+        bridge={bridge}
+        authServices={{
+          listBedrockVersions: async () => [
+            { value: '26.65', label: '26.65' },
+            { value: '1.21.132', label: '1.21.132' },
+          ],
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Update instance' })).toBeInTheDocument();
+    });
+
+    // Update "Default Bedrock" (currently 26.65) to non-installed version 1.21.132
+    fireEvent.click(screen.getByRole('button', { name: 'Update instance' }));
+    const updateDialog = screen.getByRole('dialog', { name: 'Update Bedrock Instance' });
+    const updateVerBtn = within(updateDialog).getByRole('button', { name: 'New Bedrock version' });
+    fireEvent.click(updateVerBtn);
+    const updateListbox = within(updateDialog).getByRole('listbox', { name: 'New Bedrock version' });
+    fireEvent.click(await within(updateListbox).findByRole('option', { name: /^1\.21\.132/ }));
+    expect(
+      within(updateDialog).getByText(/Will download Minecraft 1\.21\.132 automatically/i),
+    ).toBeInTheDocument();
+    fireEvent.click(within(updateDialog).getByRole('button', { name: 'Update & Download' }));
+
+    await waitFor(() => {
+      expect(launcher.updateProfile).toHaveBeenCalledWith(
+        'prof-1',
+        expect.objectContaining({
+          name: 'Default Bedrock',
+          bedrock_version: '1.21.132',
+          version_id: null,
+        }),
+      );
+      expect(launcher.downloadBedrockVersion).toHaveBeenCalledWith({
+        version: '1.21.132',
+        channel: 'release',
+      });
+      expect(launcher.updateProfile).toHaveBeenCalledWith('prof-1', {
+        version_id: 'dl-1.21.132',
+      });
+      expect(
+        screen.getByText(/Updated "Default Bedrock" to Bedrock 1\.21\.132\./i),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: 'v1.21.132' })).toBeInTheDocument();
+
+    // Switch back to locally installed version (26.65) without triggering a download
+    const dlCallsBeforeSwitch = vi.mocked(launcher.downloadBedrockVersion).mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Update instance' }));
+    const switchDialog = screen.getByRole('dialog', { name: 'Update Bedrock Instance' });
+    fireEvent.click(within(switchDialog).getByRole('button', { name: 'New Bedrock version' }));
+    const switchListbox = within(switchDialog).getByRole('listbox', { name: 'New Bedrock version' });
+    fireEvent.click(await within(switchListbox).findByRole('option', { name: /^26\.65/ }));
+    expect(within(switchDialog).getByText(/Ready locally/i)).toBeInTheDocument();
+    fireEvent.click(within(switchDialog).getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => {
+      expect(launcher.updateProfile).toHaveBeenCalledWith(
+        'prof-1',
+        expect.objectContaining({
+          bedrock_version: '26.65',
+          version_id: 'sys-gdk-26.65',
+        }),
+      );
+      expect(screen.getByRole('button', { name: 'v26.65' })).toBeInTheDocument();
+    });
+    expect(vi.mocked(launcher.downloadBedrockVersion).mock.calls.length).toBe(dlCallsBeforeSwitch);
   });
 
   it('renders Jump back in (capped to 3 recent instances, not all) and Popular Content on /', async () => {

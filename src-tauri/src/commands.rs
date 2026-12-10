@@ -345,7 +345,7 @@ pub fn update_profile(
         &profile_id,
         input.name.as_deref(),
         input.bedrock_version.as_deref(),
-        input.version_id.as_ref().map(|v| Some(v.as_str())),
+        input.version_id.as_ref().map(|v| v.as_deref()),
         input.description.as_deref(),
         input.icon_color.as_deref(),
     )

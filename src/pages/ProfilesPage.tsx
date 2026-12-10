@@ -10,6 +10,7 @@ import {
   Package,
   Play,
   Plus,
+  RefreshCw,
   Trash2,
   Upload,
   X,
@@ -188,6 +189,62 @@ function runtimeBadgeLabel(kind: BedrockRuntimeKind | string): string {
   }
 }
 
+function buildVersionSelectOptions(
+  channel: 'release' | 'preview',
+  installedVersions: ReadonlyArray<{ version: string; runtime_kind: BedrockRuntimeKind | string }>,
+  nativeCatalog: BedrockVersionCatalog | null,
+  catalogVersions: ReadonlyArray<BedrockVersionOption>,
+): SelectOption[] {
+  const seen = new Set<string>();
+  const opts: SelectOption[] = [];
+
+  for (const v of installedVersions) {
+    const matchesChannel =
+      channel === 'preview' ? isPreviewInstallation(v) : !isPreviewInstallation(v);
+    if (!matchesChannel || seen.has(v.version)) continue;
+    seen.add(v.version);
+    opts.push({
+      value: v.version,
+      label: channel === 'preview' ? `${v.version} Preview` : v.version,
+      description: `Installed locally (${runtimeBadgeLabel(v.runtime_kind)})`,
+    });
+  }
+
+  if (channel === 'preview') {
+    const previewPool =
+      nativeCatalog && nativeCatalog.preview.length > 0
+        ? nativeCatalog.preview
+        : FALLBACK_PREVIEW_VERSIONS;
+    for (const pv of previewPool) {
+      if (seen.has(pv)) continue;
+      seen.add(pv);
+      opts.push({
+        value: pv,
+        label: `${pv} Preview`,
+        description: 'Preview / Beta build — downloads automatically',
+      });
+    }
+  } else {
+    const releasePool =
+      nativeCatalog && nativeCatalog.release.length > 0
+        ? nativeCatalog.release
+        : catalogVersions.length > 0
+          ? catalogVersions.map((c) => c.value)
+          : FALLBACK_RELEASE_VERSIONS;
+    for (const rv of releasePool) {
+      if (seen.has(rv)) continue;
+      seen.add(rv);
+      opts.push({
+        value: rv,
+        label: rv,
+        description: 'Stable release — downloads automatically',
+      });
+    }
+  }
+
+  return opts;
+}
+
 export function ProfilesPage({
   bedrockVersionsLoader,
 }: {
@@ -207,6 +264,7 @@ export function ProfilesPage({
     provisioningInstances,
     gameStates,
     createInstance,
+    updateInstance,
     launchActiveProfile,
     refreshLauncher,
     setNotice,
@@ -229,6 +287,16 @@ export function ProfilesPage({
   const [newBlockIcon, setNewBlockIcon] = useState<MinecraftBlockId>('grass');
   const [showCustomFolder, setShowCustomFolder] = useState(false);
   const [customFolderDir, setCustomFolderDir] = useState('');
+
+  // Update / Change Version modal for existing instance
+  const [editOpen, setEditOpen] = useState(false);
+  const [editProfileId, setEditProfileId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editChannel, setEditChannel] = useState<'release' | 'preview'>('release');
+  const [editBedrockVersion, setEditBedrockVersion] = useState('');
+  const [editBlockIcon, setEditBlockIcon] = useState<MinecraftBlockId>('grass');
+  const [editShowCustomFolder, setEditShowCustomFolder] = useState(false);
+  const [editCustomFolderDir, setEditCustomFolderDir] = useState('');
 
   // Icon picker modal for existing instance
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
@@ -308,7 +376,7 @@ export function ProfilesPage({
   }, [activeProfileId, profiles, selectedProfileId]);
 
   useEffect(() => {
-    if (!createOpen) return;
+    if (!createOpen && !editOpen) return;
     let active = true;
     if (catalogVersions.length === 0) {
       const loader = bedrockVersionsLoader ?? (() => listBedrockVersions());
@@ -337,6 +405,7 @@ export function ProfilesPage({
     bedrockVersionsLoader,
     catalogVersions.length,
     createOpen,
+    editOpen,
     launcher,
     listBedrockVersions,
     nativeCatalog,
@@ -363,7 +432,7 @@ export function ProfilesPage({
 
   useEffect(() => {
     void loadSelectedDetail(selectedProfileId);
-  }, [loadSelectedDetail, selectedProfileId]);
+  }, [loadSelectedDetail, selectedProfileId, versions]);
 
   const matchedLocalVersionForModal = useMemo(() => {
     return (
@@ -374,56 +443,51 @@ export function ProfilesPage({
     );
   }, [newBedrockVersion, newChannel, versions]);
 
-  const versionOptions = useMemo<SelectOption[]>(() => {
-    const seen = new Set<string>();
-    const opts: SelectOption[] = [];
+  const matchedLocalVersionForEdit = useMemo(() => {
+    return (
+      versions.find((v) => {
+        if (v.version !== editBedrockVersion) return false;
+        return editChannel === 'preview' ? isPreviewInstallation(v) : !isPreviewInstallation(v);
+      }) ?? null
+    );
+  }, [editBedrockVersion, editChannel, versions]);
 
-    for (const v of versions) {
-      const matchesChannel =
-        newChannel === 'preview' ? isPreviewInstallation(v) : !isPreviewInstallation(v);
-      if (!matchesChannel || seen.has(v.version)) continue;
-      seen.add(v.version);
-      opts.push({
-        value: v.version,
-        label: newChannel === 'preview' ? `${v.version} Preview` : v.version,
-        description: `Installed locally (${runtimeBadgeLabel(v.runtime_kind)})`,
-      });
+  const versionOptions = useMemo<SelectOption[]>(
+    () => buildVersionSelectOptions(newChannel, versions, nativeCatalog, catalogVersions),
+    [catalogVersions, nativeCatalog, newChannel, versions],
+  );
+
+  const editVersionOptions = useMemo<SelectOption[]>(() => {
+    const base = buildVersionSelectOptions(editChannel, versions, nativeCatalog, catalogVersions);
+    if (editBedrockVersion && !base.some((o) => o.value === editBedrockVersion)) {
+      return [
+        {
+          value: editBedrockVersion,
+          label: editChannel === 'preview' ? `${editBedrockVersion} Preview` : editBedrockVersion,
+          description: 'Current instance target version',
+        },
+        ...base,
+      ];
     }
+    return base;
+  }, [catalogVersions, editBedrockVersion, editChannel, nativeCatalog, versions]);
 
-    if (newChannel === 'preview') {
-      const previewPool =
+  const latestVersionForEditChannel = useMemo(() => {
+    if (editChannel === 'preview') {
+      const pool =
         nativeCatalog && nativeCatalog.preview.length > 0
           ? nativeCatalog.preview
           : FALLBACK_PREVIEW_VERSIONS;
-      for (const pv of previewPool) {
-        if (seen.has(pv)) continue;
-        seen.add(pv);
-        opts.push({
-          value: pv,
-          label: `${pv} Preview`,
-          description: 'Preview / Beta build — downloads automatically',
-        });
-      }
-    } else {
-      const releasePool =
-        nativeCatalog && nativeCatalog.release.length > 0
-          ? nativeCatalog.release
-          : catalogVersions.length > 0
-            ? catalogVersions.map((c) => c.value)
-            : FALLBACK_RELEASE_VERSIONS;
-      for (const rv of releasePool) {
-        if (seen.has(rv)) continue;
-        seen.add(rv);
-        opts.push({
-          value: rv,
-          label: rv,
-          description: 'Stable release — downloads automatically',
-        });
-      }
+      return pool[0] ?? null;
     }
-
-    return opts;
-  }, [catalogVersions, nativeCatalog, newChannel, versions]);
+    const pool =
+      nativeCatalog && nativeCatalog.release.length > 0
+        ? nativeCatalog.release
+        : catalogVersions.length > 0
+          ? catalogVersions.map((c) => c.value)
+          : FALLBACK_RELEASE_VERSIONS;
+    return pool[0] ?? null;
+  }, [catalogVersions, editChannel, nativeCatalog]);
 
   if (!capabilities.isNative || !launcher) {
     return (
@@ -463,6 +527,82 @@ export function ProfilesPage({
       setNotice({
         tone: 'err',
         text: err instanceof Error ? err.message : 'Failed to create instance.',
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const openEditModal = (prof: typeof profiles[number]) => {
+    const matchedTarget =
+      (profileDetail?.profile.id === prof.id ? profileDetail.target_version : null) ??
+      versions.find(
+        (v) =>
+          (prof.version_id && v.id === prof.version_id) || v.version === prof.bedrock_version,
+      ) ??
+      null;
+    const detectedChannel: 'release' | 'preview' = matchedTarget
+      ? isPreviewInstallation(matchedTarget)
+        ? 'preview'
+        : 'release'
+      : isPreviewVersionString(prof.bedrock_version)
+        ? 'preview'
+        : 'release';
+
+    setEditProfileId(prof.id);
+    setEditName(prof.name);
+    setEditChannel(detectedChannel);
+    setEditBedrockVersion(prof.bedrock_version);
+    setEditBlockIcon(resolveMinecraftBlockId(prof.icon_color));
+    setEditShowCustomFolder(false);
+    setEditCustomFolderDir('');
+    setEditOpen(true);
+  };
+
+  const handleEditChannelChange = (nextChannel: 'release' | 'preview') => {
+    setEditChannel(nextChannel);
+    const installedForChannel = versions.find((v) =>
+      nextChannel === 'preview' ? isPreviewInstallation(v) : !isPreviewInstallation(v),
+    );
+    if (installedForChannel) {
+      setEditBedrockVersion(installedForChannel.version);
+      return;
+    }
+    if (nextChannel === 'preview') {
+      const previewPool =
+        nativeCatalog && nativeCatalog.preview.length > 0
+          ? nativeCatalog.preview
+          : FALLBACK_PREVIEW_VERSIONS;
+      setEditBedrockVersion(previewPool[0] ?? '26.65.24');
+    } else {
+      const releasePool =
+        nativeCatalog && nativeCatalog.release.length > 0
+          ? nativeCatalog.release
+          : catalogVersions.length > 0
+            ? catalogVersions.map((c) => c.value)
+            : FALLBACK_RELEASE_VERSIONS;
+      setEditBedrockVersion(releasePool[0] ?? '26.65');
+    }
+  };
+
+  const handleUpdateInstance = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editProfileId) return;
+    setBusyAction('update_profile');
+    try {
+      await updateInstance(editProfileId, {
+        name: editName,
+        bedrockVersion: editBedrockVersion,
+        channel: editChannel,
+        customInstallDir: editShowCustomFolder ? editCustomFolderDir : undefined,
+        iconColor: editBlockIcon,
+      });
+      setEditOpen(false);
+      await loadSelectedDetail(editProfileId);
+    } catch (err) {
+      setNotice({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to update instance.',
       });
     } finally {
       setBusyAction(null);
@@ -834,9 +974,19 @@ export function ProfilesPage({
                         <h2 className="truncate text-lg font-black text-main">
                           {selectedSummary.name}
                         </h2>
-                        <span className="mc-slot px-2 py-0.5 font-mono text-[11px] font-bold text-logo-secondary">
+                        <button
+                          type="button"
+                          title="Change Minecraft version"
+                          disabled={
+                            busyAction !== null ||
+                            Boolean(provisioningInstances[selectedSummary.id]) ||
+                            Boolean(gameStates[selectedSummary.id])
+                          }
+                          onClick={() => openEditModal(selectedSummary)}
+                          className="mc-slot cursor-pointer px-2 py-0.5 font-mono text-[11px] font-bold text-logo-secondary transition hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-60"
+                        >
                           v{selectedSummary.bedrock_version}
-                        </span>
+                        </button>
                         {(() => {
                           const badge =
                             detailMatchesSelected && profileDetail?.target_version
@@ -868,7 +1018,23 @@ export function ProfilesPage({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      aria-label="Update instance"
+                      title="Update instance or change Minecraft version"
+                      disabled={
+                        busyAction !== null ||
+                        Boolean(provisioningInstances[selectedSummary.id]) ||
+                        Boolean(gameStates[selectedSummary.id])
+                      }
+                      onClick={() => openEditModal(selectedSummary)}
+                      className="mc-btn cursor-pointer px-3 py-2 text-xs font-bold text-main hover:text-accent disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5 shrink-0 text-accent" />
+                      <span>Update</span>
+                    </button>
+
                     {(selectedSummary.instance_dir ||
                       (detailMatchesSelected && profileDetail?.target_com_mojang) ||
                       status?.active_com_mojang) && (
@@ -1648,6 +1814,246 @@ export function ProfilesPage({
                   className="mc-btn-accent cursor-pointer px-4 py-2 text-xs font-extrabold uppercase"
                 >
                   Create
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* UPDATE INSTANCE / CHANGE VERSION MODAL */}
+      {editOpen && editProfileId && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          onClick={() => setEditOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Update Bedrock Instance"
+            onClick={(e) => e.stopPropagation()}
+            className="mc-panel max-h-[calc(100vh-2rem)] w-full max-w-md overflow-y-auto p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b-2 border-border pb-3">
+              <div className="flex items-center gap-2">
+                <RefreshCw className="h-5 w-5 text-accent" />
+                <h2 className="text-lg font-black text-main">Update Instance</h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close update modal"
+                onClick={() => setEditOpen(false)}
+                className="cursor-pointer p-1 text-muted hover:text-main"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleUpdateInstance(e)} className="space-y-3.5">
+              <div>
+                <label className="block font-mono text-[11px] font-bold text-muted uppercase">
+                  Instance Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  placeholder="Survival Frost"
+                  className="mc-input mt-1 w-full px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="font-mono text-[11px] font-bold text-muted uppercase">
+                    Game Version
+                  </label>
+                  <div
+                    role="group"
+                    aria-label="Update release channel"
+                    className="mc-slot inline-flex gap-1 p-0.5"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={editChannel === 'release'}
+                      onClick={() => handleEditChannelChange('release')}
+                      className={`cursor-pointer rounded-xs border px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase transition ${
+                        editChannel === 'release'
+                          ? 'border-accent bg-accent/20 text-accent'
+                          : 'border-transparent text-muted hover:text-main'
+                      }`}
+                    >
+                      Release
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={editChannel === 'preview'}
+                      onClick={() => handleEditChannelChange('preview')}
+                      className={`cursor-pointer rounded-xs border px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase transition ${
+                        editChannel === 'preview'
+                          ? 'border-accent bg-accent/20 text-accent'
+                          : 'border-transparent text-muted hover:text-main'
+                      }`}
+                    >
+                      Preview
+                    </button>
+                  </div>
+                </div>
+
+                <SelectInput
+                  ariaLabel="New Bedrock version"
+                  searchable
+                  searchPlaceholder="Search Bedrock version..."
+                  value={editBedrockVersion}
+                  options={editVersionOptions}
+                  onChange={(val) => setEditBedrockVersion(val)}
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-muted">
+                  <div>
+                    {editShowCustomFolder && editCustomFolderDir.trim() ? (
+                      <span className="text-accent">
+                        Uses custom folder ({editChannel === 'preview' ? 'Preview' : 'Release'})
+                      </span>
+                    ) : matchedLocalVersionForEdit ? (
+                      <span className="text-status-ok">
+                        Ready locally — {matchedLocalVersionForEdit.label}
+                      </span>
+                    ) : (
+                      <span className="text-logo-secondary">
+                        Will download Minecraft {editChannel === 'preview' ? 'Preview ' : ''}
+                        {editBedrockVersion} automatically
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {latestVersionForEditChannel &&
+                      latestVersionForEditChannel !== editBedrockVersion && (
+                        <button
+                          type="button"
+                          onClick={() => setEditBedrockVersion(latestVersionForEditChannel)}
+                          className="cursor-pointer font-mono text-[11px] font-bold text-accent underline hover:text-main"
+                        >
+                          Use latest ({latestVersionForEditChannel})
+                        </button>
+                      )}
+                    {capabilities.platform === 'android' && launcher.pickAndImportAndroidApk && (
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={() => {
+                          setBusyAction('import_android_apk');
+                          void launcher
+                            .pickAndImportAndroidApk?.()
+                            .then(async (imported) => {
+                              if (!imported) return;
+                              await refreshLauncher();
+                              setEditBedrockVersion(imported.version);
+                              setNotice({
+                                tone: 'ok',
+                                text: `Imported Android Minecraft ${imported.version}.`,
+                              });
+                            })
+                            .catch((err) => {
+                              setNotice({
+                                tone: 'err',
+                                text:
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Failed to import Android APK/APKS.',
+                              });
+                            })
+                            .finally(() => setBusyAction(null));
+                        }}
+                        className="cursor-pointer font-mono text-[11px] font-bold text-accent underline hover:text-main"
+                      >
+                        {busyAction === 'import_android_apk' ? 'Importing...' : 'Or import .apk / .apks'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {capabilities.platform !== 'android' && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setEditShowCustomFolder((v) => !v)}
+                    className="cursor-pointer font-mono text-[11px] font-bold text-muted underline hover:text-accent"
+                  >
+                    {editShowCustomFolder ? 'Hide custom game folder' : 'Advanced: Use custom game folder'}
+                  </button>
+                  {editShowCustomFolder && (
+                    <div className="mt-2">
+                      <input
+                        type="text"
+                        value={editCustomFolderDir}
+                        onChange={(e) => setEditCustomFolderDir(e.target.value)}
+                        placeholder="C:\BedrockVersions\1.21.120\Content"
+                        className="mc-input w-full px-3 py-2 font-mono text-xs"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[11px] font-bold text-muted uppercase">
+                    Block Icon
+                  </span>
+                  <span className="font-mono text-[11px] font-bold text-accent">
+                    {MINECRAFT_BLOCKS.find((b) => b.id === editBlockIcon)?.label}
+                  </span>
+                </div>
+                <div className="mt-2 grid grid-cols-8 gap-2">
+                  {MINECRAFT_BLOCKS.map((b) => {
+                    const selected = editBlockIcon === b.id;
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        aria-label={b.label}
+                        aria-pressed={selected}
+                        title={b.label}
+                        onClick={() => setEditBlockIcon(b.id)}
+                        className={`relative flex h-10 w-10 cursor-pointer items-center justify-center transition ${
+                          selected
+                            ? 'mc-slot-selected scale-105'
+                            : 'mc-slot hover:border-accent/60'
+                        }`}
+                      >
+                        <MinecraftBlockIcon block={b.id} size={26} />
+                        {selected && (
+                          <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-canvas bg-accent text-accent-text">
+                            <Check className="h-2.5 w-2.5 stroke-[3]" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditOpen(false)}
+                  className="mc-btn cursor-pointer px-4 py-2 text-xs font-bold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busyAction !== null}
+                  className="mc-btn-accent cursor-pointer px-4 py-2 text-xs font-extrabold uppercase"
+                >
+                  {busyAction === 'update_profile'
+                    ? 'Updating...'
+                    : matchedLocalVersionForEdit || (editShowCustomFolder && editCustomFolderDir.trim())
+                      ? 'Save Changes'
+                      : 'Update & Download'}
                 </button>
               </div>
             </form>

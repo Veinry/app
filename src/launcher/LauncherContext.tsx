@@ -35,6 +35,14 @@ export interface CreateInstanceOptions {
   iconColor?: string;
 }
 
+export interface UpdateInstanceOptions {
+  name?: string;
+  bedrockVersion?: string;
+  channel?: 'release' | 'preview';
+  customInstallDir?: string;
+  iconColor?: string;
+}
+
 export interface ProvisioningInstanceStatus {
   instanceName: string;
   version: string;
@@ -91,6 +99,7 @@ export interface LauncherContextValue {
   setNotice: (notice: LauncherNotice | null) => void;
   refreshLauncher: () => Promise<void>;
   createInstance: (opts: CreateInstanceOptions) => Promise<ProfileSummary>;
+  updateInstance: (profileId: string, opts: UpdateInstanceOptions) => Promise<ProfileSummary>;
   installProjectVersion: (
     input: DownloadInstallInput,
   ) => Promise<{ pack: LocalPack; conflicts: ProfileConflictReport }>;
@@ -378,6 +387,111 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     [launcher, refreshLauncher, setActiveProfileId, versions],
   );
 
+  const updateInstance = useCallback(
+    async (profileId: string, opts: UpdateInstanceOptions): Promise<ProfileSummary> => {
+      if (!launcher) {
+        throw new Error('Desktop launcher runtime is unavailable.');
+      }
+
+      const customDir = opts.customInstallDir?.trim();
+      const targetVersion = opts.bedrockVersion?.trim();
+      const channel =
+        opts.channel ?? (targetVersion ? inferBedrockChannel(targetVersion) : 'release');
+
+      let shouldUpdateVersionId = false;
+      let matchedVersionId: string | null = null;
+      let needsDownload = false;
+
+      if (customDir) {
+        const versionToRegister =
+          targetVersion ||
+          profiles.find((p) => p.id === profileId)?.bedrock_version ||
+          '26.65';
+        const reg = await launcher.registerBedrockVersion({
+          version: versionToRegister,
+          is_preview: channel === 'preview',
+          install_dir: customDir,
+        });
+        shouldUpdateVersionId = true;
+        matchedVersionId = reg.id;
+      } else if (targetVersion) {
+        shouldUpdateVersionId = true;
+        const matched = versions.find((v) => {
+          if (v.version !== targetVersion) return false;
+          if (channel === 'preview') return v.runtime_kind === 'preview';
+          return v.runtime_kind !== 'preview';
+        });
+        if (matched) {
+          matchedVersionId = matched.id;
+        } else {
+          needsDownload = true;
+          matchedVersionId = null;
+        }
+      }
+
+      const payload: Parameters<typeof launcher.updateProfile>[1] = {};
+      if (opts.name !== undefined) payload.name = opts.name;
+      if (targetVersion) payload.bedrock_version = targetVersion;
+      if (shouldUpdateVersionId) payload.version_id = matchedVersionId;
+      if (opts.iconColor !== undefined) payload.icon_color = opts.iconColor;
+
+      const updated = await launcher.updateProfile(profileId, payload);
+      await refreshLauncher();
+
+      if (needsDownload && targetVersion) {
+        const versionLabel = `${channel === 'preview' ? 'Preview ' : ''}${targetVersion}`;
+        setProvisioningInstances((prev) => ({
+          ...prev,
+          [profileId]: {
+            instanceName: updated.name,
+            version: targetVersion,
+            channel,
+            stage: 'resolving',
+            percent: null,
+            message: `Preparing ${versionLabel}...`,
+          },
+        }));
+        void launcher
+          .downloadBedrockVersion({
+            version: targetVersion,
+            channel,
+          })
+          .then(async (dl) => {
+            await launcher.updateProfile(profileId, { version_id: dl.id });
+            await refreshLauncher();
+            setNotice({
+              tone: 'ok',
+              text: `Updated "${updated.name}" to Bedrock ${targetVersion}.`,
+            });
+          })
+          .catch((err) => {
+            const msg =
+              err instanceof Error
+                ? err.message
+                : `Updated "${updated.name}" target to ${targetVersion}, but downloading failed.`;
+            setNotice({ tone: 'warn', text: msg });
+          })
+          .finally(() => {
+            setProvisioningInstances((prev) => {
+              const next = { ...prev };
+              delete next[profileId];
+              return next;
+            });
+          });
+      } else {
+        setNotice({
+          tone: 'ok',
+          text: targetVersion
+            ? `Updated "${updated.name}" to Bedrock ${targetVersion}.`
+            : `Updated instance "${updated.name}".`,
+        });
+      }
+
+      return updated;
+    },
+    [launcher, profiles, refreshLauncher, versions],
+  );
+
   const installProjectVersion = useCallback(
     async (input: DownloadInstallInput) => {
       if (!launcher) {
@@ -555,6 +669,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       setNotice,
       refreshLauncher,
       createInstance,
+      updateInstance,
       installProjectVersion,
       launchActiveProfile,
     }),
@@ -563,6 +678,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
       activeXboxAccount,
       busyAction,
       createInstance,
+      updateInstance,
       enabled,
       gameStates,
       installProjectVersion,
