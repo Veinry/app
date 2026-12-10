@@ -654,7 +654,7 @@ class VeinryCompanionPlugin(private val activity: Activity) : Plugin(activity) {
                         Intent(MinecraftActivity.ACTION_STOP_GAME).setPackage(activity.packageName)
                     )
                     var attempts = 0
-                    while (isGameProcessAlive() && attempts < 12) {
+                    while (isGameProcessAlive() && attempts < 20) {
                         Thread.sleep(100)
                         attempts++
                     }

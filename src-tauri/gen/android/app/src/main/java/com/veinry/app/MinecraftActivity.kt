@@ -110,8 +110,28 @@ class MinecraftActivity : MainActivity() {
             }
             stopReceiverRegistered = true
 
-            gameRuntimeStarted = true
-            super.onCreate(null)
+            gameRuntimeStarted = true;
+            try {
+                super.onCreate(null)
+            } catch (t: Throwable) {
+                Log.e(TAG, "MainActivity super.onCreate failed: ${t.message}", t)
+                VeinryApplication.clearGameRuntimeContext()
+                gameRuntimeStarted = false
+                if (stopReceiverRegistered) {
+                    try {
+                        unregisterReceiver(stopGameReceiver)
+                    } catch (_: Throwable) {
+                    }
+                    stopReceiverRegistered = false
+                }
+                Toast.makeText(
+                    this,
+                    "Minecraft crashed on startup: ${t.message ?: t.javaClass.simpleName}",
+                    Toast.LENGTH_LONG
+                ).show()
+                finish()
+                return
+            }
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to start Minecraft runtime: ${t.message}", t)
             abortCreateWithMessage("Failed to start Minecraft: ${t.message ?: t.javaClass.simpleName}")
@@ -190,25 +210,49 @@ class MinecraftActivity : MainActivity() {
         intent.putExtra("MINECRAFT_FIREBASE_SENDER_ID", senderId)
     }
 
+    private external fun nativeLoadMinecraftRuntime(
+        mcpePath: String,
+        nativeLibDir: String,
+        appLibDir: String?
+    ): String?
+
     @SuppressLint("UnsafeDynamicallyLoadedCode")
-    private fun loadMinecraftNativeLibraries(nativeLibDir: String) {
-        val dir = File(nativeLibDir)
-        if (!dir.isDirectory) {
-            throw IllegalStateException("Minecraft native library directory not found: $nativeLibDir")
+    private fun loadExtractedLibrariesInOrder(dir: File) {
+        val loaded = hashSetOf<String>()
+        fun tryLoadFile(file: File, required: Boolean): Boolean {
+            if (!file.isFile || file.length() == 0L || !loaded.add(file.absolutePath)) {
+                return file.isFile && loaded.contains(file.absolutePath)
+            }
+            return try {
+                Log.i(TAG, "Loading extracted ${file.name}")
+                System.load(file.absolutePath)
+                true
+            } catch (err: UnsatisfiedLinkError) {
+                loaded.remove(file.absolutePath)
+                if (required) throw err
+                Log.w(TAG, "Deferred loading ${file.name}: ${err.message}")
+                false
+            }
         }
 
-        val extractedFirstLibs = listOf(
+        // Load allocator hook first if present (Minecraft 1.26.70+ libMallocRedirect.so)
+        // so mimalloc intercepts allocations before libc++_shared or other C++ libraries initialize.
+        val mallocRedirect = File(dir, "libMallocRedirect.so")
+        if (mallocRedirect.isFile && mallocRedirect.length() > 0L) {
+            try {
+                tryLoadFile(mallocRedirect, required = false)
+            } catch (_: Throwable) {
+            }
+        }
+
+        val priorityLibs = listOf(
             "libc++_shared.so",
             "libHttpClient.Android.so",
-            "libfmod.so",
-            "libMediaDecoders_Android.so",
         )
-
-        for (libName in extractedFirstLibs) {
+        for (libName in priorityLibs) {
             val file = File(dir, libName)
             if (file.isFile && file.length() > 0L) {
-                Log.i(TAG, "Loading extracted $libName")
-                System.load(file.absolutePath)
+                tryLoadFile(file, required = true)
             }
         }
 
@@ -218,21 +262,83 @@ class MinecraftActivity : MainActivity() {
             System.loadLibrary(bundledName)
         }
 
-        val mallocRedirect = File(dir, "libMallocRedirect.so")
-        if (mallocRedirect.isFile && mallocRedirect.length() > 0L) {
-            Log.i(TAG, "Loading extracted libMallocRedirect.so")
-            System.load(mallocRedirect.absolutePath)
+        if (mallocRedirect.isFile && mallocRedirect.length() > 0L && !loaded.contains(mallocRedirect.absolutePath)) {
+            tryLoadFile(mallocRedirect, required = true)
+        }
+
+        // Load all remaining extracted .so files (including fmod, MediaDecoders, and any new libs)
+        // with multi-pass dependency resolution before loading libminecraftpe.so.
+        val remaining = dir.listFiles()
+            ?.filter {
+                it.isFile &&
+                    it.name.endsWith(".so") &&
+                    it.name != "libminecraftpe.so" &&
+                    it.name != "libpairipcore.so" &&
+                    !loaded.contains(it.absolutePath)
+            }
+            ?.sortedBy { it.name }
+            ?.toMutableList()
+            ?: mutableListOf()
+
+        for (pass in 0 until 4) {
+            if (remaining.isEmpty()) break
+            var progressed = false
+            val iter = remaining.iterator()
+            while (iter.hasNext()) {
+                val file = iter.next()
+                if (tryLoadFile(file, required = false)) {
+                    iter.remove()
+                    progressed = true
+                }
+            }
+            if (!progressed) break
+        }
+        for (file in remaining) {
+            tryLoadFile(file, required = true)
+        }
+    }
+
+    @SuppressLint("UnsafeDynamicallyLoadedCode")
+    private fun loadMinecraftNativeLibraries(nativeLibDir: String) {
+        val dir = File(nativeLibDir)
+        if (!dir.isDirectory) {
+            throw IllegalStateException("Minecraft native library directory not found: $nativeLibDir")
         }
 
         val mcpe = File(dir, "libminecraftpe.so")
         if (!mcpe.isFile || mcpe.length() == 0L) {
             throw IllegalStateException("libminecraftpe.so not found in $nativeLibDir")
         }
+
+        // Load veinry_game first (also satisfies GameActivity's android.app.lib_name metadata check)
+        System.loadLibrary("veinry_game")
+
+        val appLibDir = applicationInfo.nativeLibraryDir
+        val nsError = try {
+            nativeLoadMinecraftRuntime(mcpe.absolutePath, dir.absolutePath, appLibDir)
+        } catch (t: Throwable) {
+            Log.w(TAG, "nativeLoadMinecraftRuntime threw: ${t.message}")
+            "NAMESPACE_UNAVAILABLE"
+        }
+
+        if (nsError == null) {
+            // Ensure Java ClassLoader bindings exist for bundled SDK libs and libminecraftpe.so
+            for (bundledName in listOf("PlayFabMultiplayer", "maesdk")) {
+                System.loadLibrary(bundledName)
+            }
+            Log.i(TAG, "Binding libminecraftpe.so to ClassLoader")
+            System.load(mcpe.absolutePath)
+            return
+        }
+
+        if (nsError != "NAMESPACE_UNAVAILABLE") {
+            Log.w(TAG, "Linker namespace preload reported '$nsError'; falling back to ordered System.load")
+        }
+
+        loadExtractedLibrariesInOrder(dir)
+
         Log.i(TAG, "Loading libminecraftpe.so")
         System.load(mcpe.absolutePath)
-
-        // Satisfy GameActivity's android.app.lib_name metadata check
-        System.loadLibrary("veinry_game")
     }
 
     override fun getAssets(): AssetManager {

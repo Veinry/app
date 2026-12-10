@@ -84,6 +84,15 @@ pub fn resolve_target_version(
     if let Some(vid) = version_id
         && let Some(found) = db.get_bedrock_version(vid)?
     {
+        if !found.is_system_detected || found.version == bedrock_version {
+            return Ok(Some(found));
+        }
+        // System Play Store installation updated past this instance's target version:
+        // prefer an isolated/snapshot/downloaded installation matching bedrock_version if present.
+        let all = db.list_bedrock_versions()?;
+        if let Some(exact) = all.iter().find(|v| v.version == bedrock_version) {
+            return Ok(Some(exact.clone()));
+        }
         return Ok(Some(found));
     }
     let all = db.list_bedrock_versions()?;
@@ -382,4 +391,58 @@ pub fn launch_bedrock_runtime(
 
 pub fn check_linux_engine(data_dir: &Path) -> LinuxEngineStatus {
     get_linux_engine_status(data_dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_target_version;
+    use crate::{db::LauncherDb, models::BedrockRuntimeKind};
+
+    #[test]
+    fn resolve_target_version_prefers_matching_snapshot_when_system_install_updated() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = LauncherDb::open(&dir.path().join("launcher.db")).unwrap();
+
+        db.upsert_bedrock_version(
+            "android-mcpe",
+            "1.26.70.3",
+            "1.26.70.3",
+            "Minecraft Bedrock 1.26.70.3 (Play Store)",
+            BedrockRuntimeKind::Android,
+            "/data/app/mcpe",
+            Some("android://com.mojang.minecraftpe"),
+            None,
+            true,
+            "system_android",
+        )
+        .unwrap();
+
+        db.upsert_bedrock_version(
+            "android-snap-126661",
+            "1.26.66.1",
+            "1.26.66.1",
+            "Minecraft Bedrock 1.26.66.1 (Snapshot)",
+            BedrockRuntimeKind::Android,
+            "/data/data/com.veinry.app/files/versions/1.26.66.1",
+            Some("/data/data/com.veinry.app/files/versions/1.26.66.1/base.apk"),
+            None,
+            false,
+            "snapshot",
+        )
+        .unwrap();
+
+        let resolved =
+            resolve_target_version(&db, Some("android-mcpe"), "1.26.66.1")
+                .unwrap()
+                .unwrap();
+        assert_eq!(resolved.id, "android-snap-126661");
+        assert_eq!(resolved.version, "1.26.66.1");
+
+        let resolved_latest =
+            resolve_target_version(&db, Some("android-mcpe"), "1.26.70.3")
+                .unwrap()
+                .unwrap();
+        assert_eq!(resolved_latest.id, "android-mcpe");
+        assert_eq!(resolved_latest.version, "1.26.70.3");
+    }
 }
