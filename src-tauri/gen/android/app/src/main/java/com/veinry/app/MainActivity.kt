@@ -64,8 +64,10 @@ class MainActivity : TauriActivity() {
     val top = lastTopCssPx
     val bottom = lastBottomCssPx
     val js =
-      "document.documentElement.style.setProperty('--veinry-safe-top','${top}px');" +
-        "document.documentElement.style.setProperty('--veinry-safe-bottom','${bottom}px');"
+      "if(document.documentElement){" +
+        "document.documentElement.style.setProperty('--veinry-safe-top','${top}px');" +
+        "document.documentElement.style.setProperty('--veinry-safe-bottom','${bottom}px');" +
+        "}"
     webView.post { webView.evaluateJavascript(js, null) }
   }
 
